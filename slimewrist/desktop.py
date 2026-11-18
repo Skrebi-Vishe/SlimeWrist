@@ -6,19 +6,22 @@ import tkinter as tk
 
 from PIL import Image, ImageDraw, ImageTk
 
-BG = "#0b0e16"
-BAR = "#111622"
-LINE = "#293247"
-INK = "#f5f7ff"
-MUTED = "#8d98b2"
-FAINT = "#5d6880"
-HOVER = "#242d42"
+BG = "#0e0c17"
+BAR = "#161321"
+LINE = "#3b3452"
+INK = "#f7f3ff"
+MUTED = "#aaa0c2"
+FAINT = "#786e91"
+HOVER = "#332b49"
 CLOSE = "#e5484d"
-PURPLE = "#a78bfa"
-CYAN = "#67e8f9"
-GREEN = "#4ade80"
-AMBER = "#f5b041"
+PURPLE = "#b18cff"
+CYAN = "#75e6f4"
+GREEN = "#50e08b"
+AMBER = "#f4b44d"
 RED = "#f87171"
+SURFACE = "#1a1728"
+SURFACE_ALT = "#211d32"
+SURFACE_LINE = "#3a3155"
 BAR_H = 36
 
 
@@ -194,6 +197,55 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
     body = win.body
     body.configure(bg=BG)
 
+    def rounded_surface(parent, fill=SURFACE, outline=SURFACE_LINE, height=100, inset=10):
+        """Скруглённая поверхность без сторонних UI-зависимостей."""
+        outer = tk.Frame(parent, bg=BG)
+        canvas = tk.Canvas(outer, bg=BG, highlightthickness=0, height=height)
+        canvas.pack(fill="both", expand=True)
+        content = tk.Frame(outer, bg=fill)
+        content.place(x=inset, y=inset, relwidth=1.0, width=-2 * inset,
+                      relheight=1.0, height=-2 * inset)
+
+        def paint(_event=None):
+            canvas.delete("surface")
+            w, h = max(2, canvas.winfo_width()), max(2, canvas.winfo_height())
+            radius = min(18, max(8, min(w, h) // 5))
+
+            def rr(x1, y1, x2, y2, r, color):
+                canvas.create_rectangle(x1 + r, y1, x2 - r, y2,
+                                        fill=color, outline="", tags="surface")
+                canvas.create_rectangle(x1, y1 + r, x2, y2 - r,
+                                        fill=color, outline="", tags="surface")
+                for box, start in (
+                    ((x1, y1, x1 + 2 * r, y1 + 2 * r), 90),
+                    ((x2 - 2 * r, y1, x2, y1 + 2 * r), 0),
+                    ((x2 - 2 * r, y2 - 2 * r, x2, y2), 270),
+                    ((x1, y2 - 2 * r, x1 + 2 * r, y2), 180),
+                ):
+                    canvas.create_arc(*box, start=start, extent=90,
+                                      fill=color, outline="", tags="surface")
+
+            rr(1, 1, w - 1, h - 1, radius, outline)
+            rr(2, 2, w - 2, h - 2, max(6, radius - 1), fill)
+
+        canvas.bind("<Configure>", paint)
+        return outer, content
+
+    def rounded_button(parent, text, command, fill, fg=INK):
+        outer, content = rounded_surface(parent, fill=fill, outline=SURFACE_LINE,
+                                         height=40, inset=3)
+        label = tk.Label(content, text=text, bg=fill, fg=fg,
+                         font=("Segoe UI", 9, "bold"), cursor="hand2")
+        label.pack(fill="both", expand=True)
+        def set_bg(color):
+            content.configure(bg=color)
+            label.configure(bg=color)
+        for widget in (outer, content, label):
+            widget.bind("<Enter>", lambda _e: set_bg(HOVER))
+            widget.bind("<Leave>", lambda _e: set_bg(fill))
+            widget.bind("<ButtonRelease-1>", lambda _e: command())
+        return outer
+
     def open_config():
         try:
             os.startfile(panel.cfg.path)
@@ -220,23 +272,27 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
     date_label = tk.Label(brand, text="", bg=BG, fg=MUTED,
                           font=("Segoe UI", 9))
     date_label.pack(anchor="w", pady=(3, 0))
-    status_pill = tk.Label(hero, text="", bg="#20283a", fg=INK,
-                           font=("Segoe UI", 10, "bold"), padx=14, pady=8)
-    status_pill.pack(side="right", pady=8)
+    status_outer, status_box = rounded_surface(hero, fill="#2a2438", outline=SURFACE_LINE,
+                                               height=42, inset=3)
+    status_outer.pack(side="right", pady=8)
+    status_pill = tk.Label(status_box, text="", bg="#2a2438", fg=INK,
+                           font=("Segoe UI", 10, "bold"), padx=14)
+    status_pill.pack(fill="both", expand=True)
 
     summary = tk.Frame(body, bg=BG)
     summary.pack(fill="x", padx=22, pady=(0, 10))
 
     def stat_card(title, accent):
-        box = tk.Frame(summary, bg="#151a27", highlightthickness=1, highlightbackground="#222b3e")
-        box.pack(side="left", fill="both", expand=True, padx=6)
-        tk.Frame(box, bg=accent, height=3).pack(fill="x")
-        tk.Label(box, text=title.upper(), bg="#151a27", fg=MUTED,
+        _surface, box = rounded_surface(summary, fill=SURFACE, outline=SURFACE_LINE,
+                                         height=112, inset=8)
+        _surface.pack(side="left", fill="both", expand=True, padx=6)
+        tk.Frame(box, bg=accent, height=3).pack(fill="x", padx=4, pady=(1, 0))
+        tk.Label(box, text=title.upper(), bg=SURFACE, fg=MUTED,
                  font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=16, pady=(12, 2))
-        value = tk.Label(box, text="—", bg="#151a27", fg=INK,
+        value = tk.Label(box, text="—", bg=SURFACE, fg=INK,
                          font=("Segoe UI", 19, "bold"))
         value.pack(anchor="w", padx=16)
-        hint = tk.Label(box, text="", bg="#151a27", fg=FAINT,
+        hint = tk.Label(box, text="", bg=SURFACE, fg=FAINT,
                         font=("Segoe UI", 8))
         hint.pack(anchor="w", padx=16, pady=(1, 12))
         return value, hint
@@ -260,9 +316,10 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
     cards = tk.Frame(section, bg=BG)
     cards.pack(fill="both", expand=True)
 
-    controls = tk.Frame(body, bg="#111622", highlightthickness=1, highlightbackground="#222b3e")
-    controls.pack(fill="x", padx=22, pady=(0, 20))
-    tk.Label(controls, text="ДЕЙСТВИЯ", bg="#111622", fg=MUTED,
+    controls_outer, controls = rounded_surface(body, fill=SURFACE_ALT, outline=SURFACE_LINE,
+                                               height=86, inset=7)
+    controls_outer.pack(fill="x", padx=22, pady=(0, 20))
+    tk.Label(controls, text="ДЕЙСТВИЯ", bg=SURFACE_ALT, fg=MUTED,
              font=("Segoe UI", 8, "bold")).grid(row=0, column=0, padx=14, pady=(10, 3), sticky="w")
     control_defs = [
         ("full", "↻  Полный сброс", True),
@@ -272,21 +329,11 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
         ("pause", "Ⅱ  Пауза трекинга", False),
     ]
     for i, (bid, label, accent) in enumerate(control_defs):
-        btn = tk.Button(
-            controls, text=label, command=lambda b=bid: action(b),
-            bg="#302a47" if accent else "#202733", fg=INK,
-            activebackground="#4a3b70", activeforeground=INK,
-            relief="flat", bd=0, font=("Segoe UI", 9, "bold"),
-            padx=11, pady=8, cursor="hand2",
-        )
+        btn = rounded_button(controls, label, lambda b=bid: action(b),
+                             "#302647" if accent else "#242536")
         btn.grid(row=1, column=i, sticky="ew", padx=(10 if i == 0 else 3, 3), pady=(0, 10))
         controls.grid_columnconfigure(i, weight=1)
-    settings_btn = tk.Button(
-        controls, text="⚙  config.json", command=lambda: open_config(),
-        bg="#202733", fg=MUTED, activebackground=HOVER,
-        activeforeground=INK, relief="flat", bd=0, font=("Segoe UI", 9),
-        padx=11, pady=8, cursor="hand2",
-    )
+    settings_btn = rounded_button(controls, "⚙  config.json", open_config, "#242536", MUTED)
     settings_btn.grid(row=1, column=5, sticky="ew", padx=(3, 10), pady=(0, 10))
     controls.grid_columnconfigure(5, weight=1)
 
@@ -297,46 +344,46 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
     card_refs = {}
 
     def badge(parent, text, color):
-        return tk.Label(parent, text=text, bg="#263047", fg=color,
+        return tk.Label(parent, text=text, bg="#2b2540", fg=color,
                         font=("Segoe UI", 8, "bold"), padx=8, pady=3)
 
     def draw_card(parent, r, row, col):
         color = card_colors.get(r.color, MUTED)
         card_key = getattr(r.t, "key", r.name)
-        tile = tk.Frame(parent, bg="#151a27", highlightthickness=1,
-                        highlightbackground="#253047")
+        tile, content = rounded_surface(parent, fill=SURFACE, outline=SURFACE_LINE,
+                                        height=154, inset=8)
         tile.grid(row=row, column=col, sticky="nsew", padx=6, pady=6)
-        top = tk.Frame(tile, bg="#151a27")
-        top.pack(fill="x", padx=14, pady=(13, 5))
-        dot = tk.Label(top, text="●", bg="#151a27", fg=color, font=("Segoe UI", 12))
+        top = tk.Frame(content, bg=SURFACE)
+        top.pack(fill="x", padx=10, pady=(8, 5))
+        dot = tk.Label(top, text="●", bg=SURFACE, fg=color, font=("Segoe UI", 12))
         dot.pack(side="left")
-        tk.Label(top, text=r.name, bg="#151a27", fg=INK,
+        tk.Label(top, text=r.name, bg=SURFACE, fg=INK,
                  font=("Segoe UI", 11, "bold")).pack(side="left", padx=(7, 0))
         state_label = badge(top, r.state or "нет данных", color)
         state_label.pack(side="right")
-        detail = tk.Frame(tile, bg="#151a27")
-        detail.pack(fill="x", padx=14)
+        detail = tk.Frame(content, bg=SURFACE)
+        detail.pack(fill="x", padx=10)
         temp = r.temp_txt or "—"
-        tk.Label(detail, text="ТЕМПЕРАТУРА", bg="#151a27", fg=FAINT,
+        tk.Label(detail, text="ТЕМПЕРАТУРА", bg=SURFACE, fg=FAINT,
                  font=("Segoe UI", 7, "bold")).grid(row=0, column=0, sticky="w")
-        temp_label = tk.Label(detail, text=temp, bg="#151a27", fg=INK,
+        temp_label = tk.Label(detail, text=temp, bg=SURFACE, fg=INK,
                               font=("Segoe UI", 11, "bold"))
         temp_label.grid(row=1, column=0, sticky="w", pady=(2, 0))
         b = r.t.battery
-        tk.Label(detail, text="ЗАРЯД", bg="#151a27", fg=FAINT,
+        tk.Label(detail, text="ЗАРЯД", bg=SURFACE, fg=FAINT,
                  font=("Segoe UI", 7, "bold")).grid(row=0, column=1, sticky="w", padx=(28, 0))
         battery_label = tk.Label(detail, text=f"{b} %" if b is not None else "—",
-                                 bg="#151a27", fg=INK, font=("Segoe UI", 11, "bold"))
+                                 bg=SURFACE, fg=INK, font=("Segoe UI", 11, "bold"))
         battery_label.grid(row=1, column=1, sticky="w", padx=(28, 0), pady=(2, 0))
         detail.grid_columnconfigure(2, weight=1)
-        bar_bg = tk.Frame(tile, bg="#2b3448", height=6)
-        bar_bg.pack(fill="x", padx=14, pady=(13, 5))
+        bar_bg = tk.Frame(content, bg="#302b45", height=6)
+        bar_bg.pack(fill="x", padx=10, pady=(13, 5))
         bar = tk.Frame(bar_bg, bg=GREEN, height=6)
         bar.place(relwidth=max(0.0, min(1.0, (b or 0) / 100)), relheight=1)
         uptime = f"в сети {r.online_min} мин" if r.online_min else "только что подключён"
-        uptime_label = tk.Label(tile, text=uptime, bg="#151a27", fg=MUTED,
+        uptime_label = tk.Label(content, text=uptime, bg=SURFACE, fg=MUTED,
                                 font=("Segoe UI", 8))
-        uptime_label.pack(anchor="w", padx=14, pady=(0, 12))
+        uptime_label.pack(anchor="w", padx=10, pady=(0, 7))
         card_refs[card_key] = {
             "dot": dot,
             "state": state_label,
@@ -353,7 +400,7 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
         if not connected:
             strip_bg, strip_fg, message = "#321f2a", "#fca5a5", "Нет связи со SlimeVR"
         elif warns:
-            strip_bg, strip_fg, message = "#33291f", "#f5b041", warns[0][1]
+            strip_bg, strip_fg, message = "#33291f", AMBER, warns[0][1]
         else:
             strip_bg, strip_fg, message = "#172b26", "#86efac", "Система готова к работе"
         width = max(780, root.winfo_width())
@@ -362,8 +409,11 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
         if new_alert_key != alert_key[0]:
             for child in alerts.winfo_children():
                 child.destroy()
-            tk.Label(alerts, text=message, bg=strip_bg, fg=strip_fg, anchor="w",
-                     font=("Segoe UI", 9), padx=14, pady=8).pack(fill="x")
+            alert_outer, alert_box = rounded_surface(alerts, fill=strip_bg,
+                                                     outline=strip_fg, height=42, inset=2)
+            alert_outer.pack(fill="x")
+            tk.Label(alert_box, text=message, bg=strip_bg, fg=strip_fg, anchor="w",
+                     font=("Segoe UI", 9), padx=14).pack(fill="both", expand=True)
             alert_key[0] = new_alert_key
 
         # Карточки пересоздаются только при изменении состава или раскладки.
@@ -382,7 +432,7 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
                 draw_card(cards, r, i // cols, i % cols)
             if not rows:
                 tk.Label(cards, text="Включите трекеры — состояние появится здесь",
-                         bg="#151a27", fg=MUTED, font=("Segoe UI", 11), pady=34).grid(
+                         bg=SURFACE, fg=MUTED, font=("Segoe UI", 11), pady=34).grid(
                              row=0, column=0, sticky="ew", padx=6, pady=6, columnspan=cols)
             cards_key[0] = new_cards_key
 
@@ -411,6 +461,9 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
             text=f"●  онлайн {online}/{len(rows)} · готовы {ready}/{len(rows)}",
             bg="#173b2a" if rows and ready == len(rows) else "#3b3020",
             fg="#86efac" if rows and ready == len(rows) else AMBER,
+        )
+        status_box.configure(
+            bg="#173b2a" if rows and ready == len(rows) else "#3b3020"
         )
         total_value.configure(text=str(len(rows)))
         total_hint.configure(text=f"{online} подключены" if rows else "ожидание данных")
