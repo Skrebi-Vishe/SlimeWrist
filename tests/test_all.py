@@ -14,7 +14,7 @@ sys.path.insert(0, ROOT)
 from slimewrist import settings_page                     # noqa: E402
 from slimewrist import solarxr as S                       # noqa: E402
 from slimewrist.config import DEFAULTS, Config            # noqa: E402
-from slimewrist.model import COLD_C, Model                # noqa: E402
+from slimewrist.model import COLD_C, MIN_WARMUP, Model   # noqa: E402
 from slimewrist.panel import W, highlight, render         # noqa: E402
 from slimewrist.ws import _xor                            # noqa: E402
 
@@ -193,25 +193,43 @@ class TestModel(unittest.TestCase):
 
     def test_cold_start_bmi160(self):
         m = Model(FakeCfg())
-        rows, warns = m.build([tracker(1, temp=COLD_C - 3)])
-        self.assertEqual(rows[0].state, "вкл. холодным")
+        t0 = 1_000_000.0
+        rows, warns = m.build([tracker(1, temp=COLD_C - 3, updated=t0)], now=t0)
+        self.assertIn("не трогать", rows[0].state)
         self.assertTrue(any("холодным" in w[1] for w in warns))
+        rows, _ = m.build([tracker(1, temp=COLD_C - 3, updated=t0 + 31)], now=t0 + 31)
+        self.assertEqual(rows[0].state, "вкл. холодным")
         # другой датчик (не BMI160) — просто «холодный»
         m = Model(FakeCfg())
-        rows, warns = m.build([tracker(1, temp=COLD_C - 3, imu=S.ImuType.BMI270)])
+        rows, warns = m.build([tracker(1, temp=COLD_C - 3, imu=S.ImuType.BMI270, updated=t0)], now=t0)
+        self.assertIn("не трогать", rows[0].state)
+        rows, _ = m.build([tracker(1, temp=COLD_C - 3, imu=S.ImuType.BMI270, updated=t0 + 31)], now=t0 + 31)
         self.assertEqual(rows[0].state, "холодный")
 
     def test_warmup_becomes_ready(self):
         m = Model(FakeCfg())
         t0 = 1_000_000.0
         state = None
-        for i in range(0, 700, 10):
+        for i in range(0, int(MIN_WARMUP) + 300, 10):
             t = tracker(1, temp=25 + min(i, 200) / 100, updated=t0 + i)
             rows, _ = m.build([t], now=t0 + i)
             state = rows[0].state
-            if i < 300:
+            if i < 30:
+                self.assertTrue(state.startswith("не трогать"), state)
+            elif i < int(MIN_WARMUP):
                 self.assertTrue(state.startswith("греется"), state)
         self.assertEqual(state, "готов")
+
+    def test_startup_hold_applies_to_bmi_and_lsm6dsv(self):
+        t0 = 1_000_000.0
+        for imu in (S.ImuType.BMI160, S.ImuType.LSM6DSV, S.ImuType.BMI270):
+            m = Model(FakeCfg())
+            rows, _ = m.build([tracker(1, imu=imu, updated=t0)], now=t0)
+            self.assertIn("не трогать", rows[0].state)
+            rows, _ = m.build([tracker(1, imu=imu, updated=t0 + 29)], now=t0 + 29)
+            self.assertIn("не трогать", rows[0].state)
+            rows, _ = m.build([tracker(1, imu=imu, updated=t0 + 31)], now=t0 + 31)
+            self.assertTrue(rows[0].state.startswith("греется"), rows[0].state)
 
     def test_warmup_not_fed_without_new_data(self):
         m = Model(FakeCfg())

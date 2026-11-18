@@ -1,4 +1,5 @@
 """Логика панели: порядок трекеров по телу, прогрев, «включён холодным», предупреждения."""
+import math
 import re
 import time
 
@@ -26,14 +27,16 @@ BODY_NAMES = {
 }
 
 COLD_C = 15.0          # ниже этого BMI160 начинает новую температурную калибровку (прошивка v0.5.4)
-WARM_WINDOW = 300.0    # окно оценки прогрева, с
+STARTUP_STILL = 30.0   # после включения любой IMU не трогаем до окончания стартовой калибровки
+MIN_WARMUP = 20 * 60.0 # минимальный прогрев перед игрой, с
+WARM_WINDOW = 300.0    # окно оценки стабильности температуры, с
 WARM_RISE = 0.5        # если за окно температура выросла меньше чем на столько — прогрелся
 _GENERIC_TRACKER_NAME = re.compile(r"^[0-9a-f]{8,}$", re.IGNORECASE)
 _GENERIC_DISPLAY_NAME = re.compile(r"^tracker\s+[0-9a-f]{4,}$", re.IGNORECASE)
 
 
 class Warmup:
-    """История температуры одного трекера с момента, как панель его увидела."""
+    """История температуры с момента, как панель увидела включённый трекер."""
 
     def __init__(self):
         self.reset()
@@ -52,19 +55,26 @@ class Warmup:
                 self.reset()
             return
         self.was_online = True
-        if temp is None:
-            return
         if self.first_seen is None:
             self.first_seen, self.first_temp = now, temp
+        elif self.first_temp is None and temp is not None:
+            self.first_temp = temp
+        if temp is None:
+            return
         self.hist.append((now, temp))
         cut = now - WARM_WINDOW - 30
         while len(self.hist) > 2 and self.hist[0][0] < cut:
             self.hist.pop(0)
-        if not self.ready and now - self.first_seen >= WARM_WINDOW and temp >= COLD_C:
+        if not self.ready and now - self.first_seen >= MIN_WARMUP and temp >= COLD_C:
             old = [x for x in self.hist if x[0] <= now - WARM_WINDOW + 5]
             ref = old[-1][1] if old else self.hist[0][1]
             if temp - ref < WARM_RISE:
                 self.ready = True
+
+    def startup_left(self, now):
+        if self.first_seen is None:
+            return STARTUP_STILL
+        return max(0.0, STARTUP_STILL - (now - self.first_seen))
 
     def minutes(self, now):
         return 0 if self.first_seen is None else int((now - self.first_seen) // 60)
@@ -122,16 +132,24 @@ class Model:
                 continue
             cold_start = bmi160 and w.first_temp is not None and w.first_temp < COLD_C
             if cold_start:
-                state, color = "вкл. холодным", "red"
                 warns.append(("red", f"{name}: включён холодным. Выключите и включите, когда согреется"))
+            startup_left = w.startup_left(now)
+            if startup_left > 0:
+                seconds = max(1, math.ceil(startup_left))
+                state, color = f"не трогать {seconds} с", "amber"
+            elif cold_start:
+                state, color = "вкл. холодным", "red"
             elif t.temp is not None and t.temp < COLD_C:
                 state, color = "холодный", "blue"
             elif t.temp is None:
-                state, color = "", "muted"
+                state, color = "ждём температуру", "muted"
             elif w.ready:
                 state, color = "готов", "green"
             else:
-                state, color = f"греется {w.minutes(now)} мин", "amber"
+                minutes = w.minutes(now)
+                state = (f"греется {minutes}/{int(MIN_WARMUP // 60)} мин"
+                         if minutes < MIN_WARMUP // 60 else f"греется {minutes} мин")
+                color = "amber"
             if t.battery is not None and t.battery <= low:
                 warns.append(("amber", f"{name}: заряд {t.battery} %"))
             rows.append(Row(t, name, state, color, temp_txt))

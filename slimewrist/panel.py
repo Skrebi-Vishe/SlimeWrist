@@ -387,12 +387,16 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
         cv.text((PAD + 2, 30), "SlimeVR", font(38, "semibold"), COL["ink"])
     if not connected:
         chip, ccol = "нет связи с SlimeVR", COL["red"]
-    elif paused:
-        online = sum(1 for r in rows if r.state != "нет связи")
-        chip, ccol = f"пауза · работают {online}/{len(rows)}", COL["amber"]
     else:
         online = sum(1 for r in rows if r.state != "нет связи")
-        chip, ccol = f"работают {online}/{len(rows)}", COL["green"]
+        ready = sum(1 for r in rows if r.state == "готов")
+        if paused:
+            chip, ccol = f"пауза · готовы {ready}/{len(rows)}", COL["amber"]
+        elif rows:
+            chip = f"онлайн {online}/{len(rows)} · готовы {ready}/{len(rows)}"
+            ccol = COL["green"] if ready == len(rows) else COL["amber"]
+        else:
+            chip, ccol = "ждём трекеры", COL["muted"]
     # шестерёнка настроек
     gx, gy, gr = W - PAD - 20, 40, 20
     gh = hover == "settings"
