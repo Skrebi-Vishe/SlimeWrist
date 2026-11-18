@@ -64,7 +64,9 @@ class Window:
         self.normal_geom = None
         self._drag = None
         if self.win32:
-            self.root.overrideredirect(True)
+            # Нативный caption убираем через Win32-стили ниже. Так окно
+            # остаётся полноценным приложением на панели задач.
+            self.root.withdraw()
 
         outer = tk.Frame(self.root, bg=BG)
         outer.pack(fill="both", expand=True, padx=1, pady=1)   # тонкая рамка цвета LINE
@@ -94,7 +96,6 @@ class Window:
 
         if self.win32:
             self.root.after(10, self._to_taskbar)
-            self.root.bind("<Map>", self._on_map)
             self.root.after(120, self._bring_to_front)
 
     def _bring_to_front(self):
@@ -120,26 +121,30 @@ class Window:
     def _to_taskbar(self):
         try:
             import ctypes
-            GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW = -20, 0x00040000, 0x00000080
+            GWL_STYLE, GWL_EXSTYLE = -16, -20
+            WS_CAPTION = 0x00C00000
+            WS_EX_APPWINDOW, WS_EX_TOOLWINDOW = 0x00040000, 0x00000080
             hwnd = self.root.winfo_id()
             user32 = ctypes.windll.user32
             get_long = getattr(user32, "GetWindowLongPtrW", user32.GetWindowLongW)
             set_long = getattr(user32, "SetWindowLongPtrW", user32.SetWindowLongW)
+            style = get_long(hwnd, GWL_STYLE)
+            set_long(hwnd, GWL_STYLE, style & ~WS_CAPTION)
             style = get_long(hwnd, GWL_EXSTYLE)
             style = (style & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW
             set_long(hwnd, GWL_EXSTYLE, style)
-            self.root.withdraw()
+            SWP_NOSIZE, SWP_NOMOVE, SWP_NOZORDER, SWP_FRAMECHANGED = 0x0001, 0x0002, 0x0004, 0x0020
+            user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0,
+                                SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED)
             self.root.after(10, self.root.deiconify)
         except Exception:
-            pass
+            try:
+                self.root.deiconify()
+            except Exception:
+                pass
 
     def minimize(self):
         self.root.iconify()
-
-    def _on_map(self, _e):
-        if self.win32 and self.root.state() == "normal" and not self.root.overrideredirect():
-            self.root.overrideredirect(True)
-            self.root.after(10, self._to_taskbar)
 
     def toggle_max(self):
         if self.maximized:
@@ -281,11 +286,13 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
 
     summary = tk.Frame(body, bg=BG)
     summary.pack(fill="x", padx=22, pady=(0, 10))
+    summary_surfaces = []
+    summary_layout = [None]
 
     def stat_card(title, accent):
         _surface, box = rounded_surface(summary, fill=SURFACE, outline=SURFACE_LINE,
                                          height=112, inset=8)
-        _surface.pack(side="left", fill="both", expand=True, padx=6)
+        summary_surfaces.append(_surface)
         tk.Frame(box, bg=accent, height=3).pack(fill="x", padx=4, pady=(1, 0))
         tk.Label(box, text=title.upper(), bg=SURFACE, fg=MUTED,
                  font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=16, pady=(12, 2))
@@ -317,7 +324,7 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
     cards.pack(fill="both", expand=True)
 
     controls_outer, controls = rounded_surface(body, fill=SURFACE_ALT, outline=SURFACE_LINE,
-                                               height=86, inset=7)
+                                               height=145, inset=7)
     controls_outer.pack(fill="x", padx=22, pady=(0, 20))
     tk.Label(controls, text="ДЕЙСТВИЯ", bg=SURFACE_ALT, fg=MUTED,
              font=("Segoe UI", 8, "bold")).grid(row=0, column=0, padx=14, pady=(10, 3), sticky="w")
@@ -331,11 +338,13 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
     for i, (bid, label, accent) in enumerate(control_defs):
         btn = rounded_button(controls, label, lambda b=bid: action(b),
                              "#302647" if accent else "#242536")
-        btn.grid(row=1, column=i, sticky="ew", padx=(10 if i == 0 else 3, 3), pady=(0, 10))
-        controls.grid_columnconfigure(i, weight=1)
+        row, col = 1 + i // 3, i % 3
+        btn.grid(row=row, column=col, sticky="ew",
+                 padx=(10 if col == 0 else 3, 3), pady=(0, 6))
+    for col in range(3):
+        controls.grid_columnconfigure(col, weight=1)
     settings_btn = rounded_button(controls, "⚙  config.json", open_config, "#242536", MUTED)
-    settings_btn.grid(row=1, column=5, sticky="ew", padx=(3, 10), pady=(0, 10))
-    controls.grid_columnconfigure(5, weight=1)
+    settings_btn.grid(row=2, column=2, sticky="ew", padx=(3, 10), pady=(0, 6))
 
     card_colors = {"green": GREEN, "amber": AMBER, "red": RED, "blue": CYAN, "muted": MUTED}
     last_refresh = [0.0]
@@ -351,7 +360,7 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
         color = card_colors.get(r.color, MUTED)
         card_key = getattr(r.t, "key", r.name)
         tile, content = rounded_surface(parent, fill=SURFACE, outline=SURFACE_LINE,
-                                        height=154, inset=8)
+                                        height=176, inset=8)
         tile.grid(row=row, column=col, sticky="nsew", padx=6, pady=6)
         top = tk.Frame(content, bg=SURFACE)
         top.pack(fill="x", padx=10, pady=(8, 5))
@@ -359,8 +368,10 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
         dot.pack(side="left")
         tk.Label(top, text=r.name, bg=SURFACE, fg=INK,
                  font=("Segoe UI", 11, "bold")).pack(side="left", padx=(7, 0))
-        state_label = badge(top, r.state or "нет данных", color)
-        state_label.pack(side="right")
+        status_row = tk.Frame(content, bg=SURFACE)
+        status_row.pack(fill="x", padx=10, pady=(0, 4))
+        state_label = badge(status_row, r.state or "нет данных", color)
+        state_label.pack(side="left")
         detail = tk.Frame(content, bg=SURFACE)
         detail.pack(fill="x", padx=10)
         temp = r.temp_txt or "—"
@@ -404,7 +415,22 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
         else:
             strip_bg, strip_fg, message = "#172b26", "#86efac", "Система готова к работе"
         width = max(780, root.winfo_width())
-        cols = max(1, min(4, width // 250))
+        summary_cols = 2 if width < 960 else 3
+        if summary_layout[0] != summary_cols:
+            for child in summary_surfaces:
+                child.grid_forget()
+            for col in range(summary_cols):
+                summary.grid_columnconfigure(col, weight=1, uniform="summary")
+            for i, child in enumerate(summary_surfaces):
+                child.grid(row=i // summary_cols, column=i % summary_cols,
+                           sticky="nsew", padx=6, pady=4)
+            summary_layout[0] = summary_cols
+        if width < 900:
+            cols = 2
+        elif width < 1250:
+            cols = 3
+        else:
+            cols = 4
         new_alert_key = (connected, message, strip_bg, strip_fg)
         if new_alert_key != alert_key[0]:
             for child in alerts.winfo_children():
