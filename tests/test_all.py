@@ -218,7 +218,7 @@ class TestModel(unittest.TestCase):
                 self.assertTrue(state.startswith("не трогать"), state)
             elif i < int(MIN_WARMUP):
                 self.assertTrue(state.startswith("греется"), state)
-        self.assertEqual(state, "готов")
+        self.assertTrue(state.startswith("готов · "), state)
 
     def test_startup_hold_applies_to_bmi_and_lsm6dsv(self):
         t0 = 1_000_000.0

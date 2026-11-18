@@ -389,9 +389,11 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
         chip, ccol = "нет связи с SlimeVR", COL["red"]
     else:
         online = sum(1 for r in rows if r.state != "нет связи")
-        ready = sum(1 for r in rows if r.state == "готов")
+        ready = sum(1 for r in rows if getattr(r, "ready", False))
+        online_min = min((r.online_min for r in rows if r.state != "нет связи"), default=0)
         if paused:
-            chip, ccol = f"пауза · готовы {ready}/{len(rows)}", COL["amber"]
+            chip = f"пауза · готовы {ready}/{len(rows)}"
+            ccol = COL["amber"]
         elif rows:
             chip = f"онлайн {online}/{len(rows)} · готовы {ready}/{len(rows)}"
             ccol = COL["green"] if ready == len(rows) else COL["amber"]
@@ -412,6 +414,8 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
     cv.rr((x0, 24, x1, 56), 16, fill=_alpha(ccol, 30), outline=_alpha(ccol, 90), width=1)
     cv.circle(x0 + 17, 40, 5, fill=ccol)
     cv.text((x0 + 29, 40), chip, f_chip, COL["ink"], anchor="lm")
+    if connected and rows:
+        cv.text((x1, 70), f"в сети {online_min} мин", f_small, COL["muted"], anchor="ra")
     y = h_head
 
     # --- предупреждения ---

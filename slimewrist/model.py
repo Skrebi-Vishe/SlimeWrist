@@ -81,8 +81,9 @@ class Warmup:
 
 
 class Row:
-    def __init__(self, t, name, state, color, temp_txt):
+    def __init__(self, t, name, state, color, temp_txt, online_min=0, ready=False):
         self.t, self.name, self.state, self.color, self.temp_txt = t, name, state, color, temp_txt
+        self.online_min, self.ready = online_min, ready
 
 
 class Model:
@@ -144,7 +145,7 @@ class Model:
             elif t.temp is None:
                 state, color = "ждём температуру", "muted"
             elif w.ready:
-                state, color = "готов", "green"
+                state, color = f"готов · {w.minutes(now)} мин", "green"
             else:
                 minutes = w.minutes(now)
                 state = (f"греется {minutes}/{int(MIN_WARMUP // 60)} мин"
@@ -152,7 +153,7 @@ class Model:
                 color = "amber"
             if t.battery is not None and t.battery <= low:
                 warns.append(("amber", f"{name}: заряд {t.battery} %"))
-            rows.append(Row(t, name, state, color, temp_txt))
+            rows.append(Row(t, name, state, color, temp_txt, w.minutes(now), w.ready))
         if offline:
             if len(offline) <= 2:
                 for n in offline:
