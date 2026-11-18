@@ -146,91 +146,82 @@ def base_dir():
 
 def run_vr():
     from .overlay import WristOverlay
+    from . import desktop
     cfg = Config(os.path.join(base_dir(), "config.json"))
     log = print
     lower_priority()
     fine_timer(True)
     panel = Panel(cfg, log)
     panel.data_interval = 3.0       # в VR: новые данные трекеров — не чаще раза в 3 секунды
-    ov = None
-    try:
-        attempts = 0
-        while ov is None:
-            try:
-                ov = WristOverlay(cfg, log)
-            except KeyboardInterrupt:
-                raise
-            except Exception as e:
-                attempts += 1
-                if attempts == 1 or attempts % 5 == 0:
-                    log(f"SteamVR пока недоступен ({e}). Ожидаю запуск SteamVR…")
-                # SlimeVR и прогрев должны работать ещё до появления шлема.
-                panel.draw(force=True, compose=False)
-                time.sleep(1.0)
-        print("Панель подключена к SteamVR. Не закрывайте это окно, пока играете. Выход — Ctrl+C или закрыть окно.")
-        last_draw, was_visible, errors, last_hover = 0.0, False, 0, None
-        img = panel.draw(force=True, compose=False)
+    state = {"ov": None, "attempts": 0, "next_try": 0.0, "errors": 0, "last_hover": None}
+
+    def upload(img):
+        ov = state["ov"]
+        if ov is None:
+            return
         ov.set_image(img)
         ov.preload_highlights(panel.regions)
-        while True:
+
+    def on_config():
+        ov = state["ov"]
+        if ov is not None:
+            ov.apply_config(cfg)
+        panel.last_key = panel.content_key = None
+        panel.urgent = True
+        log("Настройки обновлены")
+
+    def on_vr_tick(root):
+        now = time.monotonic()
+        ov = state["ov"]
+        if ov is None:
+            if now < state["next_try"]:
+                return
             try:
-                if cfg.reload():
-                    ov.apply_config(cfg)
-                    panel.last_key = panel.content_key = None
-                    panel.urgent = True
-                    log("Настройки обновлены")
-                ov.move_mode = panel.page == "move"
-                press, quit_now = ov.update()
-                if quit_now:
-                    log("SteamVR закрывается — выхожу.")
-                    break
-                if press:
-                    panel.press(press, hide_cb=ov.hide_by_user)
-                now = time.time()
-                visible = ov.visible
-                if visible:
-                    # Большая картинка панели меняется только при новых данных (раз в несколько секунд)
-                    # или после нажатия. Подсветка кнопки под пальцем — отдельный маленький оверлей,
-                    # поэтому при наведении панель не перезагружается и не мерцает.
-                    img = panel.draw(None, force=not was_visible, compose=False)
-                    if img is not None:
-                        ov.set_image(img)
-                        ov.preload_highlights(panel.regions)     # подсветка всех кнопок — заранее
-                    hov = panel.hit(ov.hover_xy())
-                    if hov and hov != last_hover:
-                        ov.tick()                               # лёгкий «щелчок» при наведении на кнопку
-                    last_hover = hov
-                    hl = panel.flash or hov
-                    box = next((b for b, bid in panel.regions if bid == hl), None) if hl else None
-                    ov.set_highlight(box, "flash" if panel.flash else ("hover" if hov else None))
-                    last_draw = now
-                elif now - last_draw > 5.0:
-                    # скрыта: раз в 5 секунд держим картинку свежей, чтобы при показе не было старых данных
-                    img = panel.draw(compose=False)
-                    if img is not None:
-                        ov.set_image(img)
-                    last_draw, last_hover = now, None
-                was_visible = visible
-                errors = 0
+                ov = WristOverlay(cfg, log)
+                state["ov"] = ov
+                log("Панель подключена к SteamVR. Окно SlimeWrist остаётся доступным на компьютере.")
+                upload(panel.draw(force=True, compose=False))
             except KeyboardInterrupt:
                 raise
             except Exception as e:
-                errors += 1
-                if errors <= 3 or errors % 100 == 0:
-                    import traceback
-                    traceback.print_exc()
-                    log(f"Ошибка в цикле панели ({errors}): {e}. Продолжаю работу.")
-                if errors > 500:
-                    log("Слишком много ошибок подряд — выхожу.")
-                    break
-                time.sleep(0.2)
-            # видна — 90 раз в секунду (как частота шлема, подсветка без задержки), скрыта — 20
-            time.sleep(1 / 90 if ov.visible else 1 / 20)
+                state["attempts"] += 1
+                state["next_try"] = now + 1.0
+                if state["attempts"] == 1 or state["attempts"] % 5 == 0:
+                    log(f"SteamVR пока недоступен ({e}). Ожидаю запуск SteamVR…")
+            return
+
+        try:
+            ov.move_mode = panel.page == "move"
+            press, quit_now = ov.update()
+            if quit_now:
+                log("SteamVR закрывается — выхожу.")
+                root.destroy()
+                return
+            if press:
+                panel.press(press, hide_cb=ov.hide_by_user)
+            hov = panel.hit(ov.hover_xy())
+            if hov and hov != state["last_hover"]:
+                ov.tick()
+            state["last_hover"] = hov
+            hl = panel.flash or hov
+            box = next((b for b, bid in panel.regions if bid == hl), None) if hl else None
+            ov.set_highlight(box, "flash" if panel.flash else ("hover" if hov else None))
+            state["errors"] = 0
+        except KeyboardInterrupt:
+            raise
+        except Exception as e:
+            state["errors"] += 1
+            if state["errors"] <= 3 or state["errors"] % 100 == 0:
+                log(f"Ошибка в цикле SteamVR ({state['errors']}): {e}. Продолжаю работу.")
+
+    try:
+        desktop.run(panel, cfg.reload, on_image=upload, on_vr_tick=on_vr_tick, on_config=on_config)
     except KeyboardInterrupt:
         pass
     finally:
         fine_timer(False)
         panel.client.stop()
+        ov = state["ov"]
         if ov is not None:
             ov.close()
 

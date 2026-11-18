@@ -135,8 +135,12 @@ class Window:
         self.maximized = False
 
 
-def run(panel, cfg_reload):
-    """Показать панель в окне. panel — объект Panel из app.py."""
+def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
+    """Показать панель в окне и, при необходимости, обслуживать VR-оверлей.
+
+    Колбэки выполняются в главном потоке Tk: это позволяет держать окно ПК и
+    OpenVR в одном процессе без второго подключения к SlimeVR.
+    """
     win = Window("SlimeWrist — панель на запястье")
     root = win.root
     view = tk.Label(win.body, bg=BG, bd=0)
@@ -177,6 +181,8 @@ def run(panel, cfg_reload):
         img = panel.draw(st["xy"], force=force)
         if img is not None:
             compose(img)
+            if on_image:
+                on_image(img)
             fit()
 
     def to_panel(e):
@@ -199,8 +205,20 @@ def run(panel, cfg_reload):
     def tick():
         if cfg_reload():
             panel.last_key = None
+            if on_config:
+                on_config()
         refresh()
         root.after(250, tick)             # часы, данные трекеров, отсчёт сброса
+
+    def vr_tick():
+        try:
+            if not root.winfo_exists():
+                return
+            if on_vr_tick:
+                on_vr_tick(root)
+            root.after(11, vr_tick)        # примерно частота SteamVR
+        except tk.TclError:
+            return
 
     view.bind("<Motion>", on_move)
     view.bind("<Leave>", lambda e: (st.update(xy=None), refresh()))
@@ -209,4 +227,6 @@ def run(panel, cfg_reload):
     compose(first)
     fit()
     tick()
+    if on_vr_tick:
+        root.after(0, vr_tick)
     root.mainloop()
