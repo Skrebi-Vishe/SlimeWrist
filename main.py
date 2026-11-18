@@ -17,6 +17,30 @@ if sys.stdout is None:
     sys.stderr = sys.stdout
 
 NEEDED = {"openvr": "openvr", "PIL": "Pillow", "flatbuffers": "flatbuffers"}
+_single_instance_handle = None
+
+
+def acquire_single_instance():
+    """Не допускает несколько окон, которые поверх друг друга ломают макет."""
+    global _single_instance_handle
+    if sys.platform != "win32":
+        return True
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        _single_instance_handle = kernel32.CreateMutexW(None, False, "Global\\Skrebi.SlimeWrist")
+        if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            ctypes.windll.user32.MessageBoxW(
+                None,
+                "SlimeWrist уже запущен. Откройте существующее окно через панель задач.",
+                "SlimeWrist",
+                0x40,
+            )
+            return False
+    except Exception:
+        # Если системный mutex недоступен, приложение всё равно должно запускаться.
+        pass
+    return True
 
 
 def ensure_packages(force=False):
@@ -41,6 +65,8 @@ def ensure_packages(force=False):
 
 
 if __name__ == "__main__":
+    if not acquire_single_instance():
+        sys.exit(0)
     print(f"Python {sys.version.split()[0]}  ({sys.executable})\n")
     if "--install" in sys.argv:
         if ensure_packages(force=True):

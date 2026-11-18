@@ -121,6 +121,9 @@ class Window:
     def _to_taskbar(self):
         try:
             import ctypes
+            # Убираем нативную рамку Tk, затем возвращаем стиль обычного
+            # приложения, чтобы окно осталось отдельным пунктом на панели задач.
+            self.root.overrideredirect(True)
             GWL_STYLE, GWL_EXSTYLE = -16, -20
             WS_CAPTION = 0x00C00000
             WS_EX_APPWINDOW, WS_EX_TOOLWINDOW = 0x00040000, 0x00000080
@@ -212,26 +215,22 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
                       relheight=1.0, height=-2 * inset)
 
         def paint(_event=None):
-            canvas.delete("surface")
             w, h = max(2, canvas.winfo_width()), max(2, canvas.winfo_height())
-            radius = min(18, max(8, min(w, h) // 5))
-
-            def rr(x1, y1, x2, y2, r, color):
-                canvas.create_rectangle(x1 + r, y1, x2 - r, y2,
-                                        fill=color, outline="", tags="surface")
-                canvas.create_rectangle(x1, y1 + r, x2, y2 - r,
-                                        fill=color, outline="", tags="surface")
-                for box, start in (
-                    ((x1, y1, x1 + 2 * r, y1 + 2 * r), 90),
-                    ((x2 - 2 * r, y1, x2, y1 + 2 * r), 0),
-                    ((x2 - 2 * r, y2 - 2 * r, x2, y2), 270),
-                    ((x1, y2 - 2 * r, x1 + 2 * r, y2), 180),
-                ):
-                    canvas.create_arc(*box, start=start, extent=90,
-                                      fill=color, outline="", tags="surface")
-
-            rr(1, 1, w - 1, h - 1, radius, outline)
-            rr(2, 2, w - 2, h - 2, max(6, radius - 1), fill)
+            scale = 4
+            radius = min(22, max(10, min(w, h) // 5)) * scale
+            image = Image.new("RGBA", (w * scale, h * scale), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(image)
+            draw.rounded_rectangle((scale, scale, w * scale - scale, h * scale - scale),
+                                   radius=radius, fill=outline)
+            draw.rounded_rectangle((2 * scale, 2 * scale, w * scale - 2 * scale,
+                                    h * scale - 2 * scale), radius=max(8, radius - scale),
+                                   fill=fill)
+            photo = ImageTk.PhotoImage(image.resize((w, h), Image.Resampling.LANCZOS))
+            canvas.delete("surface")
+            canvas.create_image(0, 0, image=photo, anchor="nw", tags="surface")
+            canvas._surface_image = photo
+            # Canvas получает Configure первым и может оказаться выше Frame.
+            content.lift()
 
         canvas.bind("<Configure>", paint)
         return outer, content
@@ -507,7 +506,17 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
             on_image(panel.draw(force=force, compose=False))
 
     def on_resize(_event):
-        root.after(60, lambda: refresh(force=True))
+        # Configure приходит много раз за один drag. Один отложенный redraw
+        # не даёт создавать очередь refresh и сохраняет плавность окна.
+        if getattr(on_resize, "job", None) is not None:
+            try:
+                root.after_cancel(on_resize.job)
+            except tk.TclError:
+                pass
+        def redraw():
+            on_resize.job = None
+            refresh(force=True)
+        on_resize.job = root.after(100, redraw)
 
     def tick():
         if cfg_reload():
