@@ -1,5 +1,4 @@
 @echo off
 cd /d "%~dp0"
-python main.py --desktop
-echo.
-pause
+start "" /b pythonw.exe main.py --desktop
+exit /b

@@ -9,6 +9,13 @@ import os
 import subprocess
 import sys
 
+# У pythonw нет консоли. Перенаправляем сообщения в файл, чтобы GUI запускался
+# как обычное приложение и ошибки не терялись.
+if sys.stdout is None:
+    _log_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "slimewrist.log")
+    sys.stdout = open(_log_path, "a", encoding="utf-8", buffering=1)
+    sys.stderr = sys.stdout
+
 NEEDED = {"openvr": "openvr", "PIL": "Pillow", "flatbuffers": "flatbuffers"}
 
 
