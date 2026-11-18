@@ -4,6 +4,7 @@
 на данные трекеров (статус, температура, заряд) и умеет отправлять команды:
 сбросы и паузу трекинга. При обрыве связи сам переподключается.
 """
+import struct
 import threading
 import time
 
@@ -118,7 +119,13 @@ class SlimeClient(threading.Thread):
     def _on_message(self, data):
         if isinstance(data, str):     # текстовые сообщения SolarXR не использует
             return
-        bundle = S.MessageBundleT.InitFromPackedBuf(bytearray(data), 0)
+        try:
+            bundle = S.MessageBundleT.InitFromPackedBuf(bytearray(data), 0)
+        except (IndexError, TypeError, ValueError, struct.error):
+            # Некоторые сборки SlimeVR отправляют в DataFeedUpdate пустую запись
+            # устройства с offset за концом буфера. Не теряем весь пакет из-за
+            # одной записи: безопасно распаковываем остальные устройства.
+            bundle = self._unpack_partial_bundle(data)
         changed = False
         for h in bundle.dataFeedMsgs or []:
             if h and h.messageType == S.DataFeedMessage.DataFeedUpdate:
@@ -142,6 +149,48 @@ class SlimeClient(threading.Thread):
                 changed = True
         if changed:
             self.on_update()
+
+    def _unpack_partial_bundle(self, data):
+        """Распаковать SolarXR-пакет, пропуская повреждённые записи устройств."""
+        raw = S.MessageBundle.GetRootAs(bytearray(data), 0)
+        bundle = S.MessageBundleT()
+        bundle.dataFeedMsgs, bundle.rpcMsgs = [], []
+
+        for i in range(raw.DataFeedMsgsLength()):
+            header = raw.DataFeedMsgs(i)
+            if header is None:
+                continue
+            out = S.DataFeedMessageHeaderT()
+            out.messageType = header.MessageType()
+            table = header.Message()
+            if table is None:
+                continue
+            if out.messageType == S.DataFeedMessage.DataFeedUpdate:
+                update_raw = S.DataFeedUpdate()
+                update_raw.Init(table.Bytes, table.Pos)
+                update = S.DataFeedUpdateT()
+                update.devices = []
+                for j in range(update_raw.DevicesLength()):
+                    try:
+                        device = update_raw.Devices(j)
+                        if device is not None:
+                            update.devices.append(S.DeviceDataT.InitFromObj(device))
+                    except (IndexError, TypeError, ValueError, struct.error):
+                        continue
+                out.message = update
+            else:
+                out.message = S.DataFeedMessageCreator(out.messageType, table)
+            bundle.dataFeedMsgs.append(out)
+
+        for i in range(raw.RpcMsgsLength()):
+            header = raw.RpcMsgs(i)
+            if header is None:
+                continue
+            try:
+                bundle.rpcMsgs.append(S.RpcMessageHeaderT.InitFromObj(header))
+            except (IndexError, TypeError, ValueError, struct.error):
+                pass
+        return bundle
 
     def _apply_update(self, upd):
         now = time.time()
