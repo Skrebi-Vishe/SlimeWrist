@@ -6,13 +6,19 @@ import tkinter as tk
 
 from PIL import Image, ImageDraw, ImageTk
 
-BG = "#0f0e14"
-BAR = "#17161d"
-LINE = "#2a2833"
-INK = "#f1eef8"
-MUTED = "#a39fb2"
-HOVER = "#2a2737"
+BG = "#0b0e16"
+BAR = "#111622"
+LINE = "#293247"
+INK = "#f5f7ff"
+MUTED = "#8d98b2"
+FAINT = "#5d6880"
+HOVER = "#242d42"
 CLOSE = "#e5484d"
+PURPLE = "#a78bfa"
+CYAN = "#67e8f9"
+GREEN = "#4ade80"
+AMBER = "#f5b041"
+RED = "#f87171"
 BAR_H = 36
 
 
@@ -164,65 +170,17 @@ class Window:
 
 
 def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
-    """Адаптивное окно панели для рабочего стола.
+    """Профессиональная адаптивная панель для рабочего стола.
 
-    В VR остаётся исходный Pillow-рендер из panel.draw(); окно ПК использует
-    отдельные Tk-карточки, поэтому его размеры не оставляют пустых полей.
+    Этот слой независим от VR-картинки: в SteamVR используется исходный
+    panel.draw(), а на ПК — отдельная dashboard-компоновка.
     """
     win = Window("SlimeWrist — панель на запястье")
     root = win.root
-    root.minsize(640, 520)
-    root.geometry("980x720")
-
+    root.minsize(780, 620)
+    root.geometry("1120x780")
     body = win.body
     body.configure(bg=BG)
-    header = tk.Frame(body, bg=BG)
-    header.pack(fill="x", padx=22, pady=(18, 8))
-    clock = tk.Label(header, bg=BG, fg=INK, font=("Segoe UI", 28, "normal"))
-    clock.pack(side="left")
-    date = tk.Label(header, bg=BG, fg=MUTED, font=("Segoe UI", 10))
-    date.pack(side="left", padx=(12, 0), pady=(14, 0))
-    status = tk.Label(header, bg=BG, fg=INK, font=("Segoe UI", 11, "bold"), padx=12, pady=6)
-    status.pack(side="right")
-    runtime = tk.Label(body, bg=BG, fg=MUTED, font=("Segoe UI", 9))
-    runtime.pack(anchor="e", padx=28)
-
-    alerts = tk.Frame(body, bg=BG)
-    alerts.pack(fill="x", padx=22, pady=(8, 4))
-    cards = tk.Frame(body, bg=BG)
-    cards.pack(fill="both", expand=True, padx=22, pady=(4, 10))
-
-    controls = tk.Frame(body, bg=BG)
-    controls.pack(fill="x", padx=22, pady=(0, 18))
-    control_defs = [
-        ("full", "↻  Полный сброс", True),
-        ("yaw", "↔  Сброс поворота", True),
-        ("mount", "▣  Крепление тела", True),
-        ("feet", "◉  Крепление ступней", True),
-        ("pause", "Ⅱ  Пауза трекинга", False),
-    ]
-    for i, (bid, label, accent) in enumerate(control_defs):
-        btn = tk.Button(
-            controls, text=label, command=lambda b=bid: action(b),
-            bg="#302a47" if accent else "#202027", fg=INK,
-            activebackground="#4a3b70", activeforeground=INK,
-            relief="flat", bd=0, font=("Segoe UI", 10, "bold"),
-            padx=12, pady=9, cursor="hand2",
-        )
-        btn.grid(row=i // 3, column=i % 3, sticky="ew", padx=(0 if i % 3 == 0 else 6, 6), pady=4)
-    for col in range(3):
-        controls.grid_columnconfigure(col, weight=1)
-    settings_btn = tk.Button(
-        controls, text="⚙  Открыть config.json", command=lambda: open_config(),
-        bg="#202027", fg=MUTED, activebackground="#2a2737",
-        activeforeground=INK, relief="flat", bd=0, font=("Segoe UI", 9),
-        padx=12, pady=7, cursor="hand2",
-    )
-    settings_btn.grid(row=1, column=2, sticky="e", padx=(6, 0), pady=4)
-
-    card_colors = {"green": "#4ade80", "amber": "#f5b041", "red": "#f87171",
-                   "blue": "#60a5fa", "muted": "#9893a8"}
-    last_card_key = [None]
 
     def open_config():
         try:
@@ -238,26 +196,128 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
         except Exception as e:
             print(f"Не удалось выполнить «{bid}»: {e}")
 
-    def card(parent, row, col, r):
-        color = card_colors.get(r.color, card_colors["muted"])
-        tile = tk.Frame(parent, bg="#1c1b24", highlightthickness=1, highlightbackground="#302d3c")
-        tile.grid(row=row, column=col, sticky="nsew", padx=5, pady=5)
-        top = tk.Frame(tile, bg="#1c1b24")
-        top.pack(fill="x", padx=12, pady=(10, 2))
-        tk.Label(top, text="●", fg=color, bg="#1c1b24", font=("Segoe UI", 10)).pack(side="left")
-        tk.Label(top, text=r.temp_txt or "—", fg=MUTED, bg="#1c1b24", font=("Segoe UI", 9)).pack(side="right")
-        tk.Label(tile, text=r.name, anchor="w", bg="#1c1b24", fg=INK,
-                 font=("Segoe UI", 11, "bold")).pack(fill="x", padx=12)
-        tk.Label(tile, text=r.state or "—", anchor="w", bg="#1c1b24", fg=color,
-                 font=("Segoe UI", 9)).pack(fill="x", padx=12, pady=(2, 7))
+    # Верхний уровень: фирменная шапка, сводка и карточки.
+    hero = tk.Frame(body, bg=BG)
+    hero.pack(fill="x", padx=28, pady=(24, 12))
+    brand = tk.Frame(hero, bg=BG)
+    brand.pack(side="left")
+    tk.Label(brand, text="SLIMEWRIST", bg=BG, fg=PURPLE,
+             font=("Segoe UI", 10, "bold")).pack(anchor="w")
+    tk.Label(brand, text="Панель состояния трекеров", bg=BG, fg=INK,
+             font=("Segoe UI", 22, "bold")).pack(anchor="w", pady=(1, 0))
+    date_label = tk.Label(brand, text="", bg=BG, fg=MUTED,
+                          font=("Segoe UI", 9))
+    date_label.pack(anchor="w", pady=(3, 0))
+    status_pill = tk.Label(hero, text="", bg="#20283a", fg=INK,
+                           font=("Segoe UI", 10, "bold"), padx=14, pady=8)
+    status_pill.pack(side="right", pady=8)
+
+    summary = tk.Frame(body, bg=BG)
+    summary.pack(fill="x", padx=22, pady=(0, 10))
+
+    def stat_card(title, accent):
+        box = tk.Frame(summary, bg="#151a27", highlightthickness=1, highlightbackground="#222b3e")
+        box.pack(side="left", fill="both", expand=True, padx=6)
+        tk.Frame(box, bg=accent, height=3).pack(fill="x")
+        tk.Label(box, text=title.upper(), bg="#151a27", fg=MUTED,
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=16, pady=(12, 2))
+        value = tk.Label(box, text="—", bg="#151a27", fg=INK,
+                         font=("Segoe UI", 19, "bold"))
+        value.pack(anchor="w", padx=16)
+        hint = tk.Label(box, text="", bg="#151a27", fg=FAINT,
+                        font=("Segoe UI", 8))
+        hint.pack(anchor="w", padx=16, pady=(1, 12))
+        return value, hint
+
+    total_value, total_hint = stat_card("Трекеры", PURPLE)
+    ready_value, ready_hint = stat_card("Готовность", GREEN)
+    time_value, time_hint = stat_card("Время в сети", CYAN)
+
+    alerts = tk.Frame(body, bg=BG)
+    alerts.pack(fill="x", padx=28, pady=(0, 8))
+
+    section = tk.Frame(body, bg=BG)
+    section.pack(fill="both", expand=True, padx=22, pady=(0, 10))
+    section_title = tk.Frame(section, bg=BG)
+    section_title.pack(fill="x", padx=6, pady=(0, 5))
+    tk.Label(section_title, text="ТРЕКЕРЫ", bg=BG, fg=MUTED,
+             font=("Segoe UI", 9, "bold")).pack(side="left")
+    updated_label = tk.Label(section_title, text="", bg=BG, fg=FAINT,
+                             font=("Segoe UI", 8))
+    updated_label.pack(side="right")
+    cards = tk.Frame(section, bg=BG)
+    cards.pack(fill="both", expand=True)
+
+    controls = tk.Frame(body, bg="#111622", highlightthickness=1, highlightbackground="#222b3e")
+    controls.pack(fill="x", padx=22, pady=(0, 20))
+    tk.Label(controls, text="ДЕЙСТВИЯ", bg="#111622", fg=MUTED,
+             font=("Segoe UI", 8, "bold")).grid(row=0, column=0, padx=14, pady=(10, 3), sticky="w")
+    control_defs = [
+        ("full", "↻  Полный сброс", True),
+        ("yaw", "↔  Сброс поворота", True),
+        ("mount", "▣  Крепление тела", True),
+        ("feet", "◉  Крепление ступней", True),
+        ("pause", "Ⅱ  Пауза трекинга", False),
+    ]
+    for i, (bid, label, accent) in enumerate(control_defs):
+        btn = tk.Button(
+            controls, text=label, command=lambda b=bid: action(b),
+            bg="#302a47" if accent else "#202733", fg=INK,
+            activebackground="#4a3b70", activeforeground=INK,
+            relief="flat", bd=0, font=("Segoe UI", 9, "bold"),
+            padx=11, pady=8, cursor="hand2",
+        )
+        btn.grid(row=1, column=i, sticky="ew", padx=(10 if i == 0 else 3, 3), pady=(0, 10))
+        controls.grid_columnconfigure(i, weight=1)
+    settings_btn = tk.Button(
+        controls, text="⚙  config.json", command=lambda: open_config(),
+        bg="#202733", fg=MUTED, activebackground=HOVER,
+        activeforeground=INK, relief="flat", bd=0, font=("Segoe UI", 9),
+        padx=11, pady=8, cursor="hand2",
+    )
+    settings_btn.grid(row=1, column=5, sticky="ew", padx=(3, 10), pady=(0, 10))
+    controls.grid_columnconfigure(5, weight=1)
+
+    card_colors = {"green": GREEN, "amber": AMBER, "red": RED, "blue": CYAN, "muted": MUTED}
+    last_refresh = [0.0]
+
+    def badge(parent, text, color):
+        return tk.Label(parent, text=text, bg="#263047", fg=color,
+                        font=("Segoe UI", 8, "bold"), padx=8, pady=3)
+
+    def draw_card(parent, r, row, col):
+        color = card_colors.get(r.color, MUTED)
+        tile = tk.Frame(parent, bg="#151a27", highlightthickness=1,
+                        highlightbackground="#253047")
+        tile.grid(row=row, column=col, sticky="nsew", padx=6, pady=6)
+        top = tk.Frame(tile, bg="#151a27")
+        top.pack(fill="x", padx=14, pady=(13, 5))
+        dot = tk.Label(top, text="●", bg="#151a27", fg=color, font=("Segoe UI", 12))
+        dot.pack(side="left")
+        tk.Label(top, text=r.name, bg="#151a27", fg=INK,
+                 font=("Segoe UI", 11, "bold")).pack(side="left", padx=(7, 0))
+        badge(top, r.state or "нет данных", color).pack(side="right")
+        detail = tk.Frame(tile, bg="#151a27")
+        detail.pack(fill="x", padx=14)
+        temp = r.temp_txt or "—"
+        tk.Label(detail, text="ТЕМПЕРАТУРА", bg="#151a27", fg=FAINT,
+                 font=("Segoe UI", 7, "bold")).grid(row=0, column=0, sticky="w")
+        tk.Label(detail, text=temp, bg="#151a27", fg=INK,
+                 font=("Segoe UI", 11, "bold")).grid(row=1, column=0, sticky="w", pady=(2, 0))
         b = r.t.battery
-        bar = tk.Frame(tile, bg="#302e3a", height=6)
-        bar.pack(fill="x", padx=12, pady=(0, 11))
+        tk.Label(detail, text="ЗАРЯД", bg="#151a27", fg=FAINT,
+                 font=("Segoe UI", 7, "bold")).grid(row=0, column=1, sticky="w", padx=(28, 0))
+        tk.Label(detail, text=f"{b} %" if b is not None else "—", bg="#151a27", fg=INK,
+                 font=("Segoe UI", 11, "bold")).grid(row=1, column=1, sticky="w", padx=(28, 0), pady=(2, 0))
+        detail.grid_columnconfigure(2, weight=1)
+        bar_bg = tk.Frame(tile, bg="#2b3448", height=6)
+        bar_bg.pack(fill="x", padx=14, pady=(13, 5))
         if b is not None:
-            fill = tk.Frame(bar, bg=("#f87171" if b <= 20 else "#f5b041" if b <= 40 else "#4ade80"), height=6)
-            fill.place(relwidth=max(0.02, min(1.0, b / 100)), relheight=1)
-            tk.Label(tile, text=f"заряд {b} %", anchor="e", bg="#1c1b24", fg=MUTED,
-                     font=("Segoe UI", 8)).pack(fill="x", padx=12, pady=(0, 9))
+            bar = tk.Frame(bar_bg, bg=GREEN if b > 40 else AMBER if b > 20 else RED, height=6)
+            bar.place(relwidth=max(0.02, min(1.0, b / 100)), relheight=1)
+        uptime = f"в сети {r.online_min} мин" if r.online_min else "только что подключён"
+        tk.Label(tile, text=uptime, bg="#151a27", fg=MUTED,
+                 font=("Segoe UI", 8)).pack(anchor="w", padx=14, pady=(0, 12))
 
     def refresh(force=False):
         now = time.time()
@@ -266,47 +326,60 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
         for child in alerts.winfo_children():
             child.destroy()
         if not connected:
-            alerts.configure(bg="#3a2028")
-            tk.Label(alerts, text="Нет связи со SlimeVR", bg="#3a2028", fg="#fca5a5",
-                     font=("Segoe UI", 9, "bold"), padx=12, pady=7).pack(fill="x")
+            strip_bg, strip_fg, message = "#321f2a", "#fca5a5", "Нет связи со SlimeVR"
         elif warns:
-            alerts.configure(bg="#33232a")
-            tk.Label(alerts, text=warns[0][1], bg="#33232a", fg=INK,
-                     anchor="w", justify="left", wraplength=max(300, root.winfo_width() - 80),
-                     font=("Segoe UI", 9), padx=12, pady=7).pack(fill="x")
+            strip_bg, strip_fg, message = "#33291f", "#f5b041", warns[0][1]
         else:
-            alerts.configure(bg=BG)
+            strip_bg, strip_fg, message = "#172b26", "#86efac", "Система готова к работе"
+        tk.Label(alerts, text=message, bg=strip_bg, fg=strip_fg, anchor="w",
+                 font=("Segoe UI", 9), padx=14, pady=8).pack(fill="x")
 
         for child in cards.winfo_children():
             child.destroy()
-        width = max(640, root.winfo_width())
-        cols = max(1, min(4, width // 235))
+        width = max(780, root.winfo_width())
+        cols = max(1, min(4, width // 250))
         for col in range(cols):
-            cards.grid_columnconfigure(col, weight=1, uniform="cards")
+            cards.grid_columnconfigure(col, weight=1, uniform="tracker")
         for i, r in enumerate(rows):
-            card(cards, i // cols, i % cols, r)
+            draw_card(cards, r, i // cols, i % cols)
         if not rows:
-            tk.Label(cards, text="Включите трекеры — здесь появится их состояние",
-                     bg="#1c1b24", fg=MUTED, font=("Segoe UI", 11), pady=26).grid(
-                         row=0, column=0, sticky="ew", padx=5, pady=5, columnspan=cols)
+            tk.Label(cards, text="Включите трекеры — состояние появится здесь",
+                     bg="#151a27", fg=MUTED, font=("Segoe UI", 11), pady=34).grid(
+                         row=0, column=0, sticky="ew", padx=6, pady=6, columnspan=cols)
 
         online = sum(r.state != "нет связи" for r in rows)
         ready = sum(getattr(r, "ready", False) for r in rows)
         mins = min((r.online_min for r in rows if r.state != "нет связи"), default=0)
-        status.configure(text=f"онлайн {online}/{len(rows)} · готовы {ready}/{len(rows)}",
-                         bg="#173b2a" if rows and ready == len(rows) else "#3b3020",
-                         fg="#86efac" if rows and ready == len(rows) else "#f5b041")
-        runtime.configure(text=f"в сети {mins} мин" if rows else "")
-        now_local = time.localtime(now)
-        clock.configure(text=time.strftime("%H:%M", now_local))
-        date.configure(text=time.strftime("%d.%m.%Y", now_local))
+        status_pill.configure(
+            text=f"●  онлайн {online}/{len(rows)} · готовы {ready}/{len(rows)}",
+            bg="#173b2a" if rows and ready == len(rows) else "#3b3020",
+            fg="#86efac" if rows and ready == len(rows) else AMBER,
+        )
+        total_value.configure(text=str(len(rows)))
+        total_hint.configure(text=f"{online} подключены" if rows else "ожидание данных")
+        ready_value.configure(text=f"{ready}/{len(rows)}" if rows else "—")
+        ready_hint.configure(text="можно пользоваться" if rows and ready == len(rows) else "идёт подготовка")
+        time_value.configure(text=f"{mins} мин" if rows else "—")
+        time_hint.configure(text="самый новый трекер" if rows else "нет активных трекеров")
+        local = time.localtime(now)
+        date_label.configure(text=f"{time.strftime('%H:%M', local)}  ·  {time.strftime('%d.%m.%Y', local)}")
+        updated_label.configure(text=f"обновлено {time.strftime('%H:%M:%S', local)}")
+        last_refresh[0] = now
 
-        # VR получает исходный дизайн, ПК его не отображает.
+        # В VR передаём исходную панель без изменений.
         if on_image:
             on_image(panel.draw(force=force, compose=False))
 
     def on_resize(_event):
-        root.after(40, lambda: refresh(force=True))
+        root.after(60, lambda: refresh(force=True))
+
+    def tick():
+        if cfg_reload():
+            panel.last_key = None
+            if on_config:
+                on_config()
+        refresh()
+        root.after(700, tick)
 
     def vr_tick():
         try:
@@ -315,14 +388,6 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
             root.after(11, vr_tick)
         except tk.TclError:
             pass
-
-    def tick():
-        if cfg_reload():
-            panel.last_key = None
-            if on_config:
-                on_config()
-        refresh()
-        root.after(500, tick)
 
     body.bind("<Configure>", on_resize)
     refresh(force=True)
