@@ -231,6 +231,14 @@ class TestModel(unittest.TestCase):
             rows, _ = m.build([tracker(1, imu=imu, updated=t0 + 31)], now=t0 + 31)
             self.assertTrue(rows[0].state.startswith("греется"), rows[0].state)
 
+    def test_warmup_starts_when_tracker_appears(self):
+        m = Model(FakeCfg())
+        t0 = 1_000_000.0
+        rows, _ = m.build([], now=t0)
+        self.assertEqual(rows, [])
+        rows, _ = m.build([tracker(1, updated=t0 + 5)], now=t0 + 5)
+        self.assertIn("не трогать", rows[0].state)
+
     def test_warmup_not_fed_without_new_data(self):
         m = Model(FakeCfg())
         t = tracker(1, updated=123.0)

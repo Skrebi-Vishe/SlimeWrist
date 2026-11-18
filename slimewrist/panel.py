@@ -429,7 +429,8 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
     # --- плитки трекеров ---
     if not rows:
         cv.rr((PAD, y, W - PAD, y + 56), 18, fill=COL["tile"], outline=COL["tile_edge"])
-        cv.text((PAD + 20, y + 28), "Ждём трекеры…" if connected else "Запустите SlimeVR",
+        cv.text((PAD + 20, y + 28),
+                "Включите трекеры — начнём отсчёт" if connected else "Запустите SlimeVR",
                 f_state, COL["muted"], anchor="lm")
     tw_ = (inner - (COLS - 1) * GAP) / COLS
     low = cfg.get("low_battery", 20)
