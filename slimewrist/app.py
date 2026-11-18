@@ -1,5 +1,6 @@
 """Главный цикл: данные SlimeVR → картинка панели → SteamVR (или окно на рабочем столе)."""
 import os
+import subprocess
 import sys
 import time
 
@@ -144,6 +145,27 @@ def base_dir():
     return os.path.dirname(os.path.abspath(sys.argv[0]))
 
 
+def _steamvr_has_headset():
+    """Не вызываем openvr.init до появления активного SteamVR-композитора.
+
+    openvr.init может сам запустить SteamVR. Это неудобно: если PICO ещё не
+    подключён, SteamVR открывает окно «шлем не обнаружен» и уходит в ошибку.
+    Композитор запускается только после появления рабочего HMD-драйвера.
+    """
+    if sys.platform != "win32":
+        return True
+    try:
+        result = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq vrcompositor.exe", "/NH"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return "vrcompositor.exe" in (result.stdout or "").lower()
+    except (OSError, subprocess.SubprocessError):
+        # Если tasklist недоступен, оставляем прежнее поведение вместо вечного ожидания.
+        return True
+
+
 def run_vr():
     from .overlay import WristOverlay
     from . import desktop
@@ -176,9 +198,16 @@ def run_vr():
         if ov is None:
             if now < state["next_try"]:
                 return
+            if not _steamvr_has_headset():
+                state["attempts"] += 1
+                state["next_try"] = now + 1.0
+                if state["attempts"] == 1 or state["attempts"] % 5 == 0:
+                    log("Жду подключения PICO 4 и запуска SteamVR…")
+                return
             try:
                 ov = WristOverlay(cfg, log)
                 state["ov"] = ov
+                state["attempts"] = 0
                 log("Панель подключена к SteamVR. Окно SlimeWrist остаётся доступным на компьютере.")
                 upload(panel.draw(force=True, compose=False))
             except KeyboardInterrupt:
