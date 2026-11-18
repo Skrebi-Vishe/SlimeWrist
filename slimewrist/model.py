@@ -29,6 +29,7 @@ COLD_C = 15.0          # ниже этого BMI160 начинает новую 
 WARM_WINDOW = 300.0    # окно оценки прогрева, с
 WARM_RISE = 0.5        # если за окно температура выросла меньше чем на столько — прогрелся
 _GENERIC_TRACKER_NAME = re.compile(r"^[0-9a-f]{8,}$", re.IGNORECASE)
+_GENERIC_DISPLAY_NAME = re.compile(r"^tracker\s+[0-9a-f]{4,}$", re.IGNORECASE)
 
 
 class Warmup:
@@ -81,7 +82,8 @@ class Model:
 
     def display_name(self, t):
         n = (t.name or "").strip()
-        if _GENERIC_TRACKER_NAME.fullmatch(n):
+        if (_GENERIC_TRACKER_NAME.fullmatch(n)
+                or (_GENERIC_DISPLAY_NAME.fullmatch(n) and t.body_part in BODY_NAMES)):
             n = ""
         if n and not n.startswith("udp://") and not n.startswith("/dev"):
             return n
