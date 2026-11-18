@@ -148,20 +148,27 @@ def run_vr():
     from .overlay import WristOverlay
     cfg = Config(os.path.join(base_dir(), "config.json"))
     log = print
-    try:
-        ov = WristOverlay(cfg, log)
-    except Exception as e:
-        print("\nНе удалось подключиться к SteamVR:", e)
-        print("Запустите SteamVR (шлем должен быть подключён) и откройте панель снова.")
-        input("\nНажмите Enter, чтобы закрыть…")
-        return
-    print("Панель запущена. Не закрывайте это окно, пока играете. Выход — Ctrl+C или закрыть окно.")
     lower_priority()
     fine_timer(True)
     panel = Panel(cfg, log)
     panel.data_interval = 3.0       # в VR: новые данные трекеров — не чаще раза в 3 секунды
-    last_draw, was_visible, errors, last_hover = 0.0, False, 0, None
+    ov = None
     try:
+        attempts = 0
+        while ov is None:
+            try:
+                ov = WristOverlay(cfg, log)
+            except KeyboardInterrupt:
+                raise
+            except Exception as e:
+                attempts += 1
+                if attempts == 1 or attempts % 5 == 0:
+                    log(f"SteamVR пока недоступен ({e}). Ожидаю запуск SteamVR…")
+                # SlimeVR и прогрев должны работать ещё до появления шлема.
+                panel.draw(force=True, compose=False)
+                time.sleep(1.0)
+        print("Панель подключена к SteamVR. Не закрывайте это окно, пока играете. Выход — Ctrl+C или закрыть окно.")
+        last_draw, was_visible, errors, last_hover = 0.0, False, 0, None
         img = panel.draw(force=True, compose=False)
         ov.set_image(img)
         ov.preload_highlights(panel.regions)
@@ -224,7 +231,8 @@ def run_vr():
     finally:
         fine_timer(False)
         panel.client.stop()
-        ov.close()
+        if ov is not None:
+            ov.close()
 
 
 def fine_timer(on):
