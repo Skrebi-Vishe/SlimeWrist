@@ -366,8 +366,12 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
                      font=("Segoe UI", 9), padx=14, pady=8).pack(fill="x")
             alert_key[0] = new_alert_key
 
-        new_cards_key = (cols, tuple(getattr(r.t, "key", r.name) for r in rows),
-                         tuple((r.name, r.color, r.temp_txt, r.t.battery) for r in rows))
+        # Карточки пересоздаются только при изменении состава или раскладки.
+        # Температура, заряд и статус обновляются ниже прямо в существующих
+        # Label/Frame, поэтому визуальная плитка не мигает.
+        new_cards_key = (cols, tuple(
+            (getattr(r.t, "key", r.name), r.name) for r in rows
+        ))
         if new_cards_key != cards_key[0]:
             for child in cards.winfo_children():
                 child.destroy()
