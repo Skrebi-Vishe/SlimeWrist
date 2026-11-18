@@ -70,6 +70,18 @@ class Window:
             self.root.overrideredirect(True)
             self.root.after(10, self._to_taskbar)
             self.root.bind("<Map>", self._on_map)
+            self.root.after(120, self._bring_to_front)
+
+    def _bring_to_front(self):
+        """Показать окно поверх уже открытых Steam/VR окон при запуске."""
+        try:
+            self.root.deiconify()
+            self.root.lift()
+            self.root.focus_force()
+            self.root.attributes("-topmost", True)
+            self.root.after(500, lambda: self.root.attributes("-topmost", False))
+        except Exception:
+            pass
 
     # --- кнопки шапки ---
     def _button(self, bar, text, cmd, hover):
