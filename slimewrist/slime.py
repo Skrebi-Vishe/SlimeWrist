@@ -1,0 +1,223 @@
+"""Связь с SlimeVR Server по протоколу SolarXR (тот же канал, что у окна SlimeVR).
+
+Работает в отдельном потоке: подключается к ws://127.0.0.1:21110, подписывается
+на данные трекеров (статус, температура, заряд) и умеет отправлять команды:
+сбросы и паузу трекинга. При обрыве связи сам переподключается.
+"""
+import threading
+import time
+
+import flatbuffers
+
+from . import solarxr as S
+from .ws import WebSocket, WSClosed
+
+
+class TrackerState:
+    """Снимок одного трекера, который видит панель."""
+
+    def __init__(self, key):
+        self.key = key                # (device_id, tracker_num)
+        self.name = ""                # имя из SlimeVR (своё или по части тела)
+        self.body_part = 0            # S.BodyPart
+        self.imu_type = 0             # S.ImuType
+        self.status = 0               # S.TrackerStatus
+        self.temp = None              # °C
+        self.battery = None           # %
+        self.battery_v = None         # В
+        self.rssi = None              # дБм
+        self.ping = None              # мс
+        self.is_hmd = False
+        self.is_imu = True
+        self.updated = 0.0            # время последнего обновления
+
+
+class SlimeClient(threading.Thread):
+    def __init__(self, host="127.0.0.1", port=21110, on_update=None, log=print):
+        super().__init__(daemon=True, name="SlimeVR")
+        self.host, self.port = host, port
+        self.on_update = on_update or (lambda: None)
+        self.log = log
+        self.lock = threading.Lock()
+        self.trackers = {}            # key -> TrackerState
+        self.connected = False
+        self.paused = None            # True/False, если известно
+        self.reset = None             # (тип, конец_отсчёта) пока идёт отсчёт сброса
+        self.last_error = ""
+        self._ws = None
+        self._tx = 0
+        self._quit = threading.Event()
+
+    # ---------- отправка ----------
+    def _send_bundle(self, bundle):
+        b = flatbuffers.Builder(256)
+        b.Finish(bundle.Pack(b))
+        ws = self._ws
+        if ws is None:
+            return False
+        try:
+            ws.send_binary(bytes(b.Output()))
+            return True
+        except OSError as e:
+            self.last_error = str(e)
+            return False
+
+    def _rpc(self, msg_type, msg):
+        self._tx += 1
+        h = S.RpcMessageHeaderT()
+        h.txId = S.TransactionIdT()
+        h.txId.id = self._tx
+        h.messageType, h.message = msg_type, msg
+        bundle = S.MessageBundleT()
+        bundle.rpcMsgs = [h]
+        return self._send_bundle(bundle)
+
+    def _start_feed(self):
+        tmask = S.TrackerDataMaskT()
+        tmask.info = tmask.status = tmask.temp = tmask.tps = True
+        dmask = S.DeviceDataMaskT()
+        dmask.trackerData, dmask.deviceData = tmask, True
+        cfg = S.DataFeedConfigT()
+        cfg.minimumTimeSinceLast = 500     # 2 обновления в секунду — для панели достаточно
+        cfg.dataMask = dmask
+        start = S.StartDataFeedT()
+        start.dataFeeds = [cfg]
+        h = S.DataFeedMessageHeaderT()
+        h.messageType, h.message = S.DataFeedMessage.StartDataFeed, start
+        bundle = S.MessageBundleT()
+        bundle.dataFeedMsgs = [h]
+        self._send_bundle(bundle)
+
+    def reset_full(self):
+        return self._reset(S.ResetType.Full)
+
+    def reset_yaw(self):
+        return self._reset(S.ResetType.Yaw)
+
+    def reset_mounting(self, feet=False):
+        parts = [S.BodyPart.LEFT_FOOT, S.BodyPart.RIGHT_FOOT] if feet else []
+        return self._reset(S.ResetType.Mounting, parts)
+
+    def _reset(self, rtype, parts=None):
+        r = S.ResetRequestT()
+        r.resetType = rtype
+        r.bodyParts = parts or []
+        return self._rpc(S.RpcMessage.ResetRequest, r)
+
+    def set_paused(self, paused):
+        r = S.SetPauseTrackingRequestT()
+        r.pauseTracking = bool(paused)
+        ok = self._rpc(S.RpcMessage.SetPauseTrackingRequest, r)
+        if ok:
+            with self.lock:
+                self.paused = bool(paused)    # показать сразу, не дожидаясь ответа сервера
+        self._rpc(S.RpcMessage.TrackingPauseStateRequest, S.TrackingPauseStateRequestT())
+        return ok
+
+    # ---------- приём ----------
+    def _on_message(self, data):
+        if isinstance(data, str):     # текстовые сообщения SolarXR не использует
+            return
+        bundle = S.MessageBundleT.InitFromPackedBuf(bytearray(data), 0)
+        changed = False
+        for h in bundle.dataFeedMsgs or []:
+            if h and h.messageType == S.DataFeedMessage.DataFeedUpdate:
+                self._apply_update(h.message)
+                changed = True
+        for h in bundle.rpcMsgs or []:
+            if not h:
+                continue
+            if h.messageType == S.RpcMessage.ResetResponse:
+                m = h.message
+                with self.lock:
+                    if m.status == S.ResetStatus.STARTED and (m.duration or 0) > 0:
+                        left = max(0, (m.duration or 0) - (m.progress or 0)) / 1000.0
+                        self.reset = (m.resetType, time.time() + left)
+                    else:
+                        self.reset = None
+                changed = True
+            elif h.messageType == S.RpcMessage.TrackingPauseStateResponse:
+                with self.lock:
+                    self.paused = bool(h.message.trackingPaused)
+                changed = True
+        if changed:
+            self.on_update()
+
+    def _apply_update(self, upd):
+        now = time.time()
+        seen = set()
+        with self.lock:
+            for dev in upd.devices or []:
+                hs = dev.hardwareStatus
+                dev_id = dev.id.id if dev.id is not None else 255
+                for tr in dev.trackers or []:
+                    num = tr.trackerId.trackerNum if tr.trackerId else 0
+                    key = (dev_id, num)
+                    seen.add(key)
+                    t = self.trackers.get(key) or TrackerState(key)
+                    info = tr.info
+                    if info is not None:
+                        t.body_part = info.bodyPart or 0
+                        t.imu_type = info.imuType or 0
+                        t.is_hmd = bool(info.isHmd)
+                        t.is_imu = bool(info.isImu)
+                        t.name = _s(info.customName) or _s(dev.customName) or _s(info.displayName)
+                    t.status = tr.status or 0
+                    if tr.temp is not None and tr.temp.temp:
+                        t.temp = float(tr.temp.temp)
+                    if hs is not None:
+                        if hs.batteryPctEstimate is not None:
+                            t.battery = int(hs.batteryPctEstimate)
+                        if hs.batteryVoltage is not None:
+                            t.battery_v = float(hs.batteryVoltage)
+                        t.rssi = hs.rssi
+                        t.ping = hs.ping
+                    t.updated = now
+                    self.trackers[key] = t
+            # трекеры, которых нет в обновлении, считаем пропавшими
+            for key, t in self.trackers.items():
+                if key not in seen:
+                    t.status = S.TrackerStatus.DISCONNECTED
+
+    # ---------- цикл ----------
+    def run(self):
+        while not self._quit.is_set():
+            try:
+                self._ws = WebSocket(self.host, self.port)
+                self.connected, self.last_error = True, ""
+                self.log("Подключено к SlimeVR")
+                self._start_feed()
+                self._rpc(S.RpcMessage.TrackingPauseStateRequest, S.TrackingPauseStateRequestT())
+                self.on_update()
+                while not self._quit.is_set():
+                    self._on_message(self._ws.recv())
+            except (OSError, WSClosed) as e:
+                self.last_error = str(e)
+            except Exception as e:  # ошибка разбора не должна ронять панель
+                self.last_error = f"{type(e).__name__}: {e}"
+                self.log("Ошибка данных SlimeVR: " + self.last_error)
+            if self.connected:
+                self.log("Связь с SlimeVR потеряна, переподключаюсь…")
+            self.connected = False
+            if self._ws:
+                self._ws.close()
+            self._ws = None
+            self.on_update()
+            self._quit.wait(2.0)
+
+    def stop(self):
+        self._quit.set()
+        if self._ws:
+            self._ws.close()
+
+    def snapshot(self):
+        with self.lock:
+            return list(self.trackers.values()), self.connected, self.paused, self.reset
+
+
+def _s(v):
+    if v is None:
+        return ""
+    if isinstance(v, (bytes, bytearray)):
+        return v.decode("utf-8", "replace")
+    return str(v)

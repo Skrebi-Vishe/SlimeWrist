@@ -1,0 +1,77 @@
+{
+  "_help": "Описание каждой настройки — в файле README.md, раздел «Настройки».",
+  "hand": "left",
+  "show_mode": "wrist",
+  "button": "trigger",
+  "wrist_angle": 30,
+  "width_m": 0.15,
+  "offset": {
+    "left": {
+      "pos": [
+        -0.0845,
+        -0.0416,
+        0.1103
+      ],
+      "rot": [
+        108.78,
+        44.57,
+        -85.44
+      ]
+    },
+    "right": {
+      "pos": [
+        0.035,
+        -0.01,
+        0.16
+      ],
+      "rot": [
+        0,
+        -90,
+        180
+      ]
+    }
+  },
+  "side": "back",
+  "offset_palm": {
+    "left": {
+      "pos": [
+        0.035,
+        -0.01,
+        0.16
+      ],
+      "rot": [
+        90,
+        180,
+        90
+      ]
+    },
+    "right": {
+      "pos": [
+        -0.035,
+        -0.01,
+        0.16
+      ],
+      "rot": [
+        90,
+        180,
+        -90
+      ]
+    }
+  },
+  "shift_cm": 0,
+  "tilt_deg": 0,
+  "poke": false,
+  "ray": true,
+  "ray_pitch": 0,
+  "poke_tip": [
+    0.0,
+    -0.015,
+    -0.075
+  ],
+  "laser": false,
+  "clock": true,
+  "order": "body",
+  "low_battery": 5,
+  "slimevr_host": "127.0.0.1",
+  "slimevr_port": 21110
+}

@@ -1,0 +1,140 @@
+"""Логика панели: порядок трекеров по телу, прогрев, «включён холодным», предупреждения."""
+import time
+
+from . import solarxr as S
+
+B = S.BodyPart
+BODY_ORDER = [
+    B.HEAD, B.NECK, B.UPPER_CHEST, B.CHEST, B.WAIST, B.HIP,
+    B.LEFT_HIP, B.RIGHT_HIP,
+    B.LEFT_UPPER_LEG, B.RIGHT_UPPER_LEG, B.LEFT_LOWER_LEG, B.RIGHT_LOWER_LEG,
+    B.LEFT_FOOT, B.RIGHT_FOOT,
+    B.LEFT_SHOULDER, B.RIGHT_SHOULDER, B.LEFT_UPPER_ARM, B.RIGHT_UPPER_ARM,
+    B.LEFT_LOWER_ARM, B.RIGHT_LOWER_ARM, B.LEFT_HAND, B.RIGHT_HAND,
+]
+BODY_NAMES = {
+    B.HEAD: "Голова", B.NECK: "Шея", B.UPPER_CHEST: "Верх груди", B.CHEST: "Грудь",
+    B.WAIST: "Талия", B.HIP: "Таз", B.LEFT_HIP: "Левый таз", B.RIGHT_HIP: "Правый таз",
+    B.LEFT_UPPER_LEG: "Левое бедро", B.RIGHT_UPPER_LEG: "Правое бедро",
+    B.LEFT_LOWER_LEG: "Левая голень", B.RIGHT_LOWER_LEG: "Правая голень",
+    B.LEFT_FOOT: "Левая ступня", B.RIGHT_FOOT: "Правая ступня",
+    B.LEFT_SHOULDER: "Левое плечо", B.RIGHT_SHOULDER: "Правое плечо",
+    B.LEFT_UPPER_ARM: "Левое плечо (рука)", B.RIGHT_UPPER_ARM: "Правое плечо (рука)",
+    B.LEFT_LOWER_ARM: "Левое предплечье", B.RIGHT_LOWER_ARM: "Правое предплечье",
+    B.LEFT_HAND: "Левая кисть", B.RIGHT_HAND: "Правая кисть",
+}
+
+COLD_C = 15.0          # ниже этого BMI160 начинает новую температурную калибровку (прошивка v0.5.4)
+WARM_WINDOW = 300.0    # окно оценки прогрева, с
+WARM_RISE = 0.5        # если за окно температура выросла меньше чем на столько — прогрелся
+
+
+class Warmup:
+    """История температуры одного трекера с момента, как панель его увидела."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.hist = []          # [(время, °C)]
+        self.first_seen = None
+        self.first_temp = None
+        self.ready = False
+        self.was_online = False
+        self.last_upd = None
+
+    def feed(self, t, online, temp, now):
+        if not online:
+            if self.was_online:      # трекер пропал: после включения начнём заново
+                self.reset()
+            return
+        self.was_online = True
+        if temp is None:
+            return
+        if self.first_seen is None:
+            self.first_seen, self.first_temp = now, temp
+        self.hist.append((now, temp))
+        cut = now - WARM_WINDOW - 30
+        while len(self.hist) > 2 and self.hist[0][0] < cut:
+            self.hist.pop(0)
+        if not self.ready and now - self.first_seen >= WARM_WINDOW and temp >= COLD_C:
+            old = [x for x in self.hist if x[0] <= now - WARM_WINDOW + 5]
+            ref = old[-1][1] if old else self.hist[0][1]
+            if temp - ref < WARM_RISE:
+                self.ready = True
+
+    def minutes(self, now):
+        return 0 if self.first_seen is None else int((now - self.first_seen) // 60)
+
+
+class Row:
+    def __init__(self, t, name, state, color, temp_txt):
+        self.t, self.name, self.state, self.color, self.temp_txt = t, name, state, color, temp_txt
+
+
+class Model:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.warm = {}
+
+    def display_name(self, t):
+        n = (t.name or "").strip()
+        if n and not n.startswith("udp://") and not n.startswith("/dev"):
+            return n
+        if t.body_part in BODY_NAMES:
+            return BODY_NAMES[t.body_part]
+        return n.replace("udp://", "Трекер ") or "Трекер"
+
+    def build(self, trackers, now=None):
+        """Вернуть (строки для списка, предупреждения)."""
+        now = now or time.time()
+        low = self.cfg.get("low_battery", 20)
+        items = [t for t in trackers if not t.is_hmd and t.is_imu]
+        if self.cfg.get("order", "body") == "body":
+            def key(t):
+                bp = t.body_part
+                return (BODY_ORDER.index(bp) if bp in BODY_ORDER else 100, self.display_name(t))
+        else:
+            def key(t):
+                return (self.display_name(t).lower(),)
+        items.sort(key=key)
+
+        rows, warns, offline = [], [], []
+        for t in items:
+            name = self.display_name(t)
+            online = t.status in (S.TrackerStatus.OK, S.TrackerStatus.BUSY, S.TrackerStatus.OCCLUDED)
+            w = self.warm.setdefault(t.key, Warmup())
+            upd = getattr(t, "updated", None)
+            if not online or upd != w.last_upd:     # новые данные пришли — учесть (а не на каждую перерисовку)
+                w.feed(t, online, t.temp, now)
+                w.last_upd = upd
+            bmi160 = t.imu_type == S.ImuType.BMI160
+            temp_txt = "" if t.temp is None else f"{t.temp:.1f}°"
+            if not online:
+                rows.append(Row(t, name, "нет связи", "red", ""))
+                offline.append(name)
+                continue
+            cold_start = bmi160 and w.first_temp is not None and w.first_temp < COLD_C
+            if cold_start:
+                state, color = "вкл. холодным", "red"
+                warns.append(("red", f"{name}: включён холодным. Выключите и включите, когда согреется"))
+            elif t.temp is not None and t.temp < COLD_C:
+                state, color = "холодный", "blue"
+            elif t.temp is None:
+                state, color = "", "muted"
+            elif w.ready:
+                state, color = "готов", "green"
+            else:
+                state, color = f"греется {w.minutes(now)} мин", "amber"
+            if t.battery is not None and t.battery <= low:
+                warns.append(("amber", f"{name}: заряд {t.battery} %"))
+            rows.append(Row(t, name, state, color, temp_txt))
+        if offline:
+            if len(offline) <= 2:
+                for n in offline:
+                    warns.insert(0, ("red", f"{n}: нет связи"))
+            elif len(offline) == len(items):
+                warns.insert(0, ("red", "Ни один трекер не на связи. Включены ли трекеры и та же ли у них Wi‑Fi сеть?"))
+            else:
+                warns.insert(0, ("red", f"Нет связи: {len(offline)} трекеров — " + ", ".join(offline)))
+        return rows, warns

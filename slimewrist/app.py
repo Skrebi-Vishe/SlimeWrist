@@ -1,0 +1,271 @@
+"""Главный цикл: данные SlimeVR → картинка панели → SteamVR (или окно на рабочем столе)."""
+import os
+import sys
+import time
+
+from .config import Config
+from .model import Model
+from .panel import highlight, render
+from . import settings_page
+from .slime import SlimeClient
+
+
+class Panel:
+    """Общая часть для VR и окна на рабочем столе: данные, рисование, нажатия."""
+
+    def __init__(self, cfg, log):
+        self.cfg, self.log = cfg, log
+        self.model = Model(cfg)
+        self.client = SlimeClient(cfg["slimevr_host"], int(cfg["slimevr_port"]), log=log)
+        self.client.start()
+        self.regions = []
+        self.flash = None
+        self.flash_until = 0.0
+        self.last_key = None
+        self.content_key = None
+        self.base = None
+        self.base_time = 0.0
+        self.urgent = False         # после нажатия перерисовать без задержки
+        self.data_interval = 1.0    # как часто перерисовывать ради новых данных трекеров, с
+        self.page = "main"          # "main", "settings" или "move"
+        self.settings_tab = 0       # открытая вкладка настроек
+
+    def draw(self, hover_xy=None, force=False, compose=True):
+        """Нарисовать, если что-то изменилось. Вернуть картинку или None.
+
+        Тяжёлая часть (вся панель) рисуется только когда меняются данные: трекеры, часы, сброс,
+        настройки. Подсветка кнопки под пальцем и вспышка нажатия накладываются поверх готовой
+        картинки — это почти бесплатно, поэтому наведение не нагружает компьютер.
+        """
+        now = time.time()
+        if self.flash and now > self.flash_until:
+            self.flash = None
+        if self.page in ("settings", "move"):
+            ckey = (self.page, self.settings_tab, time.strftime("%H:%M"), repr(sorted(self.cfg.data.items())))
+        else:
+            trackers, connected, paused, reset = self.client.snapshot()
+            rows, warns = self.model.build(trackers, now)
+            if self.cfg.error:
+                warns.insert(0, ("red", self.cfg.error))
+            left = round(max(0, reset[1] - now)) if reset else None
+            ckey = ("main", time.strftime("%H:%M"), connected, paused, left, bool(self.cfg.get("clock", True)),
+                    tuple((r.name, r.state, r.color, r.temp_txt, r.t.battery, r.t.body_part) for r in rows),
+                    tuple(warns))
+        # новые данные трекеров перерисовываем не чаще раза в секунду (температура меняется постоянно);
+        # после нажатия кнопки — сразу
+        due = force or self.urgent or self.base is None or now - self.base_time >= self.data_interval
+        if ckey != self.content_key and due:
+            if self.page == "settings":
+                self.base, self.regions = settings_page.render_settings(self.cfg, now=now, tab=self.settings_tab)
+            elif self.page == "move":
+                self.base, self.regions = settings_page.render_move(self.cfg, now=now)
+            else:
+                self.base, self.regions = render(rows, warns, connected, paused, reset, self.cfg, now=now)
+            self.content_key = ckey
+            self.base_time, self.urgent = now, False
+            self.last_key = None
+        elif force and self.base is not None:
+            self.last_key = None
+        ckey = self.content_key
+        if not compose:              # VR: подсветку рисует отдельный оверлей
+            if ckey == self.last_key and not force:
+                return None
+            self.last_key = ckey
+            return self.base
+        hover = self.hit(hover_xy)
+        key = (ckey, hover, self.flash)
+        if key == self.last_key and not force:
+            return None
+        self.last_key = key
+        if not hover and not self.flash:
+            return self.base
+        img = self.base.copy()
+        for box, bid in self.regions:
+            if bid == self.flash:
+                highlight(img, box, "flash")
+            elif bid == hover:
+                highlight(img, box, "hover")
+        return img
+
+    def hit(self, xy):
+        if not xy:
+            return None
+        x, y = xy
+        for (x0, y0, x1, y1), bid in self.regions:
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                return bid
+        return None
+
+    def press(self, xy, hide_cb=None):
+        bid = self.hit(xy)
+        if not bid:
+            return None
+        self.urgent = True
+        try:
+            self._do(bid, hide_cb)
+        except Exception as e:      # например, в config.json вручную вписали что-то не то
+            self.log(f"Не удалось выполнить «{bid}»: {type(e).__name__}: {e}")
+        self.flash, self.flash_until = bid, time.time() + 0.35
+        self.log(f"Нажата кнопка: {bid}")
+        return bid
+
+    def _do(self, bid, hide_cb):
+        c = self.client
+        if bid == "settings":
+            self.page = "settings"
+        elif bid == "back":
+            self.page = "main"
+        elif bid.startswith("tab:"):
+            self.settings_tab = int(bid.split(":")[1])
+        elif bid == "move":
+            self.page = "move"
+        elif bid == "move_done":
+            self.page = "settings"
+        elif bid == "move_reset":
+            settings_page.reset_position(self.cfg)
+        elif bid.startswith(("set:", "tog:", "step:")):
+            settings_page.apply(self.cfg, bid)
+        elif bid == "full":
+            c.reset_full()
+        elif bid == "yaw":
+            c.reset_yaw()
+        elif bid == "mount":
+            c.reset_mounting()
+        elif bid == "feet":
+            c.reset_mounting(feet=True)
+        elif bid == "pause":
+            _, _, paused, _ = c.snapshot()
+            c.set_paused(not paused)
+        elif bid == "hide" and hide_cb:
+            hide_cb()
+
+
+def base_dir():
+    return os.path.dirname(os.path.abspath(sys.argv[0]))
+
+
+def run_vr():
+    from .overlay import WristOverlay
+    cfg = Config(os.path.join(base_dir(), "config.json"))
+    log = print
+    try:
+        ov = WristOverlay(cfg, log)
+    except Exception as e:
+        print("\nНе удалось подключиться к SteamVR:", e)
+        print("Запустите SteamVR (шлем должен быть подключён) и откройте панель снова.")
+        input("\nНажмите Enter, чтобы закрыть…")
+        return
+    print("Панель запущена. Не закрывайте это окно, пока играете. Выход — Ctrl+C или закрыть окно.")
+    lower_priority()
+    fine_timer(True)
+    panel = Panel(cfg, log)
+    panel.data_interval = 3.0       # в VR: новые данные трекеров — не чаще раза в 3 секунды
+    last_draw, was_visible, errors, last_hover = 0.0, False, 0, None
+    try:
+        img = panel.draw(force=True, compose=False)
+        ov.set_image(img)
+        ov.preload_highlights(panel.regions)
+        while True:
+            try:
+                if cfg.reload():
+                    ov.apply_config(cfg)
+                    panel.last_key = panel.content_key = None
+                    panel.urgent = True
+                    log("Настройки обновлены")
+                ov.move_mode = panel.page == "move"
+                press, quit_now = ov.update()
+                if quit_now:
+                    log("SteamVR закрывается — выхожу.")
+                    break
+                if press:
+                    panel.press(press, hide_cb=ov.hide_by_user)
+                now = time.time()
+                visible = ov.visible
+                if visible:
+                    # Большая картинка панели меняется только при новых данных (раз в несколько секунд)
+                    # или после нажатия. Подсветка кнопки под пальцем — отдельный маленький оверлей,
+                    # поэтому при наведении панель не перезагружается и не мерцает.
+                    img = panel.draw(None, force=not was_visible, compose=False)
+                    if img is not None:
+                        ov.set_image(img)
+                        ov.preload_highlights(panel.regions)     # подсветка всех кнопок — заранее
+                    hov = panel.hit(ov.hover_xy())
+                    if hov and hov != last_hover:
+                        ov.tick()                               # лёгкий «щелчок» при наведении на кнопку
+                    last_hover = hov
+                    hl = panel.flash or hov
+                    box = next((b for b, bid in panel.regions if bid == hl), None) if hl else None
+                    ov.set_highlight(box, "flash" if panel.flash else ("hover" if hov else None))
+                    last_draw = now
+                elif now - last_draw > 5.0:
+                    # скрыта: раз в 5 секунд держим картинку свежей, чтобы при показе не было старых данных
+                    img = panel.draw(compose=False)
+                    if img is not None:
+                        ov.set_image(img)
+                    last_draw, last_hover = now, None
+                was_visible = visible
+                errors = 0
+            except KeyboardInterrupt:
+                raise
+            except Exception as e:
+                errors += 1
+                if errors <= 3 or errors % 100 == 0:
+                    import traceback
+                    traceback.print_exc()
+                    log(f"Ошибка в цикле панели ({errors}): {e}. Продолжаю работу.")
+                if errors > 500:
+                    log("Слишком много ошибок подряд — выхожу.")
+                    break
+                time.sleep(0.2)
+            # видна — 90 раз в секунду (как частота шлема, подсветка без задержки), скрыта — 20
+            time.sleep(1 / 90 if ov.visible else 1 / 20)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        fine_timer(False)
+        panel.client.stop()
+        ov.close()
+
+
+def fine_timer(on):
+    """На Windows обычный sleep() «шагает» по 15,6 мс — палец отслеживался бы рывками.
+    Включаем точный таймер (1 мс) на время работы панели, при выходе выключаем."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        winmm = ctypes.windll.winmm
+        (winmm.timeBeginPeriod if on else winmm.timeEndPeriod)(1)
+    except Exception:
+        pass
+
+
+def lower_priority():
+    """Понизить приоритет панели на Windows, чтобы игра и SteamVR всегда были важнее."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+        k = ctypes.windll.kernel32
+        k.SetPriorityClass(k.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS)
+    except Exception:
+        pass
+
+
+def run_desktop():
+    """Окно на рабочем столе: проверить панель и связь со SlimeVR без шлема."""
+    from . import desktop
+    cfg = Config(os.path.join(base_dir(), "config.json"))
+    panel = Panel(cfg, print)
+    try:
+        desktop.run(panel, cfg.reload)
+    finally:
+        panel.client.stop()
+
+
+def main():
+    if "--desktop" in sys.argv:
+        run_desktop()
+    else:
+        run_vr()
