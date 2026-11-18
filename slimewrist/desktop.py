@@ -47,6 +47,7 @@ class Window:
                 pass
         self.root = tk.Tk()
         self.root.title(title)
+        self.root.iconname("SlimeWrist")
         self.root.configure(bg=LINE)
         self._icon = ImageTk.PhotoImage(app_icon(64))
         self.root.iconphoto(True, self._icon)
@@ -142,8 +143,19 @@ class Window:
             self.root.geometry(self.normal_geom)
         else:
             self.normal_geom = self.root.geometry()
-            w, h = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-            self.root.geometry(f"{w}x{h - 48}+0+0")          # не заходим под панель задач
+            # Берём рабочую область Windows, чтобы окно точно занимало весь
+            # доступный экран при любой высоте/положении панели задач.
+            try:
+                import ctypes
+                from ctypes import wintypes
+                rect = wintypes.RECT()
+                ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0)
+                self.root.geometry(
+                    f"{rect.right - rect.left}x{rect.bottom - rect.top}+{rect.left}+{rect.top}"
+                )
+            except Exception:
+                w, h = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+                self.root.geometry(f"{w}x{h - 48}+0+0")
         self.maximized = not self.maximized
 
     # --- перетаскивание и размер ---
@@ -280,6 +292,9 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
 
     card_colors = {"green": GREEN, "amber": AMBER, "red": RED, "blue": CYAN, "muted": MUTED}
     last_refresh = [0.0]
+    cards_key = [None]
+    alert_key = [None]
+    card_refs = {}
 
     def badge(parent, text, color):
         return tk.Label(parent, text=text, bg="#263047", fg=color,
@@ -287,6 +302,7 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
 
     def draw_card(parent, r, row, col):
         color = card_colors.get(r.color, MUTED)
+        card_key = getattr(r.t, "key", r.name)
         tile = tk.Frame(parent, bg="#151a27", highlightthickness=1,
                         highlightbackground="#253047")
         tile.grid(row=row, column=col, sticky="nsew", padx=6, pady=6)
@@ -296,56 +312,93 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
         dot.pack(side="left")
         tk.Label(top, text=r.name, bg="#151a27", fg=INK,
                  font=("Segoe UI", 11, "bold")).pack(side="left", padx=(7, 0))
-        badge(top, r.state or "нет данных", color).pack(side="right")
+        state_label = badge(top, r.state or "нет данных", color)
+        state_label.pack(side="right")
         detail = tk.Frame(tile, bg="#151a27")
         detail.pack(fill="x", padx=14)
         temp = r.temp_txt or "—"
         tk.Label(detail, text="ТЕМПЕРАТУРА", bg="#151a27", fg=FAINT,
                  font=("Segoe UI", 7, "bold")).grid(row=0, column=0, sticky="w")
-        tk.Label(detail, text=temp, bg="#151a27", fg=INK,
-                 font=("Segoe UI", 11, "bold")).grid(row=1, column=0, sticky="w", pady=(2, 0))
+        temp_label = tk.Label(detail, text=temp, bg="#151a27", fg=INK,
+                              font=("Segoe UI", 11, "bold"))
+        temp_label.grid(row=1, column=0, sticky="w", pady=(2, 0))
         b = r.t.battery
         tk.Label(detail, text="ЗАРЯД", bg="#151a27", fg=FAINT,
                  font=("Segoe UI", 7, "bold")).grid(row=0, column=1, sticky="w", padx=(28, 0))
-        tk.Label(detail, text=f"{b} %" if b is not None else "—", bg="#151a27", fg=INK,
-                 font=("Segoe UI", 11, "bold")).grid(row=1, column=1, sticky="w", padx=(28, 0), pady=(2, 0))
+        battery_label = tk.Label(detail, text=f"{b} %" if b is not None else "—",
+                                 bg="#151a27", fg=INK, font=("Segoe UI", 11, "bold"))
+        battery_label.grid(row=1, column=1, sticky="w", padx=(28, 0), pady=(2, 0))
         detail.grid_columnconfigure(2, weight=1)
         bar_bg = tk.Frame(tile, bg="#2b3448", height=6)
         bar_bg.pack(fill="x", padx=14, pady=(13, 5))
-        if b is not None:
-            bar = tk.Frame(bar_bg, bg=GREEN if b > 40 else AMBER if b > 20 else RED, height=6)
-            bar.place(relwidth=max(0.02, min(1.0, b / 100)), relheight=1)
+        bar = tk.Frame(bar_bg, bg=GREEN, height=6)
+        bar.place(relwidth=max(0.0, min(1.0, (b or 0) / 100)), relheight=1)
         uptime = f"в сети {r.online_min} мин" if r.online_min else "только что подключён"
-        tk.Label(tile, text=uptime, bg="#151a27", fg=MUTED,
-                 font=("Segoe UI", 8)).pack(anchor="w", padx=14, pady=(0, 12))
+        uptime_label = tk.Label(tile, text=uptime, bg="#151a27", fg=MUTED,
+                                font=("Segoe UI", 8))
+        uptime_label.pack(anchor="w", padx=14, pady=(0, 12))
+        card_refs[card_key] = {
+            "dot": dot,
+            "state": state_label,
+            "temp": temp_label,
+            "battery": battery_label,
+            "bar": bar,
+            "uptime": uptime_label,
+        }
 
     def refresh(force=False):
         now = time.time()
         trackers, connected, paused, _reset = panel.client.snapshot()
         rows, warns = panel.model.build(trackers, now)
-        for child in alerts.winfo_children():
-            child.destroy()
         if not connected:
             strip_bg, strip_fg, message = "#321f2a", "#fca5a5", "Нет связи со SlimeVR"
         elif warns:
             strip_bg, strip_fg, message = "#33291f", "#f5b041", warns[0][1]
         else:
             strip_bg, strip_fg, message = "#172b26", "#86efac", "Система готова к работе"
-        tk.Label(alerts, text=message, bg=strip_bg, fg=strip_fg, anchor="w",
-                 font=("Segoe UI", 9), padx=14, pady=8).pack(fill="x")
-
-        for child in cards.winfo_children():
-            child.destroy()
         width = max(780, root.winfo_width())
         cols = max(1, min(4, width // 250))
-        for col in range(cols):
-            cards.grid_columnconfigure(col, weight=1, uniform="tracker")
-        for i, r in enumerate(rows):
-            draw_card(cards, r, i // cols, i % cols)
-        if not rows:
-            tk.Label(cards, text="Включите трекеры — состояние появится здесь",
-                     bg="#151a27", fg=MUTED, font=("Segoe UI", 11), pady=34).grid(
-                         row=0, column=0, sticky="ew", padx=6, pady=6, columnspan=cols)
+        new_alert_key = (connected, message, strip_bg, strip_fg)
+        if new_alert_key != alert_key[0]:
+            for child in alerts.winfo_children():
+                child.destroy()
+            tk.Label(alerts, text=message, bg=strip_bg, fg=strip_fg, anchor="w",
+                     font=("Segoe UI", 9), padx=14, pady=8).pack(fill="x")
+            alert_key[0] = new_alert_key
+
+        new_cards_key = (cols, tuple(getattr(r.t, "key", r.name) for r in rows),
+                         tuple((r.name, r.color, r.temp_txt, r.t.battery) for r in rows))
+        if new_cards_key != cards_key[0]:
+            for child in cards.winfo_children():
+                child.destroy()
+            card_refs.clear()
+            for col in range(cols):
+                cards.grid_columnconfigure(col, weight=1, uniform="tracker")
+            for i, r in enumerate(rows):
+                draw_card(cards, r, i // cols, i % cols)
+            if not rows:
+                tk.Label(cards, text="Включите трекеры — состояние появится здесь",
+                         bg="#151a27", fg=MUTED, font=("Segoe UI", 11), pady=34).grid(
+                             row=0, column=0, sticky="ew", padx=6, pady=6, columnspan=cols)
+            cards_key[0] = new_cards_key
+
+        # Обновляем содержимое существующих карточек без их пересоздания: так
+        # обратный отсчёт прогрева не мигает каждые 700 мс.
+        for r in rows:
+            ref = card_refs.get(getattr(r.t, "key", r.name))
+            if not ref:
+                continue
+            color = card_colors.get(r.color, MUTED)
+            ref["dot"].configure(fg=color)
+            ref["state"].configure(text=r.state or "нет данных", fg=color)
+            ref["temp"].configure(text=r.temp_txt or "—")
+            b = r.t.battery
+            ref["battery"].configure(text=f"{b} %" if b is not None else "—")
+            ref["bar"].configure(bg=GREEN if b is None or b > 40 else AMBER if b > 20 else RED)
+            ref["bar"].place_configure(relwidth=max(0.0, min(1.0, (b or 0) / 100)))
+            ref["uptime"].configure(
+                text=f"в сети {r.online_min} мин" if r.online_min else "только что подключён"
+            )
 
         online = sum(r.state != "нет связи" for r in rows)
         ready = sum(getattr(r, "ready", False) for r in rows)
