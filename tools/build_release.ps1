@@ -33,6 +33,8 @@ Copy-Item (Join-Path $root "dist\SlimeWrist") $portable -Recurse
 Copy-Item (Join-Path $root "README.md") (Join-Path $portable "README.md")
 $zip = Join-Path $root "release\SlimeWrist-portable.zip"
 Compress-Archive -Path "$portable\*" -DestinationPath $zip -Force
+$rootZip = Join-Path $root "SlimeWrist-portable.zip"
+Copy-Item $zip $rootZip -Force
 
 $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
 if ($iscc) {
@@ -67,3 +69,4 @@ Name: "{autodesktop}\SlimeWrist"; Filename: "{app}\SlimeWrist.exe"; WorkingDir: 
 }
 
 Write-Host "Portable ZIP: release\SlimeWrist-portable.zip" -ForegroundColor Green
+Write-Host "Копия в папке проекта: SlimeWrist-portable.zip" -ForegroundColor Green
