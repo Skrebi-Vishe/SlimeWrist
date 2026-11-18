@@ -210,7 +210,9 @@ class SlimeClient(threading.Thread):
                         t.imu_type = info.imuType or 0
                         t.is_hmd = bool(info.isHmd)
                         t.is_imu = bool(info.isImu)
-                        t.name = _s(info.customName) or _s(dev.customName) or _s(info.displayName)
+                        # Пользовательское имя и отображаемое имя относятся к
+                        # трекеру. Имя устройства часто является только MAC/ID.
+                        t.name = _s(info.customName) or _s(info.displayName) or _s(dev.customName)
                     t.status = tr.status or 0
                     if tr.temp is not None and tr.temp.temp:
                         t.temp = float(tr.temp.temp)

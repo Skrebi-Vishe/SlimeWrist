@@ -1,4 +1,5 @@
 """Логика панели: порядок трекеров по телу, прогрев, «включён холодным», предупреждения."""
+import re
 import time
 
 from . import solarxr as S
@@ -27,6 +28,7 @@ BODY_NAMES = {
 COLD_C = 15.0          # ниже этого BMI160 начинает новую температурную калибровку (прошивка v0.5.4)
 WARM_WINDOW = 300.0    # окно оценки прогрева, с
 WARM_RISE = 0.5        # если за окно температура выросла меньше чем на столько — прогрелся
+_GENERIC_TRACKER_NAME = re.compile(r"^(?:tracker\s+)?[0-9a-f]{4,}$", re.IGNORECASE)
 
 
 class Warmup:
@@ -79,6 +81,8 @@ class Model:
 
     def display_name(self, t):
         n = (t.name or "").strip()
+        if _GENERIC_TRACKER_NAME.fullmatch(n):
+            n = ""
         if n and not n.startswith("udp://") and not n.startswith("/dev"):
             return n
         if t.body_part in BODY_NAMES:
