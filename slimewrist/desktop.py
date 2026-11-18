@@ -1,4 +1,5 @@
 """Окно на рабочем столе в стиле SlimeVR: своя тёмная шапка, перетаскивание, масштаб под размер окна."""
+import os
 import sys
 import tkinter as tk
 
@@ -30,33 +31,46 @@ class Window:
     """Окно без системной рамки. На Windows остаётся на панели задач и сворачивается как обычно."""
 
     def __init__(self, title):
+        self.win32 = sys.platform == "win32"
+        if self.win32:
+            try:
+                import ctypes
+                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Skrebi.SlimeWrist")
+            except Exception:
+                pass
         self.root = tk.Tk()
         self.root.title(title)
         self.root.configure(bg=LINE)
         self._icon = ImageTk.PhotoImage(app_icon(64))
         self.root.iconphoto(True, self._icon)
-        self.win32 = sys.platform == "win32"
+        icon_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "slimewrist.ico")
+        if self.win32 and os.path.exists(icon_path):
+            try:
+                self.root.iconbitmap(icon_path)
+            except Exception:
+                pass
         self.maximized = False
         self.normal_geom = None
         self._drag = None
 
         outer = tk.Frame(self.root, bg=BG)
         outer.pack(fill="both", expand=True, padx=1, pady=1)   # тонкая рамка цвета LINE
-        bar = tk.Frame(outer, bg=BAR, height=BAR_H)
-        bar.pack(fill="x", side="top")
-        bar.pack_propagate(False)
-        self._small_icon = ImageTk.PhotoImage(app_icon(20))
-        ic = tk.Label(bar, image=self._small_icon, bg=BAR)
-        ic.pack(side="left", padx=(12, 8))
-        ttl = tk.Label(bar, text=title, bg=BAR, fg=MUTED, font=("Segoe UI", 10))
-        ttl.pack(side="left")
-        for w in (bar, ic, ttl):
-            w.bind("<ButtonPress-1>", self._drag_start)
-            w.bind("<B1-Motion>", self._drag_move)
-            w.bind("<Double-Button-1>", lambda e: self.toggle_max())
-        self._button(bar, "✕", self.root.destroy, CLOSE)
-        self._button(bar, "▢", self.toggle_max, HOVER)
-        self._button(bar, "—", self.minimize, HOVER)
+        if not self.win32:
+            bar = tk.Frame(outer, bg=BAR, height=BAR_H)
+            bar.pack(fill="x", side="top")
+            bar.pack_propagate(False)
+            self._small_icon = ImageTk.PhotoImage(app_icon(20))
+            ic = tk.Label(bar, image=self._small_icon, bg=BAR)
+            ic.pack(side="left", padx=(12, 8))
+            ttl = tk.Label(bar, text=title, bg=BAR, fg=MUTED, font=("Segoe UI", 10))
+            ttl.pack(side="left")
+            for w in (bar, ic, ttl):
+                w.bind("<ButtonPress-1>", self._drag_start)
+                w.bind("<B1-Motion>", self._drag_move)
+                w.bind("<Double-Button-1>", lambda e: self.toggle_max())
+            self._button(bar, "✕", self.root.destroy, CLOSE)
+            self._button(bar, "▢", self.toggle_max, HOVER)
+            self._button(bar, "—", self.minimize, HOVER)
 
         self.body = tk.Frame(outer, bg=BG)
         self.body.pack(fill="both", expand=True)
