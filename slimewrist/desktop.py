@@ -67,9 +67,8 @@ class Window:
         self.grip = grip
 
         if self.win32:
-            self.root.overrideredirect(True)
-            self.root.after(10, self._to_taskbar)
-            self.root.bind("<Map>", self._on_map)
+            # Оставляем системную рамку Windows: окно гарантированно появляется
+            # на панели задач и в Alt+Tab. Безрамочный режим терялся среди окон.
             self.root.after(120, self._bring_to_front)
 
     def _bring_to_front(self):
@@ -106,8 +105,6 @@ class Window:
             pass
 
     def minimize(self):
-        if self.win32:
-            self.root.overrideredirect(False)   # без рамки Windows не даёт свернуть окно
         self.root.iconify()
 
     def _on_map(self, _e):
