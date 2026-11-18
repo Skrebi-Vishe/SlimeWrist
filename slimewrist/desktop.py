@@ -52,25 +52,26 @@ class Window:
         self.maximized = False
         self.normal_geom = None
         self._drag = None
+        if self.win32:
+            self.root.overrideredirect(True)
 
         outer = tk.Frame(self.root, bg=BG)
         outer.pack(fill="both", expand=True, padx=1, pady=1)   # тонкая рамка цвета LINE
-        if not self.win32:
-            bar = tk.Frame(outer, bg=BAR, height=BAR_H)
-            bar.pack(fill="x", side="top")
-            bar.pack_propagate(False)
-            self._small_icon = ImageTk.PhotoImage(app_icon(20))
-            ic = tk.Label(bar, image=self._small_icon, bg=BAR)
-            ic.pack(side="left", padx=(12, 8))
-            ttl = tk.Label(bar, text=title, bg=BAR, fg=MUTED, font=("Segoe UI", 10))
-            ttl.pack(side="left")
-            for w in (bar, ic, ttl):
-                w.bind("<ButtonPress-1>", self._drag_start)
-                w.bind("<B1-Motion>", self._drag_move)
-                w.bind("<Double-Button-1>", lambda e: self.toggle_max())
-            self._button(bar, "✕", self.root.destroy, CLOSE)
-            self._button(bar, "▢", self.toggle_max, HOVER)
-            self._button(bar, "—", self.minimize, HOVER)
+        bar = tk.Frame(outer, bg=BAR, height=BAR_H)
+        bar.pack(fill="x", side="top")
+        bar.pack_propagate(False)
+        self._small_icon = ImageTk.PhotoImage(app_icon(20))
+        ic = tk.Label(bar, image=self._small_icon, bg=BAR)
+        ic.pack(side="left", padx=(12, 8))
+        ttl = tk.Label(bar, text=title, bg=BAR, fg=MUTED, font=("Segoe UI", 10))
+        ttl.pack(side="left")
+        for w in (bar, ic, ttl):
+            w.bind("<ButtonPress-1>", self._drag_start)
+            w.bind("<B1-Motion>", self._drag_move)
+            w.bind("<Double-Button-1>", lambda e: self.toggle_max())
+        self._button(bar, "✕", self.root.destroy, CLOSE)
+        self._button(bar, "▢", self.toggle_max, HOVER)
+        self._button(bar, "—", self.minimize, HOVER)
 
         self.body = tk.Frame(outer, bg=BG)
         self.body.pack(fill="both", expand=True)
@@ -81,8 +82,8 @@ class Window:
         self.grip = grip
 
         if self.win32:
-            # Оставляем системную рамку Windows: окно гарантированно появляется
-            # на панели задач и в Alt+Tab. Безрамочный режим терялся среди окон.
+            self.root.after(10, self._to_taskbar)
+            self.root.bind("<Map>", self._on_map)
             self.root.after(120, self._bring_to_front)
 
     def _bring_to_front(self):
@@ -104,15 +105,18 @@ class Window:
         b.bind("<Leave>", lambda e: b.configure(bg=BAR))
         b.bind("<ButtonRelease-1>", lambda e: cmd())
 
-    # --- Windows: окно без рамки, но с кнопкой на панели задач ---
+    # --- Windows: безрамочная фирменная шапка, но отдельное окно на панели задач ---
     def _to_taskbar(self):
         try:
             import ctypes
             GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW = -20, 0x00040000, 0x00000080
-            hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
-            style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            hwnd = self.root.winfo_id()
+            user32 = ctypes.windll.user32
+            get_long = getattr(user32, "GetWindowLongPtrW", user32.GetWindowLongW)
+            set_long = getattr(user32, "SetWindowLongPtrW", user32.SetWindowLongW)
+            style = get_long(hwnd, GWL_EXSTYLE)
             style = (style & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW
-            ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
+            set_long(hwnd, GWL_EXSTYLE, style)
             self.root.withdraw()
             self.root.after(10, self.root.deiconify)
         except Exception:
