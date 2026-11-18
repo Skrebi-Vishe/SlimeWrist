@@ -28,7 +28,7 @@ BODY_NAMES = {
 COLD_C = 15.0          # ниже этого BMI160 начинает новую температурную калибровку (прошивка v0.5.4)
 WARM_WINDOW = 300.0    # окно оценки прогрева, с
 WARM_RISE = 0.5        # если за окно температура выросла меньше чем на столько — прогрелся
-_GENERIC_TRACKER_NAME = re.compile(r"^(?:tracker\s+)?[0-9a-f]{4,}$", re.IGNORECASE)
+_GENERIC_TRACKER_NAME = re.compile(r"^[0-9a-f]{8,}$", re.IGNORECASE)
 
 
 class Warmup:
