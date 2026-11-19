@@ -3,8 +3,8 @@ import os
 import sys
 import time
 
-from PySide6.QtCore import QTimer, Qt
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QEvent, QRect, QTimer, Qt
+from PySide6.QtGui import QCursor, QIcon
 from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout,
                                QLabel, QMainWindow, QProgressBar, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget)
@@ -22,6 +22,12 @@ RED = "#f87171"
 
 STYLE = f"""
 QMainWindow, QWidget {{ background:{BG}; color:{TEXT}; font-family:'Segoe UI'; }}
+QLabel {{ background:transparent; }}
+QFrame#titlebar {{ background:#161321; border-bottom:1px solid {LINE}; }}
+QLabel#windowTitle {{ color:{MUTED}; font-size:10px; }}
+QPushButton#windowButton {{ background:transparent; border:0; color:{MUTED}; font-size:13px; }}
+QPushButton#windowButton:hover {{ background:#332b49; color:{TEXT}; }}
+QPushButton#windowClose:hover {{ background:#c42b3c; color:white; }}
 QFrame#summary, QFrame#card, QFrame#surface {{ background:{SURFACE}; border:1px solid {LINE}; border-radius:14px; }}
 QFrame#summary {{ border-top:3px solid {PURPLE}; }}
 QLabel#brand {{ color:{PURPLE}; font-size:11px; font-weight:700; letter-spacing:1px; }}
@@ -73,9 +79,12 @@ class Card(QFrame):
 class Window(QMainWindow):
     def __init__(self, panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
         super().__init__(); self.panel = panel; self.cfg_reload = cfg_reload; self.on_image = on_image; self.on_vr_tick = on_vr_tick; self.on_config = on_config
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
+        self._drag_offset = None; self._resizing = None; self._cursor_set = False; self._normal_geometry = None; self._maximized = False
         self.setWindowTitle("SlimeWrist — панель на запястье"); icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), "slimewrist.ico")
         if os.path.isfile(icon): self.setWindowIcon(QIcon(icon))
         self.setMinimumSize(780, 620); self.resize(1120, 780); self.setStyleSheet(STYLE); self.cards = {}; self.cards_key = None; self.cols = 0
+        QApplication.instance().installEventFilter(self)
         self._resize_timer = QTimer(self); self._resize_timer.setSingleShot(True); self._resize_timer.setInterval(160); self._resize_timer.timeout.connect(self.relayout)
         self.build_ui(); self.data_timer = QTimer(self); self.data_timer.setInterval(700); self.data_timer.timeout.connect(self.refresh); self.data_timer.start()
         if on_vr_tick:
@@ -83,18 +92,79 @@ class Window(QMainWindow):
         self.refresh()
 
     def build_ui(self):
-        root = QWidget(); self.setCentralWidget(root); outer = QVBoxLayout(root); outer.setContentsMargins(26, 22, 26, 20); outer.setSpacing(14)
+        root = QWidget(); self.setCentralWidget(root); outer = QVBoxLayout(root); outer.setContentsMargins(0, 0, 0, 0); outer.setSpacing(0)
+        titlebar = QFrame(); titlebar.setObjectName("titlebar"); titlebar.setFixedHeight(36); title_layout = QHBoxLayout(titlebar); title_layout.setContentsMargins(12, 0, 0, 0); title_layout.setSpacing(8)
+        icon = QLabel(); icon.setPixmap(self.windowIcon().pixmap(18, 18)); title_layout.addWidget(icon); title_layout.addWidget(label("SlimeWrist — панель на запястье", "windowTitle")); title_layout.addStretch(1)
+        for text, slot, obj in (("—", self.showMinimized, "windowButton"), ("□", self.toggle_max, "windowButton"), ("×", self.close, "windowClose")):
+            button = QPushButton(text); button.setObjectName(obj); button.setFixedSize(46, 36); button.clicked.connect(slot); title_layout.addWidget(button)
+        titlebar.installEventFilter(self); outer.addWidget(titlebar)
+        content = QWidget(); content_layout = QVBoxLayout(content); content_layout.setContentsMargins(26, 22, 26, 20); content_layout.setSpacing(14); outer.addWidget(content, 1)
+        outer = content_layout
         hero = QHBoxLayout(); brand = QVBoxLayout(); brand.addWidget(label("SLIMEWRIST", "brand")); brand.addWidget(label("Панель состояния трекеров", "title")); self.date = label("", "muted"); brand.addWidget(self.date); hero.addLayout(brand); hero.addStretch(1)
-        self.status = label("", "badge"); self.status.setMinimumWidth(230); self.status.setAlignment(Qt.AlignmentFlag.AlignCenter); hero.addWidget(self.status); outer.addLayout(hero)
+        self.status = label("", "badge"); self.status.setMinimumWidth(230); self.status.setMaximumHeight(38); self.status.setAlignment(Qt.AlignmentFlag.AlignCenter); hero.addWidget(self.status); outer.addLayout(hero)
         self.summary = QGridLayout(); self.summary.setSpacing(12); outer.addLayout(self.summary); self.stats = []
         for title, accent in (("ТРЕКЕРЫ", PURPLE), ("ГОТОВНОСТЬ", GREEN), ("ВРЕМЯ В СЕТИ", "#75e6f4")):
             box = QFrame(); box.setObjectName("summary"); layout = QVBoxLayout(box); layout.setContentsMargins(16, 12, 16, 12); layout.addWidget(label(title, "muted")); value = label("—", "value"); hint = label("", "faint"); layout.addWidget(value); layout.addWidget(hint); self.stats.append((value, hint)); self.summary.addWidget(box, 0, len(self.stats)-1)
-        self.alert = label("", "muted"); outer.addWidget(self.alert); head = QHBoxLayout(); head.addWidget(label("ТРЕКЕРЫ", "muted")); self.updated = label("", "faint"); head.addStretch(1); head.addWidget(self.updated); outer.addLayout(head)
+        self.alert = label("", "muted"); self.alert.setMinimumHeight(42); self.alert.setMaximumHeight(42); outer.addWidget(self.alert); head = QHBoxLayout(); head.addWidget(label("ТРЕКЕРЫ", "muted")); self.updated = label("", "faint"); head.addStretch(1); head.addWidget(self.updated); outer.addLayout(head)
         self.grid = QGridLayout(); self.grid.setSpacing(12); outer.addLayout(self.grid, 1)
         actions = QFrame(); actions.setObjectName("surface"); act = QHBoxLayout(actions); act.setContentsMargins(12, 10, 12, 10); act.setSpacing(8)
         for bid, text, accent in (("full", "↻  Полный сброс", True), ("yaw", "↔  Сброс поворота", True), ("mount", "▣  Крепление тела", True), ("feet", "◉  Крепление ступней", True), ("pause", "Ⅱ  Пауза трекинга", False)):
             button = QPushButton(text); button.setObjectName("action" if accent else "secondary"); button.clicked.connect(lambda _=False, x=bid: self.do_action(x)); act.addWidget(button, 1)
-        outer.addWidget(actions)
+        actions.setMinimumHeight(72); actions.setMaximumHeight(72); outer.addWidget(actions)
+
+    def toggle_max(self):
+        if self._maximized:
+            self._maximized = False
+            if self._normal_geometry:
+                self.setGeometry(self._normal_geometry)
+            return
+        self._normal_geometry = self.geometry(); self._maximized = True
+        screen = self.screen() or QApplication.primaryScreen()
+        self.setGeometry(screen.availableGeometry())
+
+    def _edges_at(self, pos):
+        if self._maximized or not self.isVisible(): return Qt.Edge(0)
+        p = self.mapFromGlobal(pos); r = self.rect(); edge = 6; edges = Qt.Edge(0)
+        if p.y() < 36: return Qt.Edge(0)
+        if p.x() < edge: edges |= Qt.Edge.LeftEdge
+        if p.x() >= r.width() - edge: edges |= Qt.Edge.RightEdge
+        if p.y() >= r.height() - edge: edges |= Qt.Edge.BottomEdge
+        return edges
+
+    def _cursor_for(self, edges):
+        if edges in (Qt.Edge.LeftEdge | Qt.Edge.TopEdge, Qt.Edge.RightEdge | Qt.Edge.BottomEdge): return Qt.CursorShape.SizeFDiagCursor
+        if edges in (Qt.Edge.RightEdge | Qt.Edge.TopEdge, Qt.Edge.LeftEdge | Qt.Edge.BottomEdge): return Qt.CursorShape.SizeBDiagCursor
+        return Qt.CursorShape.SizeHorCursor if edges & (Qt.Edge.LeftEdge | Qt.Edge.RightEdge) else Qt.CursorShape.SizeVerCursor
+
+    def eventFilter(self, obj, event):
+        if obj is self and event.type() in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress, QEvent.Type.HoverMove):
+            edges = self._edges_at(QCursor.pos())
+            if edges:
+                if not self._cursor_set: QApplication.setOverrideCursor(self._cursor_for(edges)); self._cursor_set = True
+                else: QApplication.changeOverrideCursor(self._cursor_for(edges))
+                if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+                    self._resizing = (edges, QCursor.pos(), self.geometry()); self.grabMouse(); return True
+            elif self._cursor_set:
+                QApplication.restoreOverrideCursor(); self._cursor_set = False
+        if self._resizing:
+            if event.type() == QEvent.Type.MouseMove:
+                edges, start, geometry = self._resizing; dx = QCursor.pos().x() - start.x(); dy = QCursor.pos().y() - start.y(); rect = QRect(geometry)
+                if edges & Qt.Edge.LeftEdge: rect.setLeft(min(geometry.left() + dx, geometry.right() - self.minimumWidth()))
+                if edges & Qt.Edge.RightEdge: rect.setRight(max(geometry.right() + dx, geometry.left() + self.minimumWidth()))
+                if edges & Qt.Edge.BottomEdge: rect.setBottom(max(geometry.bottom() + dy, geometry.top() + self.minimumHeight()))
+                self.setGeometry(rect); return True
+            if event.type() == QEvent.Type.MouseButtonRelease:
+                self._resizing = None; self.releaseMouse(); return True
+        if isinstance(obj, QFrame) and obj.objectName() == "titlebar":
+            if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+                self._drag_offset = QCursor.pos() - self.frameGeometry().topLeft(); return True
+            if event.type() == QEvent.Type.MouseMove and self._drag_offset is not None and event.buttons() & Qt.MouseButton.LeftButton:
+                if self._maximized: self.toggle_max()
+                self.move(QCursor.pos() - self._drag_offset); return True
+            if event.type() == QEvent.Type.MouseButtonRelease:
+                self._drag_offset = None; return True
+            if event.type() == QEvent.Type.MouseButtonDblClick: self.toggle_max(); return True
+        return super().eventFilter(obj, event)
 
     def resizeEvent(self, event):
         super().resizeEvent(event); self._resize_timer.start()
