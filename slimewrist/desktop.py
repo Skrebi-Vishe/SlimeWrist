@@ -214,8 +214,15 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
         content.place(x=inset, y=inset, relwidth=1.0, width=-2 * inset,
                       relheight=1.0, height=-2 * inset)
 
-        def paint(_event=None):
+        paint_job = [None]
+        painted_size = [None]
+
+        def paint_now():
+            paint_job[0] = None
             w, h = max(2, canvas.winfo_width()), max(2, canvas.winfo_height())
+            if painted_size[0] == (w, h):
+                return
+            painted_size[0] = (w, h)
             scale = 4
             radius = min(22, max(10, min(w, h) // 5)) * scale
             image = Image.new("RGBA", (w * scale, h * scale), (0, 0, 0, 0))
@@ -229,8 +236,13 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
             canvas.delete("surface")
             canvas.create_image(0, 0, image=photo, anchor="nw", tags="surface")
             canvas._surface_image = photo
-            # Canvas получает Configure первым и может оказаться выше Frame.
             content.lift()
+
+        def paint(_event=None):
+            # Во время resize Configure приходит десятки раз в секунду.
+            # Рисуем максимум один раз за 50 мс и только при новом размере.
+            if paint_job[0] is None:
+                paint_job[0] = canvas.after(50, paint_now)
 
         canvas.bind("<Configure>", paint)
         return outer, content
@@ -505,7 +517,13 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
         if on_image:
             on_image(panel.draw(force=force, compose=False))
 
-    def on_resize(_event):
+    def on_resize(event):
+        if event.widget is not root:
+            return
+        current = (root.winfo_width(), root.winfo_height())
+        if getattr(on_resize, "size", None) == current:
+            return
+        on_resize.size = current
         # Configure приходит много раз за один drag. Один отложенный redraw
         # не даёт создавать очередь refresh и сохраняет плавность окна.
         if getattr(on_resize, "job", None) is not None:
@@ -515,7 +533,7 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
                 pass
         def redraw():
             on_resize.job = None
-            refresh(force=True)
+            refresh(force=False)
         on_resize.job = root.after(100, redraw)
 
     def tick():
@@ -534,7 +552,7 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
         except tk.TclError:
             pass
 
-    body.bind("<Configure>", on_resize)
+    root.bind("<Configure>", on_resize)
     refresh(force=True)
     tick()
     if on_vr_tick:
