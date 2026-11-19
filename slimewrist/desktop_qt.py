@@ -1,6 +1,7 @@
 """Стабильное desktop-окно SlimeWrist на Qt."""
 import os
 import sys
+import threading
 import time
 
 from PySide6.QtCore import QEvent, QRect, QTimer, Qt
@@ -9,15 +10,16 @@ from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout,
                                QLabel, QMainWindow, QProgressBar, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget)
 
-BG = "#0e0c17"
-SURFACE = "#1a1728"
-LINE = "#3a3155"
-TEXT = "#f7f3ff"
-MUTED = "#aaa0c2"
-FAINT = "#786e91"
-PURPLE = "#b18cff"
-GREEN = "#50e08b"
-AMBER = "#f4b44d"
+BG = "#0c0b14"
+SURFACE = "#15141f"
+SURFACE_2 = "#1d1b2b"
+LINE = "#2a2840"
+TEXT = "#ecebf5"
+MUTED = "#aaa7bf"
+FAINT = "#8d8aa8"
+PURPLE = "#8b5cf6"
+GREEN = "#34d399"
+AMBER = "#fbbf24"
 RED = "#f87171"
 
 STYLE = f"""
@@ -28,18 +30,18 @@ QLabel#windowTitle {{ color:{MUTED}; font-size:10px; }}
 QPushButton#windowButton {{ background:transparent; border:0; color:{MUTED}; font-size:13px; }}
 QPushButton#windowButton:hover {{ background:#332b49; color:{TEXT}; }}
 QPushButton#windowClose:hover {{ background:#c42b3c; color:white; }}
-QFrame#summary, QFrame#card, QFrame#surface {{ background:{SURFACE}; border:1px solid {LINE}; border-radius:14px; }}
-QFrame#summary {{ border-top:3px solid {PURPLE}; }}
+QFrame#summary, QFrame#card, QFrame#surface {{ background:{SURFACE}; border:1px solid {LINE}; border-radius:12px; }}
+QFrame#summary {{ border-top:1px solid {LINE}; }}
 QLabel#brand {{ color:{PURPLE}; font-size:11px; font-weight:700; letter-spacing:1px; }}
 QLabel#title {{ color:{TEXT}; font-size:25px; font-weight:700; }}
-QLabel#muted {{ color:{MUTED}; }} QLabel#faint {{ color:{FAINT}; }}
-QLabel#value {{ color:{TEXT}; font-size:22px; font-weight:700; }}
+QLabel#muted {{ color:{MUTED}; font-size:13px; }} QLabel#faint {{ color:{FAINT}; font-size:13px; }}
+QLabel#value {{ color:{TEXT}; font-size:30px; font-weight:700; }}
 QLabel#cardName {{ color:{TEXT}; font-size:14px; font-weight:700; }}
-QLabel#cardValue {{ color:{TEXT}; font-size:13px; font-weight:700; }}
+QLabel#cardValue {{ color:{TEXT}; font-size:15px; font-weight:700; }}
 QLabel#badge {{ background:#2b2540; border-radius:5px; padding:4px 8px; font-size:11px; font-weight:700; }}
 QProgressBar {{ background:#302b45; border:0; border-radius:3px; height:6px; }}
 QProgressBar::chunk {{ background:{GREEN}; border-radius:3px; }}
-QPushButton#action, QPushButton#secondary {{ border:1px solid {LINE}; border-radius:9px; padding:10px 12px; font-weight:600; }}
+QPushButton#action, QPushButton#secondary {{ border:1px solid {LINE}; border-radius:8px; padding:10px 12px; font-weight:600; outline:0; }}
 QPushButton#action {{ background:#302647; color:{TEXT}; }} QPushButton#action:hover {{ background:#40345f; }}
 QPushButton#secondary {{ background:#242536; color:{MUTED}; }} QPushButton#secondary:hover {{ background:#332b49; color:{TEXT}; }}
 """
@@ -98,14 +100,14 @@ class Window(QMainWindow):
         for text, slot, obj in (("—", self.showMinimized, "windowButton"), ("□", self.toggle_max, "windowButton"), ("×", self.close, "windowClose")):
             button = QPushButton(text); button.setObjectName(obj); button.setFixedSize(46, 36); button.clicked.connect(slot); title_layout.addWidget(button)
         titlebar.installEventFilter(self); outer.addWidget(titlebar)
-        content = QWidget(); content_layout = QVBoxLayout(content); content_layout.setContentsMargins(26, 22, 26, 20); content_layout.setSpacing(14); outer.addWidget(content, 1)
+        content = QWidget(); content.setMaximumWidth(1200); content_layout = QVBoxLayout(content); content_layout.setContentsMargins(26, 22, 26, 20); content_layout.setSpacing(14); outer.addWidget(content, 1, Qt.AlignmentFlag.AlignHCenter)
         outer = content_layout
         hero = QHBoxLayout(); brand = QVBoxLayout(); brand.addWidget(label("SLIMEWRIST", "brand")); brand.addWidget(label("Панель состояния трекеров", "title")); self.date = label("", "muted"); brand.addWidget(self.date); hero.addLayout(brand); hero.addStretch(1)
         self.status = label("", "badge"); self.status.setMinimumWidth(230); self.status.setMaximumHeight(38); self.status.setAlignment(Qt.AlignmentFlag.AlignCenter); hero.addWidget(self.status); outer.addLayout(hero)
-        self.summary = QGridLayout(); self.summary.setSpacing(12); outer.addLayout(self.summary); self.stats = []
+        self.summary = QGridLayout(); self.summary.setSpacing(12); outer.addLayout(self.summary); self.summary.setColumnStretch(0, 1); self.summary.setColumnStretch(1, 1); self.summary.setColumnStretch(2, 1); self.stats = []
         for title, accent in (("ТРЕКЕРЫ", PURPLE), ("ГОТОВНОСТЬ", GREEN), ("ВРЕМЯ В СЕТИ", "#75e6f4")):
             box = QFrame(); box.setObjectName("summary"); layout = QVBoxLayout(box); layout.setContentsMargins(16, 12, 16, 12); layout.addWidget(label(title, "muted")); value = label("—", "value"); hint = label("", "faint"); layout.addWidget(value); layout.addWidget(hint); self.stats.append((value, hint)); self.summary.addWidget(box, 0, len(self.stats)-1)
-        self.alert = label("", "muted"); self.alert.setMinimumHeight(42); self.alert.setMaximumHeight(42); outer.addWidget(self.alert); head = QHBoxLayout(); head.addWidget(label("ТРЕКЕРЫ", "muted")); self.updated = label("", "faint"); head.addStretch(1); head.addWidget(self.updated); outer.addLayout(head)
+        self.alert = QFrame(); self.alert.setObjectName("surface"); self.alert.setMinimumHeight(42); self.alert.setMaximumHeight(42); alert_layout = QHBoxLayout(self.alert); alert_layout.setContentsMargins(14, 6, 10, 6); self.alert_text = label("", "muted"); alert_layout.addWidget(self.alert_text); alert_layout.addStretch(1); self.retry = QPushButton("Повторить"); self.retry.setObjectName("secondary"); self.retry.setFixedHeight(30); self.retry.clicked.connect(self.retry_connection); alert_layout.addWidget(self.retry); outer.addWidget(self.alert); head = QHBoxLayout(); head.addWidget(label("ТРЕКЕРЫ", "muted")); self.updated = label("", "faint"); head.addStretch(1); head.addWidget(self.updated); outer.addLayout(head)
         self.grid = QGridLayout(); self.grid.setSpacing(12); outer.addLayout(self.grid, 1)
         actions = QFrame(); actions.setObjectName("surface"); act = QHBoxLayout(actions); act.setContentsMargins(12, 10, 12, 10); act.setSpacing(8)
         for bid, text, accent in (("full", "↻  Полный сброс", True), ("yaw", "↔  Сброс поворота", True), ("mount", "▣  Крепление тела", True), ("feet", "◉  Крепление ступней", True), ("pause", "Ⅱ  Пауза трекинга", False)):
@@ -157,12 +159,11 @@ class Window(QMainWindow):
                 self._resizing = None; self.releaseMouse(); return True
         if isinstance(obj, QFrame) and obj.objectName() == "titlebar":
             if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
-                self._drag_offset = QCursor.pos() - self.frameGeometry().topLeft(); return True
-            if event.type() == QEvent.Type.MouseMove and self._drag_offset is not None and event.buttons() & Qt.MouseButton.LeftButton:
-                if self._maximized: self.toggle_max()
-                self.move(QCursor.pos() - self._drag_offset); return True
-            if event.type() == QEvent.Type.MouseButtonRelease:
-                self._drag_offset = None; return True
+                # Передаём перемещение Windows: работают Aero Snap и правильное
+                # восстановление размера при перетаскивании развёрнутого окна.
+                handle = self.windowHandle()
+                if handle is not None and handle.startSystemMove():
+                    return True
             if event.type() == QEvent.Type.MouseButtonDblClick: self.toggle_max(); return True
         return super().eventFilter(obj, event)
 
@@ -185,6 +186,17 @@ class Window(QMainWindow):
         try: self.panel._do(bid, hide_cb=lambda: None); self.panel.urgent = True; self.refresh()
         except Exception as exc: print(f"Не удалось выполнить «{bid}»: {exc}")
 
+    def retry_connection(self):
+        client = self.panel.client
+        try:
+            if not client.is_alive():
+                client._quit.clear()
+                threading.Thread(target=client.run, daemon=True, name="SlimeVR-retry").start()
+            elif client._ws is not None:
+                client._ws.close()
+        except Exception as exc:
+            print(f"Не удалось переподключиться к SlimeVR: {exc}")
+
     def refresh(self):
         if self.cfg_reload():
             self.panel.last_key = None
@@ -199,7 +211,7 @@ class Window(QMainWindow):
         online = sum(r.state != "нет связи" for r in rows); ready = sum(getattr(r, "ready", False) for r in rows); mins = min((r.online_min for r in rows if r.state != "нет связи"), default=0)
         good = bool(rows and ready == len(rows)); self.status.setText(f"●  онлайн {online}/{len(rows)} · готовы {ready}/{len(rows)}"); self.status.setStyleSheet(f"color:{GREEN if good else AMBER}; background:{'#173b2a' if good else '#3b3020'}; border-radius:7px; padding:8px;")
         self.stats[0][0].setText(str(len(rows))); self.stats[0][1].setText(f"{online} подключены" if rows else "ожидание данных"); self.stats[1][0].setText(f"{ready}/{len(rows)}" if rows else "—"); self.stats[1][1].setText("можно пользоваться" if good else "идёт подготовка"); self.stats[2][0].setText(f"{mins} мин" if rows else "—"); self.stats[2][1].setText("самый новый трекер" if rows else "нет активных трекеров")
-        message = "Нет связи со SlimeVR" if not connected else warns[0][1] if warns else "Система готова к работе"; color = RED if not connected else AMBER if warns else GREEN; self.alert.setText(message); self.alert.setStyleSheet(f"background:{'#321f2a' if not connected else '#33291f' if warns else '#172b26'}; color:{color}; padding:10px 14px; border-radius:9px;")
+        message = "Нет связи со SlimeVR" if not connected else warns[0][1] if warns else "Система готова к работе"; color = RED if not connected else AMBER if warns else GREEN; self.alert_text.setText(message); self.alert.setStyleSheet(f"background:{'#241923' if not connected else '#282219' if warns else '#17251f'}; border:1px solid {color}; border-radius:8px;"); self.retry.setVisible(not connected)
         local = time.localtime(now); self.date.setText(f"{time.strftime('%H:%M', local)}  ·  {time.strftime('%d.%m.%Y', local)}"); self.updated.setText(f"обновлено {time.strftime('%H:%M:%S', local)}")
         if self.on_image: self.on_image(self.panel.draw(force=False, compose=False))
 
