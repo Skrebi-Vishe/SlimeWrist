@@ -168,7 +168,7 @@ def _steamvr_has_headset():
 
 def run_vr():
     from .overlay import WristOverlay
-    from . import desktop
+    from . import desktop_qt as desktop
     cfg = Config(os.path.join(base_dir(), "config.json"))
     log = print
     lower_priority()
@@ -283,7 +283,7 @@ def lower_priority():
 
 def run_desktop():
     """Окно на рабочем столе: проверить панель и связь со SlimeVR без шлема."""
-    from . import desktop
+    from . import desktop_qt as desktop
     cfg = Config(os.path.join(base_dir(), "config.json"))
     panel = Panel(cfg, print)
     try:

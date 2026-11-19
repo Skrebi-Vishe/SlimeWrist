@@ -19,6 +19,7 @@ $args = @(
   "--icon", $icon,
   "--collect-all", "openvr",
   "--collect-all", "PIL",
+  "--collect-all", "PySide6",
   "--hidden-import", "flatbuffers",
   "--add-data", "$root\slimewrist\icons;slimewrist\icons",
   "--add-data", "$icon;slimewrist",
