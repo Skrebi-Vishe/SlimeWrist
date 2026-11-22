@@ -1,6 +1,5 @@
 """Главный цикл: данные SlimeVR → картинка панели → SteamVR (или окно на рабочем столе)."""
 import os
-import subprocess
 import sys
 import time
 
@@ -8,6 +7,7 @@ from .config import Config
 from .model import Model
 from .panel import highlight, render
 from . import settings_page
+from .runtime_probe import ProcessMonitor, process_running
 from .slime import SlimeClient
 
 
@@ -30,6 +30,7 @@ class Panel:
         self.data_interval = 1.0    # как часто перерисовывать ради новых данных трекеров, с
         self.page = "main"          # "main", "settings" или "move"
         self.settings_tab = 0       # открытая вкладка настроек
+        self.vr_locked = False
 
     def draw(self, hover_xy=None, force=False, compose=True):
         """Нарисовать, если что-то изменилось. Вернуть картинку или None.
@@ -49,9 +50,11 @@ class Panel:
             if self.cfg.error:
                 warns.insert(0, ("red", self.cfg.error))
             left = round(max(0, reset[1] - now)) if reset else None
-            ckey = ("main", time.strftime("%H:%M"), connected, paused, left, bool(self.cfg.get("clock", True)),
+            ckey = ("main", time.strftime("%H:%M"), connected, paused, left, bool(self.cfg.get("clock", True)), self.cfg.get("vr_background","soft"),
                     tuple((r.name, r.state, r.color, r.temp_txt, r.t.battery, r.t.body_part) for r in rows),
                     tuple(warns))
+        ckey+=(bool(getattr(self.cfg,'gpu_material',False)),bool(getattr(self,'vr_locked',False)))
+        if self.page=='main':ckey+=(int(self.model.total_online_seconds//60),tuple(r.online_min for r in rows))
         # новые данные трекеров перерисовываем не чаще раза в секунду (температура меняется постоянно);
         # после нажатия кнопки — сразу
         due = force or self.urgent or self.base is None or now - self.base_time >= self.data_interval
@@ -61,7 +64,12 @@ class Panel:
             elif self.page == "move":
                 self.base, self.regions = settings_page.render_move(self.cfg, now=now)
             else:
-                self.base, self.regions = render(rows, warns, connected, paused, reset, self.cfg, now=now)
+                self.base, self.regions = render(rows, warns, connected, paused, reset, self.cfg, now=now,
+                                                locked=getattr(self,'vr_locked',False),total_seconds=self.model.total_online_seconds)
+            if self.page in ('settings','move'):
+                from .panel import add_lock_control
+                self.base,box=add_lock_control(self.base,False)
+                self.regions.append((box,'lock'))
             self.content_key = ckey
             self.base_time, self.urgent = now, False
             self.last_key = None
@@ -94,8 +102,13 @@ class Panel:
         x, y = xy
         for (x0, y0, x1, y1), bid in self.regions:
             if x0 <= x <= x1 and y0 <= y <= y1:
-                return bid
+                return bid if not getattr(self,'vr_locked',False) or bid=='lock' else None
         return None
+
+    def apply_config(self):
+        self.client.configure(self.cfg["slimevr_host"], int(self.cfg["slimevr_port"]))
+        self.content_key = self.last_key = None
+        self.urgent = True
 
     def press(self, xy, hide_cb=None):
         bid = self.hit(xy)
@@ -112,7 +125,10 @@ class Panel:
 
     def _do(self, bid, hide_cb):
         c = self.client
-        if bid == "settings":
+        if bid == 'lock':
+            self.vr_locked=not getattr(self,'vr_locked',False)
+            self.page='main'
+        elif bid == "settings":
             self.page = "settings"
         elif bid == "back":
             self.page = "main"
@@ -127,22 +143,26 @@ class Panel:
         elif bid.startswith(("set:", "tog:", "step:")):
             settings_page.apply(self.cfg, bid)
         elif bid == "full":
-            c.reset_full()
+            result = c.reset_full()
         elif bid == "yaw":
-            c.reset_yaw()
+            result = c.reset_yaw()
         elif bid == "mount":
-            c.reset_mounting()
+            result = c.reset_mounting()
         elif bid == "feet":
-            c.reset_mounting(feet=True)
+            result = c.reset_mounting(feet=True)
         elif bid == "pause":
             _, _, paused, _ = c.snapshot()
-            c.set_paused(not paused)
+            result = c.set_paused(not paused)
         elif bid == "hide" and hide_cb:
             hide_cb()
+        if bid in ("full", "yaw", "mount", "feet", "pause") and result is False:
+            raise RuntimeError("Нет связи со SlimeVR. Дождитесь подключения.")
 
 
 def base_dir():
-    return os.path.dirname(os.path.abspath(sys.argv[0]))
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _steamvr_has_headset():
@@ -155,15 +175,11 @@ def _steamvr_has_headset():
     if sys.platform != "win32":
         return True
     try:
-        result = subprocess.run(
-            ["tasklist", "/FI", "IMAGENAME eq vrcompositor.exe", "/NH"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        return "vrcompositor.exe" in (result.stdout or "").lower()
-    except (OSError, subprocess.SubprocessError):
-        # Если tasklist недоступен, оставляем прежнее поведение вместо вечного ожидания.
-        return True
+        return process_running("vrcompositor.exe")
+    except OSError:
+        # Do not start SteamVR automatically when presence cannot be checked.
+        return False
+
 
 
 def run_vr():
@@ -172,10 +188,30 @@ def run_vr():
     cfg = Config(os.path.join(base_dir(), "config.json"))
     log = print
     lower_priority()
-    fine_timer(True)
     panel = Panel(cfg, log)
     panel.data_interval = 3.0       # в VR: новые данные трекеров — не чаще раза в 3 секунды
-    state = {"ov": None, "attempts": 0, "next_try": 0.0, "errors": 0, "last_hover": None}
+    state = {"ov": None, "attempts": 0, "next_try": 0.0, "errors": 0, "last_hover": None, "next_draw": 0.0, "fine": False}
+
+    monitor = ProcessMonitor(_steamvr_has_headset)
+    monitor.start()
+
+    def set_active(root, active):
+        if state["fine"] != active:
+            fine_timer(active)
+            state["fine"] = active
+        if hasattr(root, "set_vr_active"):
+            root.set_vr_active(active)
+
+    def disconnect(root, delay=2.0):
+        old, state["ov"] = state["ov"], None
+        if old is not None:
+            try:
+                old.close()
+            except Exception as exc:
+                log(f"Не удалось полностью закрыть оверлей: {exc}")
+        state["last_hover"] = None
+        state["next_try"] = time.monotonic() + delay
+        set_active(root, False)
 
     def upload(img):
         ov = state["ov"]
@@ -196,9 +232,10 @@ def run_vr():
         now = time.monotonic()
         ov = state["ov"]
         if ov is None:
+            set_active(root, False)
             if now < state["next_try"]:
                 return
-            if not _steamvr_has_headset():
+            if not monitor.ready:
                 state["attempts"] += 1
                 state["next_try"] = now + 1.0
                 if state["attempts"] == 1 or state["attempts"] % 5 == 0:
@@ -207,6 +244,7 @@ def run_vr():
             try:
                 ov = WristOverlay(cfg, log)
                 state["ov"] = ov
+                set_active(root, True)
                 state["attempts"] = 0
                 log("Панель подключена к SteamVR. Окно SlimeWrist остаётся доступным на компьютере.")
                 upload(panel.draw(force=True, compose=False))
@@ -220,14 +258,24 @@ def run_vr():
             return
 
         try:
-            ov.move_mode = panel.page == "move"
+            ov.move_mode = panel.page == "move" and not getattr(panel,'vr_locked',False)
+            if hasattr(ov,'set_input_lock'):
+                unlock=next((box for box,bid in panel.regions if bid=='lock'),None)
+                ov.set_input_lock(getattr(panel,'vr_locked',False),unlock)
             press, quit_now = ov.update()
             if quit_now:
-                log("SteamVR закрывается — выхожу.")
-                root.destroy()
+                log("SteamVR закрыт. Окно SlimeWrist продолжает работу.")
+                disconnect(root)
                 return
             if press:
                 panel.press(press, hide_cb=ov.hide_by_user)
+            if panel.urgent or now >= state["next_draw"]:
+                image = panel.draw(compose=False)
+                if image is not None:
+                    upload(image)
+                state["next_draw"] = now + (0.7 if ov.visible else 3.0)
+            if panel.flash and time.time() > panel.flash_until:
+                panel.flash = None
             hov = panel.hit(ov.hover_xy())
             if hov and hov != state["last_hover"]:
                 ov.tick()
@@ -242,12 +290,17 @@ def run_vr():
             state["errors"] += 1
             if state["errors"] <= 3 or state["errors"] % 100 == 0:
                 log(f"Ошибка в цикле SteamVR ({state['errors']}): {e}. Продолжаю работу.")
+            if state["errors"] >= 10:
+                log("Связь с оверлеем потеряна. Повторю подключение без остановки окна ПК.")
+                disconnect(root)
+                state["errors"] = 0
 
     try:
         desktop.run(panel, cfg.reload, on_image=upload, on_vr_tick=on_vr_tick, on_config=on_config)
     except KeyboardInterrupt:
         pass
     finally:
+        monitor.stop()
         fine_timer(False)
         panel.client.stop()
         ov = state["ov"]

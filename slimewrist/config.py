@@ -1,6 +1,7 @@
 """Настройки из файла config.json рядом с программой. Изменения подхватываются на лету."""
 import copy
 import json
+import math
 import os
 
 DEFAULTS = {
@@ -28,6 +29,10 @@ DEFAULTS = {
     "laser": False,
     "clock": True,
     "order": "body",
+    "desktop_layout": "tiles",
+    "vr_background": "soft",
+    "desktop_background": "soft",
+    "desktop_sampling": "balanced",
     "low_battery": 20,
     "slimevr_host": "127.0.0.1",
     "slimevr_port": 21110,
@@ -39,6 +44,10 @@ CHOICES = {
     "show_mode": ("wrist", "always", "button"),
     "button": ("menu", "grip", "a", "trigger"),
     "order": ("body", "name"),
+    "desktop_layout": ("tiles", "list"),
+    "vr_background": ("soft", "solid"),
+    "desktop_background": ("soft", "solid"),
+    "desktop_sampling": ("balanced", "gpu"),
     "side": ("back", "palm"),
 }
 NUMBERS = {  # ключ: (минимум, максимум, целое ли)
@@ -59,7 +68,7 @@ OLD_OFFSETS = {  # стандартное положение первой вер
 
 def _vec3(v):
     return (isinstance(v, list) and len(v) == 3
-            and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v))
+            and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in v))
 
 
 def offset_key(cfg):
@@ -149,7 +158,7 @@ class Config:
             data = _merge(DEFAULTS, raw)
             migrated = False
             for h in ("left", "right"):
-                if data.get("offset", {}).get(h) == OLD_OFFSETS[h]:
+                if isinstance(data.get("offset"), dict) and data["offset"].get(h) == OLD_OFFSETS[h]:
                     data["offset"][h] = copy.deepcopy(DEFAULTS["offset"][h])
                     migrated = True
             bad = validate(data)

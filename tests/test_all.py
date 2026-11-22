@@ -218,7 +218,7 @@ class TestModel(unittest.TestCase):
                 self.assertTrue(state.startswith("не трогать"), state)
             elif i < int(MIN_WARMUP):
                 self.assertTrue(state.startswith("греется"), state)
-        self.assertTrue(state.startswith("готов · "), state)
+        self.assertTrue(state.startswith("стабильно · "), state)
 
     def test_startup_hold_applies_to_bmi_and_lsm6dsv(self):
         t0 = 1_000_000.0
@@ -294,7 +294,7 @@ class TestRender(unittest.TestCase):
                         ids = {r[1] for r in regions}
                         self.assertIn("hide", ids)
                         self.assertIn("settings", ids)
-                        if connected:
+                        if connected and any(row.state != "нет связи" for row in rows):
                             self.assertTrue({"full", "yaw", "mount", "feet", "pause"} <= ids)
                         else:
                             self.assertNotIn("full", ids)

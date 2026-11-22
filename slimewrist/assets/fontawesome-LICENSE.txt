@@ -1,0 +1,4 @@
+Font Awesome Free (https://fontawesome.com) by Fonticons, Inc.
+Icons: CC BY 4.0 License (https://creativecommons.org/licenses/by/4.0/)
+Fonts: SIL OFL 1.1 License (https://scripts.sil.org/OFL)
+File used: fa-solid-900.ttf (Font Awesome Free 6, Solid)

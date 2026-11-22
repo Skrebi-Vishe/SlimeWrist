@@ -1,10 +1,10 @@
 """Экран настроек на самой панели: крупные переключатели, всё сохраняется в config.json сразу."""
 import time
 
-from .panel import COL, PAD, W, Canvas, _alpha, _background, _paste_icon, font
+from .panel import COL, PAD, W, Canvas, _alpha, _background, _paste_icon, font, background_alpha
 
-ACCENT_BG = (176, 150, 255, 46)
-ACCENT_EDGE = (176, 150, 255, 120)
+ACCENT_BG = COL["selected"]
+ACCENT_EDGE = COL["selected"]
 
 # что можно менять: (ключ, шаг, минимум, максимум)
 STEPS = {
@@ -57,6 +57,7 @@ def rows_for(cfg):
         show.append(("step", "wrist_angle", "Угол появления", "больше — появляется легче", None))
     show += [
         ("toggle", "clock", "Часы и дата", "", None),
+        ("seg", "vr_background", "Фон в VR", "Цвет сцены рядом с панелью", [("soft", "От окружения"), ("solid", "Обычный")]),
         ("seg", "order", "Порядок трекеров", "", [("body", "По телу"), ("name", "По имени")]),
         ("step", "low_battery", "Предупреждать о заряде", "когда меньше", None),
     ]
@@ -72,17 +73,19 @@ def _row_h(kind):
     return 104 if kind == "seg_wide" else (72 if kind == "action" else 66)
 
 
-def _btn(cv, box, text, f, on, hover, flash, r=14):
+def _btn(cv, box, text, f, on, hover, flash, r=3):
     x0, y0, x1, y1 = box
-    fill = ACCENT_BG if on else (255, 255, 255, 12)
-    edge = ACCENT_EDGE if on else (255, 255, 255, 30)
+    fill = ACCENT_BG if on else COL["control"]
+    edge = ACCENT_EDGE if on else COL["control"]
     ink = COL["ink"] if on else COL["muted"]
     if hover:
-        fill = (176, 150, 255, 80) if on else (255, 255, 255, 36)
+        fill = COL["hover"]
         ink = COL["ink"]
     if flash:
-        fill, ink = COL["accent"], (20, 18, 30, 255)
-    cv.rr(box, r, fill=fill, outline=edge, width=1.2)
+        fill, ink = COL["pressed"], COL["ink"]
+    cv.rr(box,r,fill=fill)
+    if on:
+        cv.rr((x0+10,y1-3,x1-10,y1),1,fill=COL["accent"])
     cv.text(((x0 + x1) / 2, (y0 + y1) / 2), text, f, ink, anchor="mm")
 
 
@@ -99,13 +102,13 @@ def render_settings(cfg, hover=None, flash=None, now=None, tab=0):
     body_h = max(sum(_row_h(r[0]) for r in rows) for _, rows in tabs)
     h = TAB_Y + TAB_H + 16 + body_h + 12 + 30 + PAD
     cv = Canvas(W, h)
-    _background(cv)
+    _background(cv,background_alpha(cfg))
     regions = []
 
     # --- шапка: «Назад», заголовок, время ---
     bb = (PAD, 22, PAD + 112, 62)
     hv = hover == "back"
-    cv.rr(bb, 20, fill=(255, 255, 255, 40 if hv else 16), outline=(255, 255, 255, 40), width=1.2)
+    cv.rr(bb, 3, fill=COL["hover"] if hv else COL["control"])
     if not _paste_icon(cv, "arrow_left", PAD + 22, 42, 14, COL["ink"]):
         cv.text((PAD + 22, 42), "‹", f_val, COL["ink"], anchor="mm")
     cv.text((PAD + 40, 42), "Назад", font(16, "semibold"), COL["ink"], anchor="lm")
@@ -117,13 +120,13 @@ def render_settings(cfg, hover=None, flash=None, now=None, tab=0):
     for i, (name, _) in enumerate(tabs):
         rid = f"tab:{i}"
         box = (PAD + i * (tw + 6), TAB_Y, PAD + i * (tw + 6) + tw, TAB_Y + TAB_H)
-        _btn(cv, box, name, font(16, "semibold"), i == tab, hover == rid, flash == rid, r=16)
+        _btn(cv, box, name, font(16, "semibold"), i == tab, hover == rid, flash == rid, r=3)
         regions.append((tuple(int(t) for t in box), rid))
     y = TAB_Y + TAB_H + 16
 
     for _title, rows in tabs[tab:tab + 1]:
         gh = sum(_row_h(r[0]) for r in rows)
-        cv.rr((PAD, y, W - PAD, y + gh), 18, fill=COL["tile"], outline=COL["tile_edge"])
+        cv.rr((PAD, y, W - PAD, y + gh), 3, fill=COL["tile"], bottom=COL["tile_bottom"], outline=COL["tile_edge"])
         for i, (kind, key, label, hint, opts) in enumerate(rows):
             rh = _row_h(kind)
             if i:
@@ -170,7 +173,7 @@ def render_settings(cfg, hover=None, flash=None, now=None, tab=0):
                 for box, sign in ((minus, "-"), (plus, "+")):
                     rid = f"step:{key}:{sign}"
                     _btn(cv, box, "−" if sign == "-" else "+", font(22, "semibold"), False,
-                         hover == rid, flash == rid, r=12)
+                         hover == rid, flash == rid, r=3)
                     regions.append((tuple(int(t) for t in box), rid))
                 cv.text((x1 - bw - vw / 2, (cy0 + cy1) / 2), _fmt(key, val), f_val, COL["ink"], anchor="mm")
 
@@ -180,9 +183,9 @@ def render_settings(cfg, hover=None, flash=None, now=None, tab=0):
                 x1 = W - PAD - 16
                 tb = (x1 - tw_, y + rh / 2 - th / 2, x1, y + rh / 2 + th / 2)
                 rid = f"tog:{key}"
-                fill = _alpha(COL["green"], 200) if on else (255, 255, 255, 30)
+                fill = COL["accent"] if on else COL["control"]
                 if hover == rid:
-                    fill = _alpha(COL["green"], 255) if on else (255, 255, 255, 55)
+                    fill = COL["hover"]
                 cv.rr(tb, th / 2, fill=fill, outline=(255, 255, 255, 40), width=1)
                 kx = tb[2] - th / 2 if on else tb[0] + th / 2
                 cv.circle(kx, y + rh / 2, th / 2 - 4, fill=(250, 250, 255, 255))
@@ -225,7 +228,7 @@ def render_move(cfg, hover=None, flash=None, now=None):
     """Экран режима перемещения: подсказка и кнопки «Готово» / «Вернуть как было»."""
     h = 430
     cv = Canvas(W, h)
-    _background(cv)
+    _background(cv,background_alpha(cfg))
     regions = []
     cv.text((PAD + 4, 42), "Перемещение панели", font(28, "semibold"), COL["ink"], anchor="lm")
     steps = [
@@ -234,7 +237,7 @@ def render_move(cfg, hover=None, flash=None, now=None):
         ("3", "Отпустите — положение сохранится"),
     ]
     y = 86
-    cv.rr((PAD, y, W - PAD, y + 3 * 52 + 12), 18, fill=COL["tile"], outline=COL["tile_edge"])
+    cv.rr((PAD, y, W - PAD, y + 3 * 52 + 12), 3, fill=COL["tile"], bottom=COL["tile_bottom"], outline=COL["tile_edge"])
     for i, (n, txt) in enumerate(steps):
         cy = y + 32 + i * 52
         cv.circle(PAD + 34, cy, 15, fill=ACCENT_BG, outline=ACCENT_EDGE, width=1.2)
@@ -247,7 +250,7 @@ def render_move(cfg, hover=None, flash=None, now=None):
     half = (W - 2 * PAD - 10) / 2
     for i, (rid, txt, on) in enumerate((("move_done", "Готово", True), ("move_reset", "Стандартное место", False))):
         box = (PAD + i * (half + 10), y, PAD + i * (half + 10) + half, y + 60)
-        _btn(cv, box, txt, font(18, "semibold"), on, hover == rid, flash == rid, r=18)
+        _btn(cv, box, txt, font(18, "semibold"), on, hover == rid, flash == rid, r=3)
         regions.append((tuple(int(t) for t in box), rid))
     return cv.final(), regions
 

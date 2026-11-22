@@ -1,16 +1,37 @@
-﻿$ErrorActionPreference = "Stop"
+﻿param([string]$Python = "python")
+$ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 Write-Host "== SlimeWrist: сборка portable и установщика ==" -ForegroundColor Cyan
-$python = (Get-Command python -ErrorAction Stop).Source
+$python = (Get-Command $Python -ErrorAction Stop).Source
+
+# The portable includes a prebuilt native bridge. Rebuild only when it is stale.
+if($PSVersionTable.PSEdition -eq 'Desktop'){$env:PSModulePath=Join-Path $PSHOME 'Modules'}
+$nativeDll=Join-Path $root 'slimewrist\assets\ambient_gpu.dll'
+$nativeStamp=Join-Path $root 'slimewrist\assets\ambient_gpu.build.json'
+$nativeReady=$false
+if((Test-Path -LiteralPath $nativeDll) -and (Test-Path -LiteralPath $nativeStamp)) {
+  try {
+    $stamp=Get-Content -LiteralPath $nativeStamp -Raw | ConvertFrom-Json
+    $nativeReady=($stamp.source_hash -eq (Get-FileHash -LiteralPath (Join-Path $root 'native\ambient_gpu.cpp')).Hash) -and ($stamp.dll_hash -eq (Get-FileHash -LiteralPath $nativeDll).Hash)
+  } catch {$nativeReady=$false}
+}
+if(-not $nativeReady){& (Join-Path $root 'tools\build_native.ps1')}
 
 Write-Host "Проверяю PyInstaller..." -ForegroundColor DarkCyan
-& $python -m pip install --upgrade pyinstaller
-if ($LASTEXITCODE -ne 0) { throw "Не удалось установить PyInstaller" }
+& $python -c "import PyInstaller" 2>$null
+if ($LASTEXITCODE -ne 0) {
+  & $python -m pip install pyinstaller
+  if ($LASTEXITCODE -ne 0) { throw "Не удалось установить PyInstaller" }
+}
 
-Remove-Item (Join-Path $root "build"), (Join-Path $root "dist"), (Join-Path $root "release") -Recurse -Force -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Path (Join-Path $root "release") | Out-Null
+foreach ($name in @("build\SlimeWrist", "dist\SlimeWrist")) {
+  $target = [IO.Path]::GetFullPath((Join-Path $root $name))
+  if ($target -ne (Join-Path $root $name)) { throw "Неверный каталог сборки" }
+  if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
+}
+New-Item -ItemType Directory -Path (Join-Path $root "release") -Force | Out-Null
 
 $icon = Join-Path $root "slimewrist\slimewrist.ico"
 $args = @(
@@ -19,21 +40,38 @@ $args = @(
   "--icon", $icon,
   "--collect-all", "openvr",
   "--collect-all", "PIL",
-  "--collect-all", "PySide6",
   "--hidden-import", "flatbuffers",
   "--add-data", "$root\slimewrist\icons;slimewrist\icons",
   "--add-data", "$icon;slimewrist",
+  "--add-data", "$root\slimewrist\assets;slimewrist\assets",
   "main.py"
 )
 Write-Host "Собираю приложение..." -ForegroundColor DarkCyan
-& $python -m PyInstaller @args
+$originalPath = $env:PATH
+# Сборщик должен брать системные DLL Windows, а не одноимённые библиотеки
+# из сторонних программ (например, ICU из Poppler в окружении редактора).
+$pythonDir = Split-Path -Parent $python
+$env:PATH = "$pythonDir;$pythonDir\Scripts;$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+try {
+  & $python -m PyInstaller @args
+} finally {
+  $env:PATH = $originalPath
+}
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller завершился с ошибкой" }
 
 $portable = Join-Path $root "release\SlimeWrist-portable"
-Copy-Item (Join-Path $root "dist\SlimeWrist") $portable -Recurse
+$internal = [IO.Path]::GetFullPath((Join-Path $portable "_internal"))
+if ($internal -ne (Join-Path $root "release\SlimeWrist-portable\_internal")) { throw "Неверный каталог библиотек" }
+if (Get-Process SlimeWrist -ErrorAction SilentlyContinue | Where-Object Path -eq (Join-Path $portable "SlimeWrist.exe")) {
+  throw "Закройте portable-версию SlimeWrist перед её обновлением"
+}
+if (Test-Path -LiteralPath $internal) { Remove-Item -LiteralPath $internal -Recurse -Force }
+New-Item -ItemType Directory -Path $portable -Force | Out-Null
+Copy-Item (Join-Path $root "dist\SlimeWrist\*") $portable -Recurse -Force
 Copy-Item (Join-Path $root "README.md") (Join-Path $portable "README.md")
 $zip = Join-Path $root "release\SlimeWrist-portable.zip"
-Compress-Archive -Path "$portable\*" -DestinationPath $zip -Force
+$archiveItems = Get-ChildItem -LiteralPath $portable -Force | Where-Object Name -NotIn @("slimewrist.log", "config.json")
+Compress-Archive -Path $archiveItems.FullName -DestinationPath $zip -Force
 $rootZip = Join-Path $root "SlimeWrist-portable.zip"
 Copy-Item $zip $rootZip -Force
 

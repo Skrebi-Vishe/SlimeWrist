@@ -5,6 +5,8 @@
 сбросы и паузу трекинга. При обрыве связи сам переподключается.
 """
 import struct
+import copy
+import math
 import threading
 import time
 
@@ -31,6 +33,7 @@ class TrackerState:
         self.is_hmd = False
         self.is_imu = True
         self.updated = 0.0            # время последнего обновления
+        self.temp_updated = 0.0
 
 
 class SlimeClient(threading.Thread):
@@ -48,6 +51,7 @@ class SlimeClient(threading.Thread):
         self._ws = None
         self._tx = 0
         self._quit = threading.Event()
+        self._wake = threading.Event()
 
     # ---------- отправка ----------
     def _send_bundle(self, bundle):
@@ -59,7 +63,7 @@ class SlimeClient(threading.Thread):
         try:
             ws.send_binary(bytes(b.Output()))
             return True
-        except OSError as e:
+        except (OSError, WSClosed) as e:
             self.last_error = str(e)
             return False
 
@@ -214,8 +218,10 @@ class SlimeClient(threading.Thread):
                         # трекеру. Имя устройства часто является только MAC/ID.
                         t.name = _s(info.customName) or _s(info.displayName) or _s(dev.customName)
                     t.status = tr.status or 0
-                    if tr.temp is not None and tr.temp.temp:
-                        t.temp = float(tr.temp.temp)
+                    if tr.temp is not None:
+                        value = float(tr.temp.temp)
+                        t.temp = value if math.isfinite(value) else None
+                        t.temp_updated = now
                     if hs is not None:
                         if hs.batteryPctEstimate is not None:
                             t.battery = int(hs.batteryPctEstimate)
@@ -249,21 +255,46 @@ class SlimeClient(threading.Thread):
                 self.log("Ошибка данных SlimeVR: " + self.last_error)
             if self.connected:
                 self.log("Связь с SlimeVR потеряна, переподключаюсь…")
-            self.connected = False
+            with self.lock:
+                self.connected = False
+                self.paused = self.reset = None
+                for tracker in self.trackers.values():
+                    tracker.status = S.TrackerStatus.DISCONNECTED
             if self._ws:
                 self._ws.close()
             self._ws = None
             self.on_update()
-            self._quit.wait(2.0)
+            self._wake.wait(2.0)
+            self._wake.clear()
+
+    def reconnect(self):
+        """Разбудить существующий поток связи, не создавая второй клиент."""
+        self._wake.set()
+        ws = self._ws
+        if ws:
+            ws.close()
+
+    def configure(self, host, port):
+        if (host, port) != (self.host, self.port):
+            self.host, self.port = host, port
+            self.reconnect()
 
     def stop(self):
         self._quit.set()
+        self._wake.set()
         if self._ws:
             self._ws.close()
 
     def snapshot(self):
         with self.lock:
-            return list(self.trackers.values()), self.connected, self.paused, self.reset
+            now = time.time()
+            trackers = [copy.copy(tracker) for tracker in self.trackers.values()]
+            for tracker in trackers:
+                if not self.connected or now - tracker.updated > 10:
+                    tracker.status = S.TrackerStatus.DISCONNECTED
+                if tracker.temp_updated and now - tracker.temp_updated > 10:
+                    tracker.temp = None
+            return trackers, self.connected, self.paused, self.reset
 
 
 def _s(v):

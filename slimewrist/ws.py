@@ -4,6 +4,7 @@
 сообщения, ping/pong и закрытие соединения — этого достаточно для SolarXR.
 """
 import base64
+import hashlib
 import os
 import socket
 import struct
@@ -17,6 +18,7 @@ class WSClosed(Exception):
 class WebSocket:
     def __init__(self, host="127.0.0.1", port=21110, timeout=3.0):
         self.sock = socket.create_connection((host, port), timeout=timeout)
+        self._closed = False
         key = base64.b64encode(os.urandom(16)).decode()
         req = (
             "GET / HTTP/1.1\r\n"
@@ -31,14 +33,25 @@ class WebSocket:
         while b"\r\n\r\n" not in head:
             chunk = self.sock.recv(1024)
             if not chunk:
+                self.sock.close()
                 raise WSClosed("сервер закрыл соединение при рукопожатии")
             head += chunk
+            if len(head) > 65536:
+                self.sock.close()
+                raise WSClosed("слишком длинный ответ WebSocket")
         status, _, rest = head.partition(b"\r\n\r\n")
         if b" 101 " not in status.split(b"\r\n")[0]:
+            self.sock.close()
             raise WSClosed("сервер не принял WebSocket: " + status.split(b"\r\n")[0].decode(errors="replace"))
+        fields = dict(line.split(b":", 1) for line in status.split(b"\r\n")[1:] if b":" in line)
+        accept = {name.lower(): value.strip() for name, value in fields.items()}.get(b"sec-websocket-accept")
+        expected = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
+        if accept != expected:
+            self.sock.close()
+            raise WSClosed("неверное подтверждение WebSocket")
         self.buf = rest
         self._wlock = threading.Lock()
-        self.sock.settimeout(None)
+        self.sock.settimeout(10.0)
 
     # --- чтение ---
     def _read(self, n):
@@ -98,8 +111,12 @@ class WebSocket:
         self._send(0x2, data)
 
     def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        # shutdown прерывает recv в другом потоке, в том числе на Windows.
         try:
-            self._send(0x8, b"")
+            self.sock.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
         try:

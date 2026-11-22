@@ -31,6 +31,7 @@ STARTUP_STILL = 30.0   # после включения любой IMU не тр�
 MIN_WARMUP = 20 * 60.0 # минимальный прогрев перед игрой, с
 WARM_WINDOW = 300.0    # окно оценки стабильности температуры, с
 WARM_RISE = 0.5        # если за окно температура выросла меньше чем на столько — прогрелся
+MAX_TEMP_GAP = 15.0   # длинный пропуск данных не подтверждает стабильность
 _GENERIC_TRACKER_NAME = re.compile(r"^[0-9a-f]{8,}$", re.IGNORECASE)
 _GENERIC_DISPLAY_NAME = re.compile(r"^tracker\s+[0-9a-f]{4,}$", re.IGNORECASE)
 
@@ -48,6 +49,7 @@ class Warmup:
         self.ready = False
         self.was_online = False
         self.last_upd = None
+        self.last_temp_upd = None
 
     def feed(self, t, online, temp, now):
         if not online:
@@ -59,17 +61,28 @@ class Warmup:
             self.first_seen, self.first_temp = now, temp
         elif self.first_temp is None and temp is not None:
             self.first_temp = temp
-        if temp is None:
+        if temp is None or not math.isfinite(temp):
+            self.ready = False
             return
+        stamp = getattr(t, "temp_updated", getattr(t, "updated", now))
+        if stamp == self.last_temp_upd:
+            if self.hist and now - self.hist[-1][0] > MAX_TEMP_GAP:
+                self.ready = False
+            return
+        self.last_temp_upd = stamp
+        if self.hist and now - self.hist[-1][0] > MAX_TEMP_GAP:
+            self.hist.clear()
         self.hist.append((now, temp))
         cut = now - WARM_WINDOW - 30
         while len(self.hist) > 2 and self.hist[0][0] < cut:
             self.hist.pop(0)
-        if not self.ready and now - self.first_seen >= MIN_WARMUP and temp >= COLD_C:
-            old = [x for x in self.hist if x[0] <= now - WARM_WINDOW + 5]
-            ref = old[-1][1] if old else self.hist[0][1]
-            if temp - ref < WARM_RISE:
-                self.ready = True
+        self.ready = False
+        if now - self.first_seen >= MIN_WARMUP and temp >= COLD_C:
+            old = [sample for sample in self.hist if sample[0] <= now - WARM_WINDOW]
+            if old:
+                start = old[-1][0]
+                temperatures = [value for stamp, value in self.hist if stamp >= start]
+                self.ready = max(temperatures) - min(temperatures) < WARM_RISE
 
     def startup_left(self, now):
         if self.first_seen is None:
@@ -90,6 +103,8 @@ class Model:
     def __init__(self, cfg):
         self.cfg = cfg
         self.warm = {}
+        self._usage = {}
+        self.total_online_seconds = 0.
 
     def display_name(self, t):
         n = (t.name or "").strip()
@@ -104,9 +119,19 @@ class Model:
 
     def build(self, trackers, now=None):
         """Вернуть (строки для списка, предупреждения)."""
-        now = now or time.time()
+        now = time.time() if now is None else now
         low = self.cfg.get("low_battery", 20)
         items = [t for t in trackers if not t.is_hmd and t.is_imu]
+        active={t.key for t in items if t.status in (S.TrackerStatus.OK,S.TrackerStatus.BUSY,S.TrackerStatus.OCCLUDED)}
+        usage=getattr(self,'_usage',None)
+        if usage is None:self._usage=usage={}
+        for key,entry in usage.items():
+            elapsed=max(0.,now-entry[1])
+            if entry[2]:entry[0]+=elapsed if key in active else min(elapsed,10.)
+            entry[1]=max(entry[1],now);entry[2]=key in active
+        for key in active:
+            if key not in usage:usage[key]=[0.,now,True]
+        self.total_online_seconds=sum(entry[0] for entry in usage.values())
         if self.cfg.get("order", "body") == "body":
             def key(t):
                 bp = t.body_part
@@ -145,7 +170,7 @@ class Model:
             elif t.temp is None:
                 state, color = "ждём температуру", "muted"
             elif w.ready:
-                state, color = f"готов · {w.minutes(now)} мин", "green"
+                state, color = f"стабильно · {w.minutes(now)} мин", "green"
             else:
                 minutes = w.minutes(now)
                 state = (f"греется {minutes}/{int(MIN_WARMUP // 60)} мин"
@@ -153,7 +178,8 @@ class Model:
                 color = "amber"
             if t.battery is not None and t.battery <= low:
                 warns.append(("amber", f"{name}: заряд {t.battery} %"))
-            rows.append(Row(t, name, state, color, temp_txt, w.minutes(now), w.ready))
+            ready = w.ready and not cold_start and t.temp is not None and startup_left == 0
+            rows.append(Row(t, name, state, color, temp_txt, w.minutes(now), ready))
         if offline:
             if len(offline) <= 2:
                 for n in offline:
@@ -163,3 +189,7 @@ class Model:
             else:
                 warns.insert(0, ("red", f"Нет связи: {len(offline)} трекеров — " + ", ".join(offline)))
         return rows, warns
+
+def duration_text(seconds):
+    minutes=max(0,int(seconds//60));hours,minutes=divmod(minutes,60)
+    return f'{hours} ч {minutes:02d} мин' if hours else f'{minutes} мин'

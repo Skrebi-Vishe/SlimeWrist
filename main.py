@@ -12,11 +12,12 @@ import sys
 # У pythonw нет консоли. Перенаправляем сообщения в файл, чтобы GUI запускался
 # как обычное приложение и ошибки не терялись.
 if sys.stdout is None:
-    _log_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "slimewrist.log")
+    _app_dir = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+    _log_path = os.path.join(_app_dir, "slimewrist.log")
     sys.stdout = open(_log_path, "a", encoding="utf-8", buffering=1)
     sys.stderr = sys.stdout
 
-NEEDED = {"openvr": "openvr", "PIL": "Pillow", "flatbuffers": "flatbuffers"}
+NEEDED = {"openvr": "openvr", "PIL": "Pillow", "flatbuffers": "flatbuffers", "PySide6": "PySide6"}
 _single_instance_handle = None
 
 
@@ -28,6 +29,8 @@ def acquire_single_instance():
     try:
         import ctypes
         kernel32 = ctypes.windll.kernel32
+        kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
         _single_instance_handle = kernel32.CreateMutexW(None, False, "Global\\Skrebi.SlimeWrist")
         if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
             ctypes.windll.user32.MessageBoxW(
@@ -52,6 +55,8 @@ def ensure_packages(force=False):
             missing.append(pkg)
     if not missing and not force:
         return True
+    if getattr(sys, "frozen", False):
+        raise RuntimeError("В сборке отсутствуют компоненты: " + ", ".join(missing) + ". Распакуйте архив SlimeWrist целиком.")
     print("Устанавливаю дополнения для Python:", ", ".join(missing or NEEDED.values()))
     print("Нужен интернет, это займёт около минуты.\n")
     req = os.path.join(os.path.dirname(os.path.abspath(__file__)), "requirements.txt")

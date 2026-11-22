@@ -1,0 +1,94 @@
+import time,unittest
+from unittest.mock import Mock,patch
+from test_all import FakeCfg,FakeClient,make_panel,tracker
+from slimewrist.model import Model,duration_text
+from slimewrist import solarxr as S
+from slimewrist.overlay import WristOverlay
+
+def center(box):return ((box[0]+box[2])/2,(box[1]+box[3])/2)
+
+class TestUsage(unittest.TestCase):
+    def test_desktop_summary_uses_the_sum_instead_of_the_newest_tracker(self):
+        import test_regressions as regressions
+        regressions.TestDesktop.setUpClass()
+        win,client=regressions.TestDesktop().create_window(8)
+        try:
+            now=time.time();win.panel.model=Model(win.panel.cfg)
+            win.panel.model.build(client.trackers,now-3600)
+            win.refresh()
+            self.assertEqual(win.stats[2].value.text(),'8 ч 00 мин')
+            self.assertIn('Сумма',win.stats[2].hint.text())
+        finally:win.close()
+
+    def test_eight_tracker_hours_are_eight_hours_and_duplicate_reads_do_not_double_count(self):
+        model=Model(FakeCfg());trackers=[tracker(i) for i in range(8)]
+        model.build(trackers,0);model.build(trackers,3600)
+        self.assertEqual(model.total_online_seconds,8*3600)
+        self.assertEqual(duration_text(model.total_online_seconds),'8 ч 00 мин')
+        for _ in range(10):model.build(trackers,3600)
+        self.assertEqual(model.total_online_seconds,8*3600)
+
+    def test_seconds_are_summed_before_rounding_and_offline_time_does_not_grow(self):
+        model=Model(FakeCfg());trackers=[tracker(i) for i in range(8)]
+        model.build(trackers,0);model.build(trackers,59)
+        self.assertEqual(duration_text(model.total_online_seconds),'7 мин')
+        for t in trackers:t.status=S.TrackerStatus.DISCONNECTED
+        model.build(trackers,59);model.build(trackers,10000)
+        self.assertEqual(model.total_online_seconds,8*59)
+        for t in trackers:t.status=S.TrackerStatus.OK
+        model.build(trackers,10000);model.build(trackers,10060)
+        self.assertEqual(model.total_online_seconds,8*(59+60))
+
+    def test_removed_and_virtual_trackers_do_not_corrupt_accumulated_total(self):
+        model=Model(FakeCfg());physical=tracker(1);hmd=tracker(2);hmd.is_hmd=True
+        virtual=tracker(3);virtual.is_imu=False
+        model.build([physical,physical,hmd,virtual],1000)
+        model.build([physical,physical,hmd,virtual],1060)
+        self.assertEqual(model.total_online_seconds,60)
+        model.build([],1060);model.build([],2000)
+        self.assertEqual(model.total_online_seconds,60)
+
+class TestVRLock(unittest.TestCase):
+    def test_lock_blocks_every_action_but_unlock_and_keeps_live_data(self):
+        client=FakeClient([tracker(1)])
+        panel=make_panel(FakeCfg(),client);panel.draw(force=True)
+        controls={bid:box for box,bid in panel.regions}
+        self.assertIn('lock',controls);self.assertIn('full',controls)
+        self.assertEqual(panel.press(center(controls['lock'])),'lock')
+        self.assertTrue(panel.vr_locked)
+        image=panel.draw(force=True);self.assertEqual({bid for _,bid in panel.regions},{'lock'})
+        for bid,box in controls.items():
+            if bid!='lock':self.assertIsNone(panel.press(center(box)))
+        self.assertEqual(client.calls,[])
+        client.trackers[0].battery=17
+        new=panel.draw(force=True)
+        self.assertNotEqual(image.tobytes(),new.tobytes())
+        panel.press(center(controls['lock']));panel.draw(force=True)
+        self.assertFalse(panel.vr_locked)
+        box=next(box for box,bid in panel.regions if bid=='full')
+        panel.press(center(box));self.assertEqual(client.calls,['full'])
+        self.assertEqual(panel.cfg.saved,0)
+
+    def test_vr_lock_does_not_disable_desktop_commands(self):
+        panel=make_panel(FakeCfg(),FakeClient([tracker(1)]));panel.vr_locked=True
+        panel._do('yaw',None)
+        self.assertEqual(panel.client.calls,['yaw'])
+
+    def test_all_vr_pages_have_an_accessible_lock(self):
+        panel=make_panel(FakeCfg(),FakeClient([tracker(1)]))
+        for page in ('settings','move'):
+            panel.page=page;panel.draw(force=True)
+            box=next(box for box,bid in panel.regions if bid=='lock')
+            self.assertEqual(box[2]-box[0],48)
+            panel.press(center(box));self.assertTrue(panel.vr_locked);self.assertEqual(panel.page,'main')
+            panel.draw(force=True)
+            panel.press(center(next(b for b,bid in panel.regions if bid=='lock')))
+
+    def test_overlay_filters_mouse_and_grabs_but_preserves_unlock_target(self):
+        ov=WristOverlay.__new__(WristOverlay);ov.grab=object();ov.rel_override=object();ov.move_mode=True
+        ov.set_input_lock(True,(400,8,448,56))
+        self.assertFalse(ov.move_mode);self.assertIsNone(ov.grab);self.assertIsNone(ov.rel_override)
+        self.assertFalse(ov._allowed_press((100,200)))
+        ov.mouse_click=True;ov.mouse=(100,200);self.assertIsNone(ov._laser_press())
+        ov.mouse_click=True;ov.mouse=(424,30);self.assertEqual(ov._laser_press(),(424,30))
+        ov.set_input_lock(False,None);self.assertTrue(ov._allowed_press((100,200)))

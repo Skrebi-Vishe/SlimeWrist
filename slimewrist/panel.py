@@ -1,4 +1,4 @@
-"""Рисование панели (Pillow) в стиле «матовое стекло», как у XSOverlay.
+"""Рисование панели (Pillow) в стиле SteamVR.
 
 Рисуем в 2× и уменьшаем — так края кругов и скруглений гладкие.
 Возвращает картинку шириной W и области кнопок (в пикселях этой картинки).
@@ -6,8 +6,10 @@
 import math
 import os
 import time
+from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
+from . import theme
 
 W = 600          # ширина итоговой картинки
 K = 2            # во сколько раз крупнее рисуем
@@ -20,14 +22,16 @@ BTN_H = 56     # кнопки сброса
 BTN_H2 = 46    # пауза и «скрыть»
 
 COL = {
-    "top": (30, 28, 44), "bottom": (15, 16, 23),
-    "edge": (255, 255, 255, 34),
-    "tile": (255, 255, 255, 13), "tile_edge": (255, 255, 255, 24),
-    "ink": (244, 242, 250, 255), "muted": (150, 147, 168, 255), "faint": (95, 93, 110, 255),
-    "accent": (176, 150, 255, 255),
-    "green": (74, 222, 128, 255), "amber": (245, 176, 65, 255),
-    "red": (248, 113, 113, 255), "blue": (96, 165, 250, 255),
+    "top": theme.rgba(theme.BG)[:3], "bottom": theme.rgba(theme.BG_BOTTOM)[:3],
+    "edge": theme.rgba(theme.BORDER),
+    "tile": theme.rgba(theme.SURFACE), "tile_bottom": theme.rgba(theme.SURFACE_BOTTOM), "tile_edge": theme.rgba(theme.NAV_LINE),
+    "ink": theme.rgba(theme.WHITE), "muted": theme.rgba(theme.SECONDARY), "faint": theme.rgba(theme.MUTED),
+    "accent": theme.rgba(theme.ACCENT),
+    "green": theme.rgba(theme.GREEN), "amber": theme.rgba(theme.AMBER),
+    "red": theme.rgba(theme.RED), "blue": theme.rgba(theme.BLUE),
+    "control": theme.rgba(theme.CONTROL), "selected": theme.rgba(theme.NAV_ACTIVE), "hover": theme.rgba(theme.CONTROL_HOVER), "pressed": theme.rgba(theme.HOVER),
 }
+
 DAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
 MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа",
           "сентября", "октября", "ноября", "декабря"]
@@ -65,6 +69,21 @@ def font(size, weight="regular"):
     return _FONT_CACHE[k]
 
 
+@lru_cache(maxsize=48)
+def gradient_tile(w,h,r,top,bottom,outline,width):
+    """Small immutable material masks, reused across cards/settings/VR frames."""
+    gradient=Image.new("RGBA",(1,h))
+    gradient.putdata([tuple(round(a+(b-a)*y/max(1,h-1)) for a,b in zip(top,bottom)) for y in range(h)])
+    gradient=gradient.resize((w,h))
+    mask=Image.new("L",(w,h),0)
+    ImageDraw.Draw(mask).rounded_rectangle((0,0,w-1,h-1),radius=r,fill=255)
+    layer=Image.new("RGBA",(w,h))
+    layer.paste(gradient,(0,0),mask)
+    if outline:
+        ImageDraw.Draw(layer).rounded_rectangle((0,0,w-1,h-1),radius=r,outline=outline,width=width)
+    return layer
+
+
 class Canvas:
     """Рисование в «логических» пикселях (как в итоговой картинке) с полупрозрачностью."""
 
@@ -88,7 +107,13 @@ class Canvas:
     def _b(box):
         return tuple(v * K for v in box)
 
-    def rr(self, box, r, fill=None, outline=None, width=1):
+    def rr(self, box, r, fill=None, outline=None, width=1, bottom=None):
+        if bottom is not None and fill is not None:
+            x0,y0,x1,y1=map(lambda v:round(v*K),box)
+            if x1>x0 and y1>y0:
+                layer=gradient_tile(x1-x0,y1-y0,round(r*K),tuple(fill),tuple(bottom),tuple(outline) if outline else None,round(width*K))
+                self.img.alpha_composite(layer,(x0,y0))
+            return
         b = self._b(box)
         self._draw(b, lambda d, ox, oy: d.rounded_rectangle(
             (b[0] - ox, b[1] - oy, b[2] - ox, b[3] - oy), radius=r * K, fill=fill, outline=outline,
@@ -213,46 +238,42 @@ def _alpha(c, a):
 _BG_CACHE = {}
 
 
-def _background(cv):
-    key = cv.img.size
+def background_alpha(cfg):
+    return 0 if cfg.get("vr_background","soft")=="soft" and getattr(cfg,"gpu_material",False) else 255
+
+
+def _background(cv,alpha=218):
+    key = (cv.img.size,alpha)
     if key not in _BG_CACHE:
         tmp = Canvas(cv.w, cv.h)
-        _background_draw(tmp)
+        _background_draw(tmp,alpha)
         _BG_CACHE.clear()
         _BG_CACHE[key] = tmp.img
     cv.img.paste(_BG_CACHE[key])
 
 
-def _background_draw(cv):
+def _background_draw(cv,alpha=218):
     """Вертикальный градиент, обрезанный по скруглённому прямоугольнику, плюс светлая кромка."""
     w, h = cv.img.size
-    grad = Image.new("RGBA", (1, h))
-    t, b = COL["top"], COL["bottom"]
-    grad.putdata([tuple(int(t[i] + (b[i] - t[i]) * min(1.0, y / (h * 0.55))) for i in range(3)) + (236,)
-                  for y in range(h)])
+    grad = Image.new("RGBA",(1,h))
+    grad.putdata([theme.background_rgb(y/K)+(alpha,) for y in range(h)])
     grad = grad.resize((w, h))
     mask = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=30 * K, fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=4 * K, fill=255)
     cv.img.paste(grad, (0, 0), mask)
-    # мягкий фиолетовый отсвет сверху слева
-    glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(glow)
-    for i in range(12, 0, -1):
-        r = i * 22 * K
-        gd.ellipse((-r // 2, -r // 2 - 60 * K, r, r - 60 * K), fill=(150, 120, 255, 3))
-    glow.putalpha(Image.composite(glow.getchannel("A"), Image.new("L", (w, h), 0), mask))
-    cv.img.alpha_composite(glow)
-    cv.rr((0.5, 0.5, cv.w - 1, cv.h - 1), 30, outline=COL["edge"], width=1.2)
+    cv.rr((0.5, 0.5, cv.w - 1, cv.h - 1), 4, outline=COL["edge"], width=1)
+
 
 
 # ---------- значки кнопок (рисуются линиями вокруг центра cx, cy) ----------
 
 def _icon(cv, bid, cx, cy, c, paused, small=False):
-    # «Полный» — стрелка сброса из SlimeVR, «Горизонт» — двойная стрелка
+    # Оригинальные значки команд SlimeVR, общие с окном ПК.
     if bid == "full" and _paste_icon(cv, "reset_full", cx, cy, 24, c):
         return
-    # остальные — без значков внутри стрелки: так чище
-    if bid == "mount" and _paste_icon(cv, "chest", cx, cy, 24, c):
+    if bid == "yaw" and _paste_icon(cv, "reset_yaw", cx, cy, 24, c):
+        return
+    if bid == "mount" and _paste_icon(cv, "reset_mount", cx, cy, 24, c):
         return
     if bid == "feet" and _paste_icon(cv, "foot_l", cx, cy, 24, c):
         return
@@ -297,13 +318,10 @@ def highlight_image(w, h, kind):
     w, h = max(4, int(w)), max(4, int(h))
     lay = Image.new("RGBA", (w * s, h * s), (0, 0, 0, 0))
     d = ImageDraw.Draw(lay)
-    r = min(18, h / 2) * s
-    if kind == "flash":
-        d.rounded_rectangle((1, 1, w * s - 2, h * s - 2), radius=r, fill=(176, 150, 255, 120),
-                            outline=(210, 195, 255, 255), width=3 * s)
-    else:
-        d.rounded_rectangle((1, 1, w * s - 2, h * s - 2), radius=r, fill=(255, 255, 255, 34),
-                            outline=(255, 255, 255, 150), width=2 * s)
+    r = 3 * s
+    alpha = 48 if kind == "flash" else 28
+    d.rounded_rectangle((0,0,w*s-1,h*s-1),radius=r,fill=(255,255,255,alpha))
+
     return lay
 
 
@@ -313,31 +331,25 @@ def highlight(img, box, kind):
     w, h = x1 - x0, y1 - y0
     if w <= 2 or h <= 2:
         return
-    s = 3                                     # маленький слой в 3×, чтобы края были гладкими
-    lay = Image.new("RGBA", (w * s, h * s), (0, 0, 0, 0))
-    d = ImageDraw.Draw(lay)
-    r = min(18, h / 2) * s
-    if kind == "flash":
-        d.rounded_rectangle((0, 0, w * s - 1, h * s - 1), radius=r, fill=(176, 150, 255, 120),
-                            outline=(210, 195, 255, 255), width=2 * s)
-    else:
-        d.rounded_rectangle((0, 0, w * s - 1, h * s - 1), radius=r, fill=(255, 255, 255, 30),
-                            outline=(255, 255, 255, 110), width=int(1.5 * s))
-    img.alpha_composite(lay.resize((w, h), Image.LANCZOS), (x0, y0))
+    lay=highlight_image(w,h,kind)
+    img.alpha_composite(lay.resize((w,h),Image.LANCZOS),(x0,y0))
+
 
 
 def _pill(cv, bid, label, x, y, w, h, accent, hover, flash, paused, counting, left, f):
     """Кнопка-«таблетка»: значок слева, подпись целиком. Возвращает (область, id)."""
-    fill = (176, 150, 255, 40) if accent else (255, 255, 255, 14)
-    edge = (176, 150, 255, 100) if accent else (255, 255, 255, 34)
+    fill = COL["accent"] if accent else COL["control"]
+    edge = fill
     ink = COL["ink"]
     if bid == "pause" and paused:
-        fill, edge = _alpha(COL["amber"], 60), _alpha(COL["amber"], 190)
+        fill, edge = COL["selected"], COL["selected"]
     if hover == bid:
-        fill = (176, 150, 255, 90) if accent else (255, 255, 255, 44)
+        fill = theme.rgba(theme.ACCENT_HOVER) if accent else COL["hover"]
     if flash == bid:
-        fill, ink = COL["accent"], (20, 18, 30, 255)
-    cv.rr((x, y, x + w, y + h), h / 2 if h < 50 else 18, fill=fill, outline=edge, width=1.2)
+        fill, ink = (COL["accent"] if accent else COL["pressed"]), COL["ink"]
+    cv.rr((x,y,x+w,y+h),3,fill=fill)
+    if bid == "pause" and paused:
+        cv.rr((x+10,y+h-3,x+w-10,y+h),1,fill=COL["accent"])
     is_count = counting and (bid == counting or (bid == "feet" and counting == "mount"))
     ic_x = x + 30
     if is_count:
@@ -350,157 +362,126 @@ def _pill(cv, bid, label, x, y, w, h, accent, hover, flash, paused, counting, le
     return ((int(x), int(y), int(x + w), int(y + h)), bid)
 
 
-def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, now=None):
-    """rows/warns — из Model.build. hover — id кнопки под пальцем/лучом, flash — id только что нажатой."""
+@lru_cache(maxsize=8)
+def _lock_image(locked,hover=False,flash=False):
+    cv=Canvas(48,48)
+    fill=COL['pressed'] if flash else COL['hover'] if hover else COL['selected'] if locked else COL['tile']
+    cv.rr((0,0,48,48),6,fill=fill,outline=COL['tile_edge'])
+    ink=COL['ink'];cx=24 if locked else 28
+    cv.arc(cx,20,6,180,360,ink,2.4)
+    cv.line([(cx-6,20),(cx-6,26)],ink,2.4)
+    if locked:cv.line([(cx+6,20),(cx+6,26)],ink,2.4)
+    cv.rr((14,24,34,38),3,fill=ink)
+    cv.circle(24,29,1.5,fill=fill);cv.line([(24,30),(24,33)],fill,1.5)
+    return cv.img
+
+def add_lock_control(image,locked=False):
+    box=(W-PAD-116,18,W-PAD-68,66)
+    result=image.copy()
+    icon=_lock_image(locked).resize((48,48),Image.Resampling.LANCZOS)
+    result.alpha_composite(icon,(box[0],box[1]))
+    return result,box
+
+def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, now=None,locked=False,total_seconds=None):
+    """Wrist dashboard: status first, tracker tiles, then prioritized actions."""
     now = now or time.time()
-    lt = time.localtime(now)
-    f_clock = font(64, "light")
-    f_date, f_chip = font(18), font(16, "semibold")
-    f_name, f_state, f_small = font(17, "semibold"), font(14), font(14)
-    f_warn, f_btn = font(16), font(16, "semibold")
-
-    probe = Canvas(1, 1)
     inner = W - 2 * PAD
-
-    # --- считаем высоту ---
-    warn_lines = []
-    for color, text in warns[:3]:
-        warn_lines.append((color, probe.wrap(text, f_warn, inner - 44)))
-    if len(warns) > 3:
-        warn_lines.append(("muted", [f"и ещё {len(warns) - 3}…"]))
-    h_head = 112
-    h_warn = sum(18 + 22 * len(l) + 8 for _, l in warn_lines) + (6 if warn_lines else 0)
-    n_rows = (len(rows) + COLS - 1) // COLS
-    h_tiles = (n_rows * TILE_H + (n_rows - 1) * GAP + 14) if rows else 70
-    h_btn = 24 + 2 * (BTN_H + GAP) + 6 + BTN_H2
-    H = h_head + h_warn + h_tiles + h_btn + PAD
-
-    cv = Canvas(W, H)
-    _background(cv)
+    probe = Canvas(1,1)
+    warning_lines = [(color,probe.wrap(text,font(15),inner-40)) for color,text in warns[:3]]
+    if len(warns)>3:
+        warning_lines.append(("muted",[f"Ещё предупреждений: {len(warns)-3}"]))
+    warning_height = sum(18+21*len(lines)+8 for _,lines in warning_lines)
+    tile_height = 128
+    rows_count = (len(rows)+COLS-1)//COLS
+    tiles_height = rows_count*tile_height+max(0,rows_count-1)*GAP if rows else 72
+    head_height = 132
+    footer_height = 158
+    H = head_height + warning_height + tiles_height + 18 + footer_height + PAD
+    cv = Canvas(W,H)
+    _background(cv,background_alpha(cfg))
     regions = []
-
-    # --- шапка: часы, дата, связь ---
-    if cfg.get("clock", True):
-        cv.text((PAD + 2, 8), time.strftime("%H:%M", lt), f_clock, COL["ink"])
-        cv.text((PAD + 5, 82), f"{DAYS[lt.tm_wday]}, {lt.tm_mday} {MONTHS[lt.tm_mon - 1]}", f_date, COL["muted"])
-    else:
-        cv.text((PAD + 2, 30), "SlimeVR", font(38, "semibold"), COL["ink"])
-    if not connected:
-        chip, ccol = "нет связи с SlimeVR", COL["red"]
-    else:
-        online = sum(1 for r in rows if r.state != "нет связи")
-        ready = sum(1 for r in rows if getattr(r, "ready", False))
-        online_min = min((r.online_min for r in rows if r.state != "нет связи"), default=0)
-        if paused:
-            chip = f"пауза · готовы {ready}/{len(rows)}"
-            ccol = COL["amber"]
-        elif rows:
-            chip = f"онлайн {online}/{len(rows)} · готовы {ready}/{len(rows)}"
-            ccol = COL["green"] if ready == len(rows) else COL["amber"]
-        else:
-            chip, ccol = "ждём трекеры", COL["muted"]
-    # шестерёнка настроек
-    gx, gy, gr = W - PAD - 20, 40, 20
-    gh = hover == "settings"
-    cv.circle(gx, gy, gr, fill=(255, 255, 255, 46 if gh else 18), outline=(255, 255, 255, 44), width=1.2)
-    if flash == "settings":
-        cv.circle(gx, gy, gr, fill=COL["accent"])
-    if not _paste_icon(cv, "gear", gx, gy, 22, COL["ink"]):
-        cv.text((gx, gy), "⚙", f_chip, COL["ink"], anchor="mm")
-    regions.append(((int(gx - gr - 4), int(gy - gr - 4), int(gx + gr + 4), int(gy + gr + 4)), "settings"))
-    tw = cv.tlen(chip, f_chip)
-    x1 = W - PAD - 2 * gr - 10
-    x0 = x1 - tw - 40
-    cv.rr((x0, 24, x1, 56), 16, fill=_alpha(ccol, 30), outline=_alpha(ccol, 90), width=1)
-    cv.circle(x0 + 17, 40, 5, fill=ccol)
-    cv.text((x0 + 29, 40), chip, f_chip, COL["ink"], anchor="lm")
-    if connected and rows:
-        cv.text((x1, 70), f"в сети {online_min} мин", f_small, COL["muted"], anchor="ra")
-    y = h_head
-
-    # --- предупреждения ---
-    for color, lines in warn_lines:
-        c = COL.get(color, COL["muted"])
-        hh = 18 + 22 * len(lines)
-        cv.rr((PAD, y, W - PAD, y + hh), 14, fill=_alpha(c, 26), outline=_alpha(c, 80), width=1)
-        cv.circle(PAD + 20, y + 20, 5, fill=c)
-        for i, ln in enumerate(lines):
-            cv.text((PAD + 36, y + 9 + 22 * i), ln, f_warn, COL["ink"])
-        y += hh + 8
-    if warn_lines:
-        y += 6
-
-    # --- плитки трекеров ---
+    cv.text((PAD,31),"SlimeWrist",font(24,"semibold"),COL["ink"],anchor="lm")
+    if cfg.get("clock",True):
+        cv.text((W-PAD-176,31),time.strftime("%H:%M",time.localtime(now)),font(26,"light"),COL["ink"],anchor="rm")
+        lt=time.localtime(now)
+        cv.text((W-PAD-176,56),f"{lt.tm_mday} {MONTHS[lt.tm_mon-1]}",font(12),COL["faint"],anchor="rm")
+    # Secondary actions stay in the header, away from calibration controls.
+    for bid,name,x in (("lock","lock",W-PAD-164),("hide","eye",W-PAD-106),("settings","gear",W-PAD-48)):
+        box = (x,8,x+48,56)
+        if bid=='lock':
+            cv.img.alpha_composite(_lock_image(locked,hover=='lock',flash=='lock'),(round(x*K),8*K))
+            regions.append((box,bid));continue
+        fill = COL["accent"] if flash == bid else COL["hover"] if hover == bid else COL["tile"]
+        cv.rr(box,6,fill=fill,outline=COL["tile_edge"])
+        _paste_icon(cv,name,x+24,32,22,COL["faint"] if locked else COL["ink"])
+        if not locked:regions.append((box,bid))
+    online = sum(row.state != "нет связи" for row in rows)
+    ready = sum(bool(row.ready) for row in rows)
+    state_color = COL["red"] if not connected else COL["amber"] if paused or ready<len(rows) else COL["green"]
+    state = ("Нет связи со SlimeVR" if not connected else "Трекинг на паузе" if paused else
+             f"На связи {online}/{len(rows)} · прогреты {ready}/{len(rows)}" if rows else "Ожидание трекеров")
+    if locked:state='Панель заблокирована · данные обновляются'
+    cv.circle(PAD+5,80,4,fill=state_color)
+    cv.text((PAD+18,80),state,font(16),COL["muted"],anchor="lm")
+    from .model import duration_text
+    total_seconds=sum(row.online_min for row in rows)*60 if total_seconds is None else total_seconds
+    cv.text((PAD,108),'Суммарно: '+duration_text(total_seconds),font(14),COL['faint'],anchor='lm')
+    cv.line([(PAD,124),(W-PAD,124)],COL["tile_edge"],1)
+    y = head_height
+    for color,lines in warning_lines:
+        c = COL.get(color,COL["muted"])
+        hh = 18+21*len(lines)
+        cv.rr((PAD,y,W-PAD,y+hh),6,fill=_alpha(c,20),outline=_alpha(c,70),width=1)
+        cv.circle(PAD+16,y+20,4,fill=c)
+        for i,line in enumerate(lines):
+            cv.text((PAD+30,y+9+i*21),line,font(15),COL["ink"])
+        y += hh+8
+    tw = (inner-(COLS-1)*GAP)/COLS
+    low = cfg.get("low_battery",20)
     if not rows:
-        cv.rr((PAD, y, W - PAD, y + 56), 18, fill=COL["tile"], outline=COL["tile_edge"])
-        cv.text((PAD + 20, y + 28),
-                "Включите трекеры — начнём отсчёт" if connected else "Запустите SlimeVR",
-                f_state, COL["muted"], anchor="lm")
-    tw_ = (inner - (COLS - 1) * GAP) / COLS
-    low = cfg.get("low_battery", 20)
-    for i, r in enumerate(rows):
-        cx = PAD + (i % COLS) * (tw_ + GAP)
-        cy = y + (i // COLS) * (TILE_H + GAP)
-        off = r.state == "нет связи"
-        c = COL.get(r.color, COL["muted"])
-        cv.rr((cx, cy, cx + tw_, cy + TILE_H), 18, fill=COL["tile"], outline=COL["tile_edge"])
-        # значок части тела, как в SlimeVR: фиолетовый квадрат, точка состояния в углу
-        ic = _body_icon(getattr(r.t, "body_part", None))
-        sq = (86, 64, 123, 255) if not off else (60, 56, 72, 255)
-        cv.rr((cx + 12, cy + 10, cx + 40, cy + 38), 8, fill=sq)
-        if not (ic and _paste_icon(cv, ic, cx + 26, cy + 24, 20, (255, 255, 255, 120 if off else 255))):
-            cv.circle(cx + 26, cy + 24, 5, fill=COL["ink"])
-        cv.circle(cx + 40, cy + 38, 6.5, fill=(22, 21, 31, 255))
-        cv.circle(cx + 40, cy + 38, 4.5, fill=c)
-        if r.temp_txt:
-            cv.text((cx + tw_ - 14, cy + 24), r.temp_txt, f_small, COL["muted"], anchor="rm")
-        name_c = COL["faint"] if off else COL["ink"]
-        cv.text((cx + 14, cy + 44), cv.fit(r.name, f_name, tw_ - 28), f_name, name_c)
-        cv.text((cx + 14, cy + 66), cv.fit(r.state or " ", f_state, tw_ - 28), f_state, c)
-        # заряд: тонкая полоска + проценты
-        b = r.t.battery
-        bx0, bx1, by = cx + 14, cx + tw_ - 52, cy + TILE_H - 14
-        cv.rr((bx0, by - 3, bx1, by + 3), 3, fill=(255, 255, 255, 22))
-        if b is not None:
-            bc = COL["red"] if b <= low else (COL["amber"] if b <= 40 else COL["green"])
-            if off:
-                bc = COL["faint"]
-            fw = max(6, (bx1 - bx0) * min(b, 100) / 100)
-            cv.rr((bx0, by - 3, bx0 + fw, by + 3), 3, fill=bc)
-            cv.text((cx + tw_ - 14, by), f"{b}%", f_small, COL["muted"] if off else COL["ink"], anchor="rm")
-    y += h_tiles
-
-    # --- кнопки: сверху группа «Сброс», снизу пауза и «скрыть» ---
-    rtype, rend = (reset or (None, 0))
-    left = max(0, rend - now) if reset else 0
-    names = {1: "full", 0: "yaw", 2: "mount"}
-    counting = names.get(rtype) if reset and left > 0 else None
-    cv.text((PAD + 4, y + 2), "СБРОС", font(13, "semibold"), COL["faint"])
-    cv.line([(PAD + 62, y + 10), (W - PAD, y + 10)], (255, 255, 255, 18), 1)
-    y0 = y + 24
-    half = (inner - GAP) / 2
-    layout = [
-        ("full", "Полный сброс", 0, 0, True), ("yaw", "Сброс поворота", 1, 0, True),
-        ("mount", "Крепление тела", 0, 1, True), ("feet", "Крепление ступней", 1, 1, True),
-    ]
-    for bid, label, col_i, row_i, accent in layout:
-        bx = PAD + col_i * (half + GAP)
-        by = y0 + row_i * (BTN_H + GAP)
-        regions.append(_pill(cv, bid, label, bx, by, half, BTN_H, accent, hover, flash, paused,
-                             counting, left, f_btn))
-    y_low = y0 + 2 * (BTN_H + GAP) + 6
-    regions.append(_pill(cv, "pause", "Продолжить трекинг" if paused else "Пауза трекинга",
-                         PAD, y_low, half, BTN_H2, False, hover, flash, paused, counting, left, f_btn))
-    regions.append(_pill(cv, "hide", "Скрыть панель", PAD + half + GAP, y_low, half, BTN_H2,
-                         False, hover, flash, paused, counting, left, f_btn))
-    btn_top = y
-
-    img = cv.final()
-    if not connected:
-        # без связи кнопки бесполезны: приглушаем, оставляя только «Скрыть»
-        veil = Image.new("RGBA", (W - 2, int(y_low - btn_top - 2)), (15, 16, 23, 170))
-        img.alpha_composite(veil, (1, int(btn_top)))
-        veil2 = Image.new("RGBA", (int(PAD + half), BTN_H2 + 4), (15, 16, 23, 170))
-        img.alpha_composite(veil2, (1, int(y_low - 2)))
-        regions = [r for r in regions if r[1] in ("hide", "settings")]
-    return img, regions
+        cv.rr((PAD,y,W-PAD,y+72),6,fill=COL["tile"],outline=COL["tile_edge"])
+        cv.text((PAD+18,y+25),"Включите трекеры" if connected else "Запустите SlimeVR Server",font(19,"semibold"),COL["ink"])
+        cv.text((PAD+18,y+49),"Состояние появится здесь автоматически.",font(14),COL["muted"])
+    for i,row in enumerate(rows):
+        x = PAD+(i%COLS)*(tw+GAP)
+        cy = y+(i//COLS)*(tile_height+GAP)
+        offline = row.state == "нет связи"
+        c = COL.get(row.color,COL["muted"])
+        cv.rr((x,cy,x+tw,cy+tile_height),6,fill=COL["tile"],outline=COL["tile_edge"])
+        _paste_icon(cv,_body_icon(row.t.body_part) or "warning",x+21,cy+23,18,COL["faint"] if offline else COL["ink"])
+        cv.text((x+38,cy+23),cv.fit(row.name,font(15,"semibold"),tw-48),font(15,"semibold"),COL["ink"],anchor="lm")
+        cv.circle(x+16,cy+47,3,fill=c)
+        cv.text((x+25,cy+47),cv.fit(row.state or "Нет данных",font(13),tw-35),font(13),c,anchor="lm")
+        temperature = "—" if offline or not row.temp_txt else row.temp_txt.replace('.',',').replace('°',' °')+"C"
+        cv.text((x+13,cy+75),temperature,font(18,"semibold"),COL["ink"],anchor="lm")
+        battery = None if offline else row.t.battery
+        cv.text((x+tw-13,cy+75),"—" if battery is None else f"{battery}%",font(17,"semibold"),COL["ink"],anchor="rm")
+        cv.text((x+13,cy+97),"Нет данных" if offline else f"В сети {row.online_min} мин",font(12),COL["faint"],anchor="lm")
+        bx0,bx1,by = x+13,x+tw-13,cy+115
+        cv.rr((bx0,by-2,bx1,by+2),2,fill=COL["control"])
+        if battery is not None and battery>0:
+            bc = COL["red"] if battery<=low else COL["amber"] if battery<=40 else COL["green"]
+            cv.rr((bx0,by-2,bx0+(bx1-bx0)*min(100,battery)/100,by+2),2,fill=bc)
+    y += tiles_height+18
+    cv.text((PAD,y+1),"БЫСТРЫЕ ДЕЙСТВИЯ",font(12,"semibold"),COL["faint"])
+    y += 24
+    half = (inner-GAP)/2
+    rtype,rend = reset or (None,0)
+    left = max(0,rend-now) if reset else 0
+    counting = {1:"full",0:"yaw",2:"mount"}.get(rtype) if left>0 else None
+    enabled = bool(connected and online and not locked)
+    def action(bid,text,x,by,width,height,accent=False):
+        region = _pill(cv,bid,text,x,by,width,height,accent,hover if enabled else None,
+                       flash if enabled else None,paused,counting,left,font(16,"semibold"))
+        if enabled and (bid != "pause" or paused is not None):
+            regions.append(region)
+        else:
+            veil=Image.new("RGBA",(max(1,round(width)),height),(16,21,28,160))
+            cv.img.alpha_composite(veil.resize((round(width*K),height*K)),(round(x*K),round(by*K)))
+    action("full","Полный сброс",PAD,y,half,56,True)
+    action("yaw","Горизонтальный сброс",PAD+half+GAP,y,half,56)
+    y += 66
+    third = (inner-2*GAP)/3
+    for i,(bid,text) in enumerate((("mount","Body"),("feet","Feet"),("pause","Продолжить" if paused else "Пауза"))):
+        action(bid,text,PAD+i*(third+GAP),y,third,56)
+    return cv.final(),regions

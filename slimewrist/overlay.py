@@ -86,6 +86,8 @@ class WristOverlay:
         self.grab = None              # пока держим: где панель относительно хватающего контроллера
         self.grip_prev = False
         self.rel_override = None      # положение во время перетаскивания (до сохранения)
+        self.material=None
+        self.material_attempted=False
         try:
             self._make_cursor()
             self.beam = self.ov.createOverlay("slimewrist.beam", "SlimeWrist — луч")
@@ -101,6 +103,16 @@ class WristOverlay:
     # ---------- настройки ----------
     def apply_config(self, cfg):
         self.cfg = cfg
+        if cfg.get('vr_background','soft')=='soft' and not getattr(self,'material_attempted',False):
+            self.material_attempted=True
+            try:
+                from .vr_material import VRAmbient
+                self.material=VRAmbient(self)
+            except Exception as exc:
+                self.log(f'Цвет окружения VR недоступен: {exc}. Использую плотный фон.')
+        material=getattr(self,'material',None)
+        if material is not None:material.configure()
+        cfg.gpu_material=bool(material is not None and cfg.get('vr_background','soft')=='soft')
         laser = bool(cfg.get("laser", False))
         for h in self.handles:
             self.ov.setOverlayWidthInMeters(h, float(cfg["width_m"]))
@@ -121,6 +133,17 @@ class WristOverlay:
             left = not left
         return openvr.TrackedControllerRole_LeftHand if left else openvr.TrackedControllerRole_RightHand
 
+    def set_input_lock(self,locked,unlock_box):
+        self.input_locked=bool(locked);self.unlock_box=unlock_box
+        if locked:
+            self.move_mode=False;self.grab=None;self.rel_override=None
+
+    def _allowed_press(self,point):
+        if not point:return False
+        if not getattr(self,'input_locked',False):return True
+        box=getattr(self,'unlock_box',None)
+        return bool(box and box[0]<=point[0]<=box[2] and box[1]<=point[1]<=box[3])
+
     def rel_matrix(self):
         """Где панель относительно контроллера: смещение из config + сдвиг вдоль руки + наклон."""
         if self.rel_override is not None:
@@ -137,8 +160,14 @@ class WristOverlay:
     # ---------- картинки ----------
     def set_image(self, img):
         """Передать картинку панели в SteamVR без мигания: загрузить в скрытую копию, показать её
-        поверх старой, а старую спрятать через пару кадров."""
+        поверх старой, затем скрыть старую; мягкий фон не оставляем сложенным в два слоя."""
+        if self.pending_hide is not None:
+            # Rapid settings updates may reuse the buffer waiting to be retired.
+            self.ov.hideOverlay(self.pending_hide[0])
+            self.pending_hide = None
         self.size = img.size
+        material=getattr(self,'material',None)
+        if material is not None:material.resize(img.size)
         new = 1 - self.active if self.has_image[self.active] else self.active
         old = self.active
         self._upload(self.handles[new], img)
@@ -155,7 +184,14 @@ class WristOverlay:
             self.active = new
             if self.visible:
                 self.ov.showOverlay(self.handles[new])
-                self.pending_hide = (self.handles[old], time.time() + 0.1)
+                if self.cfg.get("vr_background","soft") == "soft":
+                    # Two translucent backdrops would compound their opacity and
+                    # briefly darken the world every refresh. Show the ready buffer
+                    # first, then retire the old one without the opaque-mode delay.
+                    self.ov.hideOverlay(self.handles[old])
+                    self.pending_hide = None
+                else:
+                    self.pending_hide = (self.handles[old], time.time() + 0.1)
             else:
                 self.ov.hideOverlay(self.handles[old])
         self.hl_placed.clear()
@@ -360,6 +396,7 @@ class WristOverlay:
                     mat.m[i][j] = m[i][j]
             for h in self.handles:
                 self.ov.setOverlayTransformTrackedDeviceRelative(h, hand, mat)
+            if self.material is not None:self.material.attach(hand,m)
             self.attached_to = hand
             self.hl_placed.clear()
         self.sys.getDeviceToAbsoluteTrackingPose(openvr.TrackingUniverseStanding, self._predict(), self.poses)
@@ -369,6 +406,10 @@ class WristOverlay:
             return None, quit_now
         panel = M.compose(_mat(hp.mDeviceToAbsoluteTracking), self.rel_matrix())
         head = M.origin(_mat(hm.mDeviceToAbsoluteTracking))
+        if self.material is not None:
+            # The material is separate from text/cards, so no full panel redraw.
+            self.material.attach(hand,self.rel_matrix())
+            self.material.update(panel,_mat(hm.mDeviceToAbsoluteTracking))
 
         mode = self.cfg.get("show_mode", "wrist")
         facing = self._facing(panel, head)
@@ -397,6 +438,8 @@ class WristOverlay:
         else:
             self.hover_point = None
             self.poke_prev_z = None
+            other = self.sys.getTrackedDeviceIndexForControllerRole(self.hand_role(other=True))
+            self.trig_prev = other != openvr.k_unTrackedDeviceIndexInvalid and self._trigger(other)
         return press, quit_now
 
     def _facing(self, panel, head):
@@ -449,6 +492,7 @@ class WristOverlay:
                     mat.m[i][j] = rel[i][j]
             for h in self.handles:
                 self.ov.setOverlayTransformTrackedDeviceRelative(h, hand, mat)
+            if self.material is not None:self.material.attach(hand,rel)
         elif self.grab is not None:
             # отпустили: сохранить новое положение в config.json
             self.grab = None
@@ -550,7 +594,8 @@ class WristOverlay:
                 px0, py0 = self.poke_prev_xy
                 press = to_px(px0 + (ox - px0) * k, py0 + (oy - py0) * k)
                 self.poke_cool = time.time() + 0.35
-                self._haptic(other)
+                if self._allowed_press(press):self._haptic(other)
+                else:press=None
             self.poke_prev_z, self.poke_prev_xy = oz, (ox, oy)
             self.trig_prev = self._trigger(other)
             return press
@@ -573,7 +618,8 @@ class WristOverlay:
             if trig and not self.trig_prev and time.time() > self.poke_cool:
                 press = self.hover_point
                 self.poke_cool = time.time() + 0.25
-                self._haptic(other)
+                if self._allowed_press(press):self._haptic(other)
+                else:press=None
         else:
             self.hover_point = None
             self._cursor()
@@ -593,7 +639,7 @@ class WristOverlay:
     def _laser_press(self):
         if self.mouse_click and self.mouse:
             self.mouse_click = False
-            return self.mouse
+            return self.mouse if self._allowed_press(self.mouse) else None
         return None
 
     def _poll_events(self):
@@ -618,6 +664,8 @@ class WristOverlay:
         return self.hover_point or self.mouse
 
     def _show(self, on):
+        material=getattr(self,'material',None)
+        if material is not None:material.visible(on)
         if on and not self.visible:
             self.ov.showOverlay(self.handle)
         elif not on and self.visible:
@@ -625,6 +673,7 @@ class WristOverlay:
                 self.ov.hideOverlay(h)
             self.pending_hide = None
             self.mouse = None
+            self.mouse_click = False
         self.visible = on
         if not on:
             self._cursor()
@@ -653,12 +702,16 @@ class WristOverlay:
             self.user_hidden = False
 
     def close(self):
+        material=getattr(self,'material',None)
+        if material is not None:material.close()
+        self.cfg.gpu_material=False
         try:
             for h in (self.cursor, self.beam, *self.hl_pool.values(), *self.handles):
                 if h is not None:
-                    self.ov.destroyOverlay(h)
-        except Exception:
-            pass
+                    try:
+                        self.ov.destroyOverlay(h)
+                    except Exception:
+                        pass
         finally:
             openvr.shutdown()
             import shutil
