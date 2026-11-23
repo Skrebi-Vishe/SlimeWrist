@@ -88,3 +88,29 @@ class TestDesignPresentation(unittest.TestCase):
             self.assertGreater(window.actions.y(),window.scroll.y()+window.scroll.height())
             self.assertTrue(all(button.height()>=44 for button in window.buttons.values()))
         finally:window.close();app.processEvents()
+
+    def test_caption_buttons_are_contiguous_at_the_top_right_and_clock_fits(self):
+        from PySide6.QtWidgets import QApplication
+        from slimewrist.desktop_qt import Window
+        from slimewrist.panel import CLOCK_SIZE,font,PAD,W
+        app=QApplication.instance() or QApplication([])
+        window=Window(build_panel(),lambda:False)
+        try:
+            window.show()
+            for width in (640,1200,1920):
+                window.resize(width,880)
+                for _ in range(3):app.processEvents()
+                group=window.caption_controls
+                self.assertEqual(group.y(),0)
+                self.assertEqual(group.geometry().right(),window.titlebar.width()-1)
+                buttons=(window.btn_min,window.btn_max,window.btn_close)
+                self.assertEqual([button.x() for button in buttons],[0,46,92])
+                self.assertEqual([button.y() for button in buttons],[0,0,0])
+                self.assertTrue(all(button.height()==32 for button in buttons))
+            # Wide digits and full title must both fit before the lock target.
+            size=font(CLOCK_SIZE,'numeric')
+            clock_width=size.getlength('23:59')/2
+            title_width=font(24,'semibold').getlength('SlimeWrist')/2
+            self.assertGreaterEqual(CLOCK_SIZE,30)
+            self.assertGreater(W-PAD-176-clock_width,PAD+48+title_width+16)
+        finally:window.close();app.processEvents()

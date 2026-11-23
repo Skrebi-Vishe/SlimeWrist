@@ -116,7 +116,8 @@ class Model:
     def __init__(self, cfg):
         self.cfg = cfg
         self.warm = {}
-        self._usage = {}
+        self._session_last = None
+        self._session_online = False
         self.total_online_seconds = 0.
 
     def display_name(self, t):
@@ -136,15 +137,13 @@ class Model:
         low = self.cfg.get("low_battery", 20)
         items = [t for t in trackers if not t.is_hmd and t.is_imu]
         active={t.key for t in items if t.status in (S.TrackerStatus.OK,S.TrackerStatus.BUSY,S.TrackerStatus.OCCLUDED)}
-        usage=getattr(self,'_usage',None)
-        if usage is None:self._usage=usage={}
-        for key,entry in usage.items():
-            elapsed=max(0.,now-entry[1])
-            if entry[2]:entry[0]+=elapsed if key in active else min(elapsed,10.)
-            entry[1]=max(entry[1],now);entry[2]=key in active
-        for key in active:
-            if key not in usage:usage[key]=[0.,now,True]
-        self.total_online_seconds=sum(entry[0] for entry in usage.values())
+        # Wall-clock session time: overlapping trackers count once, regardless
+        # of tracker count. No time accrues across an all-offline observation.
+        previous=self._session_last
+        if previous is not None and self._session_online and active:
+            self.total_online_seconds+=max(0.,now-previous)
+        self._session_last=now if previous is None else max(previous,now)
+        self._session_online=bool(active)
         if self.cfg.get("order", "body") == "body":
             def key(t):
                 bp = t.body_part

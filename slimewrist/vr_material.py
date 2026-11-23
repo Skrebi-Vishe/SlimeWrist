@@ -71,6 +71,7 @@ class VRAmbient:
         self.owner=owner;self.ov=owner.ov;self.log=owner.log
         self.gpu=None;self.handle=None;self.mirror=None;self.failed=False
         self.next_sample=0.;self.next_acquire=0.;self.rgb=None;self.previous=None
+        self.last_tick=None;self.pressure_pauses=0
         self.size=owner.size;self.enabled=True
         self.shown=False;self._transform_key=None
         self.compositor=openvr.VRCompositor()
@@ -136,6 +137,13 @@ class VRAmbient:
 
     def update(self,panel,head):
         now=time.monotonic()
+        previous_tick=getattr(self,"last_tick",None)
+        self.last_tick=now
+        # When the UI/runtime is stalling, keep the finished material instead of
+        # adding more ambient GPU work. Tracking and buttons stay independent.
+        if previous_tick is not None and now-previous_tick>.075:
+            self.next_sample=max(self.next_sample,now+.25)
+            self.pressure_pauses=getattr(self,"pressure_pauses",0)+1
         if not self.enabled or not self.owner.visible or self.failed or now<self.next_sample:return
         self.next_sample=now+.05
         if self.mirror is None:

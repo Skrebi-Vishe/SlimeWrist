@@ -8,7 +8,7 @@ from slimewrist.overlay import WristOverlay
 def center(box):return ((box[0]+box[2])/2,(box[1]+box[3])/2)
 
 class TestUsage(unittest.TestCase):
-    def test_desktop_summary_uses_the_sum_instead_of_the_newest_tracker(self):
+    def test_desktop_summary_uses_elapsed_time_once_for_overlapping_trackers(self):
         import test_regressions as regressions
         regressions.TestDesktop.setUpClass()
         win,client=regressions.TestDesktop().create_window(8)
@@ -16,28 +16,28 @@ class TestUsage(unittest.TestCase):
             now=time.time();win.panel.model=Model(win.panel.cfg)
             win.panel.model.build(client.trackers,now-3600)
             win.refresh()
-            self.assertEqual(win.stats[2].value.text(),'8 ч 00 мин')
-            self.assertIn('Сумма',win.stats[2].hint.text())
+            self.assertEqual(win.stats[2].value.text(),'1 ч 00 мин')
+            self.assertIn('хотя бы один',win.stats[2].hint.text())
         finally:win.close()
 
-    def test_eight_tracker_hours_are_eight_hours_and_duplicate_reads_do_not_double_count(self):
+    def test_eight_trackers_count_once_and_duplicate_reads_do_not_double_count(self):
         model=Model(FakeCfg());trackers=[tracker(i) for i in range(8)]
         model.build(trackers,0);model.build(trackers,3600)
-        self.assertEqual(model.total_online_seconds,8*3600)
-        self.assertEqual(duration_text(model.total_online_seconds),'8 ч 00 мин')
+        self.assertEqual(model.total_online_seconds,3600)
+        self.assertEqual(duration_text(model.total_online_seconds),'1 ч 00 мин')
         for _ in range(10):model.build(trackers,3600)
-        self.assertEqual(model.total_online_seconds,8*3600)
+        self.assertEqual(model.total_online_seconds,3600)
 
-    def test_seconds_are_summed_before_rounding_and_offline_time_does_not_grow(self):
+    def test_offline_time_does_not_grow_and_reconnect_resumes_session(self):
         model=Model(FakeCfg());trackers=[tracker(i) for i in range(8)]
         model.build(trackers,0);model.build(trackers,59)
-        self.assertEqual(duration_text(model.total_online_seconds),'7 мин')
+        self.assertEqual(duration_text(model.total_online_seconds),'0 мин')
         for t in trackers:t.status=S.TrackerStatus.DISCONNECTED
         model.build(trackers,59);model.build(trackers,10000)
-        self.assertEqual(model.total_online_seconds,8*59)
+        self.assertEqual(model.total_online_seconds,59)
         for t in trackers:t.status=S.TrackerStatus.OK
         model.build(trackers,10000);model.build(trackers,10060)
-        self.assertEqual(model.total_online_seconds,8*(59+60))
+        self.assertEqual(model.total_online_seconds,59+60)
 
     def test_removed_and_virtual_trackers_do_not_corrupt_accumulated_total(self):
         model=Model(FakeCfg());physical=tracker(1);hmd=tracker(2);hmd.is_hmd=True
@@ -47,6 +47,26 @@ class TestUsage(unittest.TestCase):
         self.assertEqual(model.total_online_seconds,60)
         model.build([],1060);model.build([],2000)
         self.assertEqual(model.total_online_seconds,60)
+
+    def test_any_tracker_keeps_session_running_and_neither_count_nor_last_tracker_resets_it(self):
+        for count in (1,6,8,18):
+            model=Model(FakeCfg());items=[tracker(i) for i in range(count)]
+            model.build(items,0);model.build(items,60)
+            self.assertEqual(model.total_online_seconds,60)
+            model.build(items[:1],120)
+            self.assertEqual(model.total_online_seconds,120)
+            model.build([],120);model.build([],9999)
+            self.assertEqual(model.total_online_seconds,120)
+            model.build([tracker(999)],10000);model.build([tracker(999)],10060)
+            self.assertEqual(model.total_online_seconds,180)
+
+    def test_backward_time_does_not_add_or_recount_elapsed_seconds_and_hours_do_not_wrap(self):
+        model=Model(FakeCfg());items=[tracker(1)]
+        model.build(items,100);model.build(items,160);model.build(items,130);model.build(items,160)
+        self.assertEqual(model.total_online_seconds,60)
+        model.build(items,160+26*3600)
+        self.assertEqual(duration_text(model.total_online_seconds),'26 ч 01 мин')
+
 
 class TestVRLock(unittest.TestCase):
     def test_lock_blocks_every_action_but_unlock_and_keeps_live_data(self):

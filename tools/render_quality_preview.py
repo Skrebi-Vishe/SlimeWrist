@@ -1,4 +1,4 @@
-"""Actual desktop and wrist renderers with synthetic colours and eight tracker-hours."""
+"""Actual desktop and wrist renderers with synthetic colours and one elapsed session hour."""
 import os,sys,time
 os.environ['QT_QPA_PLATFORM']='offscreen'
 from pathlib import Path

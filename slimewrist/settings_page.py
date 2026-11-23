@@ -2,7 +2,7 @@
 import time
 from . import theme
 
-from .panel import COL, PAD, W, Canvas, _alpha, _background, _paste_icon, font, background_alpha
+from .panel import COL, PAD, W, CLOCK_SIZE, Canvas, _alpha, _background, _paste_icon, font, background_alpha
 
 ACCENT_BG = COL["selected"]
 ACCENT_EDGE = COL["selected"]
@@ -115,7 +115,7 @@ def render_settings(cfg, hover=None, flash=None, now=None, tab=0):
     cv.text((PAD + 40, 42), "Назад", font(16, "semibold"), COL["ink"], anchor="lm")
     regions.append((tuple(int(v) for v in bb), "back"))
     cv.text((PAD + 132, 42), "Настройки", f_title, COL["ink"], anchor="lm")
-    cv.text((W - PAD - 128, 42), time.strftime("%H:%M", time.localtime(now)), font(18, "numeric"), COL["muted"], anchor="rm")
+    cv.text((W - PAD - 128, 42), time.strftime("%H:%M", time.localtime(now)), font(CLOCK_SIZE, "numeric"), COL["ink"], anchor="rm")
     # --- вкладки ---
     tw = (inner - 2 * 6) / len(tabs)
     for i, (name, _) in enumerate(tabs):

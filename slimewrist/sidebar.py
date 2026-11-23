@@ -11,7 +11,7 @@ class WatchMark(QWidget):
     """Owner's cloud logo; original alpha/colors, rendered from a 512 px master."""
     def __init__(self):
         super().__init__()
-        self.setFixedSize(32,32)
+        self.setFixedSize(40,40)
         self.setAccessibleName('Логотип SlimeWrist')
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._logo=QPixmap(str(ASSETS/'logo.png'))

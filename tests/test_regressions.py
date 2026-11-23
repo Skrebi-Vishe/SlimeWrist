@@ -117,7 +117,7 @@ class TestRegressions(unittest.TestCase):
         cfg = FakeCfg()
         cfg.reload = lambda: False
         overlay = types.SimpleNamespace(
-            set_image=lambda _image: None,
+            set_image=lambda _image, **_kwargs: None,
             preload_highlights=lambda _regions: None,
             update=lambda: (None, True),
             close=lambda: closed.append(True),

@@ -17,6 +17,7 @@ PAD = 24
 COLS = 3
 TILE_H = 108
 GAP = 12
+CLOCK_SIZE = 32
 BTN_D = 64
 BTN_H = 56     # кнопки сброса
 BTN_H2 = 46    # пауза и «скрыть»
@@ -368,12 +369,18 @@ def _lock_image(locked,hover=False,flash=False):
     cv=Canvas(48,48)
     fill=COL['pressed'] if flash else COL['hover'] if hover else COL['selected'] if locked else COL['tile']
     cv.rr((0,0,48,48),theme.RADIUS_CONTROL,fill=fill,outline=COL['tile_edge'])
-    ink=COL['ink'];cx=24 if locked else 28
-    cv.arc(cx,20,6,180,360,ink,2.4)
-    cv.line([(cx-6,20),(cx-6,26)],ink,2.4)
-    if locked:cv.line([(cx+6,20),(cx+6,26)],ink,2.4)
-    cv.rr((14,24,34,38),3,fill=ink)
-    cv.circle(24,29,1.5,fill=fill);cv.line([(24,30),(24,33)],fill,1.5)
+    ink=COL['accent'] if locked else COL['ink']
+    # Match the 2 px outline weight of the other flat utility controls.
+    if locked:
+        cv.arc(24,20,6,180,360,ink,2)
+        cv.line([(18,20),(18,24)],ink,2)
+        cv.line([(30,20),(30,24)],ink,2)
+    else:
+        cv.arc(28,18,6,180,350,ink,2)
+        cv.line([(22,18),(22,24)],ink,2)
+    cv.rr((15,24,33,38),2,outline=ink,width=2)
+    cv.circle(24,30,1.2,fill=ink)
+    cv.line([(24,31),(24,33)],ink,1.5)
     return cv.img
 
 def add_lock_control(image,locked=False):
@@ -420,10 +427,10 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
     _background(cv,background_alpha(cfg))
     regions = []
     from .branding import logo_image
-    cv.img.alpha_composite(logo_image(32*K),(PAD*K,16*K))
-    cv.text((PAD+40,32),'SlimeWrist',font(24,'semibold'),COL['ink'],anchor='lm')
+    cv.img.alpha_composite(logo_image(40*K),(PAD*K,12*K))
+    cv.text((PAD+48,32),'SlimeWrist',font(24,'semibold'),COL['ink'],anchor='lm')
     if cfg.get('clock',True):
-        cv.text((W-PAD-176,32),time.strftime('%H:%M',time.localtime(now)),font(21,'numeric'),COL['muted'],anchor='rm')
+        cv.text((W-PAD-176,32),time.strftime('%H:%M',time.localtime(now)),font(CLOCK_SIZE,'numeric'),COL['ink'],anchor='rm')
     for bid,name,x in (('lock','lock',W-PAD-164),('hide','eye',W-PAD-106),('settings','gear',W-PAD-48)):
         box=(x,8,x+48,56)
         if bid=='lock':
@@ -441,9 +448,9 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
     cv.circle(PAD+4,76,6,fill=_alpha(state_color,24))
     cv.circle(PAD+4,76,3,fill=state_color)
     cv.text((PAD+18,76),state,font(14),COL['muted'],anchor='lm')
-    total_seconds=sum(row.online_min for row in rows)*60 if total_seconds is None else total_seconds
+    total_seconds=max((row.online_min for row in rows if row.state!="нет связи"),default=0)*60 if total_seconds is None else total_seconds
     cv.rr((PAD,96,W-PAD,152),theme.RADIUS_CARD,fill=COL['tile'],outline=COL['tile_edge'])
-    for x,title,value in ((PAD+16,'На связи',f'{online}/{len(rows)}'),(PAD+172,'Стабильно',f'{ready}/{len(rows)}'),(PAD+328,'Суммарно',duration_text(total_seconds))):
+    for x,title,value in ((PAD+16,'На связи',f'{online}/{len(rows)}'),(PAD+172,'Стабильно',f'{ready}/{len(rows)}'),(PAD+328,'Время сеанса',duration_text(total_seconds))):
         cv.text((x,111),title,font(11),COL['faint'],anchor='lm')
         cv.text((x,135),value,font(19,'numeric'),COL['ink'],anchor='lm')
     y=top

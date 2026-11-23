@@ -93,8 +93,10 @@ def build_panel():
         warm.last_temp_upd = now
         warm.ready = i in (0,1,5)
         panel.model.warm[tracker.key] = warm
-        panel.model._usage[tracker.key] = [minutes*60,now,True]
-    panel.model._usage[trackers[-1].key] = [18*60,now,False]
+
+    panel.model.total_online_seconds=28*60
+    panel.model._session_last=now
+    panel.model._session_online=True
     panel.client = DemoClient(trackers)
     panel.regions, panel.flash, panel.flash_until = [], None, 0.
     panel.last_key = panel.content_key = panel.base = None

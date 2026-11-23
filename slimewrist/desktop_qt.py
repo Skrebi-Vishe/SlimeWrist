@@ -415,7 +415,7 @@ class WindowButton(QPushButton):
         super().__init__()
         self.kind = kind
         self.native_hover = self.native_pressed = False
-        self.setFixedSize(46, 40)
+        self.setFixedSize(46, 32)
         self.setObjectName("winClose" if kind == "close" else "winBtn")
         text = {"min":"Свернуть", "max":"Развернуть", "close":"Закрыть"}[kind]
         self.setAccessibleName(text)
@@ -524,8 +524,14 @@ class Window(QMainWindow):
         self.btn_min = WindowButton("min",self.showMinimized)
         self.btn_max = WindowButton("max",self.toggle_maximized)
         self.btn_close = WindowButton("close",self.close)
+        self.caption_controls = QWidget()
+        caption_layout = QHBoxLayout(self.caption_controls)
+        caption_layout.setContentsMargins(0,0,0,0)
+        caption_layout.setSpacing(0)
         for button in (self.btn_min,self.btn_max,self.btn_close):
-            bar.addWidget(button)
+            caption_layout.addWidget(button)
+        self.caption_controls.setFixedSize(138,32)
+        bar.addWidget(self.caption_controls,0,Qt.AlignmentFlag.AlignTop)
         root_layout.addWidget(self.titlebar)
         self.stack = QStackedWidget()
         root_layout.addWidget(self.stack,1)
@@ -564,7 +570,7 @@ class Window(QMainWindow):
         summary = QHBoxLayout(self.summary_panel)
         summary.setContentsMargins(8,0,8,0)
         summary.setSpacing(8)
-        self.stats = [Summary(title) for title in ("На связи","Прогреты","Суммарное время")]
+        self.stats = [Summary(title) for title in ("На связи","Прогреты","Время сеанса")]
         for item in self.stats:
             summary.addWidget(item,1)
         self.stats[1].setToolTip("Оценка по времени и температуре; не подтверждает калибровку гироскопа.")
@@ -892,8 +898,8 @@ class Window(QMainWindow):
         complete = bool(connected and rows and ready == len(rows))
         self.stats[0].update_value(f"{online} / {len(rows)}" if rows else "0", "трекеров на связи" if rows else "трекеров пока нет")
         self.stats[1].update_value(f"{ready} / {len(rows)}" if rows else "—", "температура стабильна" if complete else "ожидание трекеров" if not rows else "завершили прогрев")
-        self.stats[2].update_value(duration_text(total) if online or total else "—", "Сумма всех трекеров за этот запуск")
-        self.stats[2].setToolTip("Сумма времени на связи всех физических трекеров с запуска SlimeWrist. Количество трекеров не ограничивает счётчик. Отключённые трекеры сохраняют уже накопленное время.")
+        self.stats[2].update_value(duration_text(total) if online or total else "—", "Время, пока хотя бы один трекер на связи")
+        self.stats[2].setToolTip("Время сеанса с запуска SlimeWrist: идёт, пока на связи хотя бы один физический трекер. Одновременная работа нескольких трекеров считается один раз. Когда все отключены, отсчёт стоит; при переподключении продолжается.")
         if not connected:
             status, title, detail, color = "Нет соединения", "SlimeVR недоступен", "Запустите SlimeVR Server. Подключение восстановится автоматически.", RED
         elif not rows:

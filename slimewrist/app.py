@@ -96,11 +96,11 @@ class Panel:
                 highlight(img, box, "hover")
         return img
 
-    def hit(self, xy):
+    def hit(self, xy, regions=None):
         if not xy:
             return None
         x, y = xy
-        for (x0, y0, x1, y1), bid in self.regions:
+        for (x0, y0, x1, y1), bid in (self.regions if regions is None else regions):
             if x0 <= x <= x1 and y0 <= y <= y1:
                 return bid if not getattr(self,'vr_locked',False) or bid=='lock' else None
         return None
@@ -110,8 +110,8 @@ class Panel:
         self.content_key = self.last_key = None
         self.urgent = True
 
-    def press(self, xy, hide_cb=None):
-        bid = self.hit(xy)
+    def press(self, xy, hide_cb=None, regions=None):
+        bid = self.hit(xy,regions)
         if not bid:
             return None
         self.urgent = True
@@ -217,8 +217,7 @@ def run_vr():
         ov = state["ov"]
         if ov is None:
             return
-        ov.set_image(img)
-        ov.preload_highlights(panel.regions)
+        ov.set_image(img,regions=panel.regions)
 
     def on_config():
         ov = state["ov"]
@@ -260,7 +259,7 @@ def run_vr():
         try:
             ov.move_mode = panel.page == "move" and not getattr(panel,'vr_locked',False)
             if hasattr(ov,'set_input_lock'):
-                unlock=next((box for box,bid in panel.regions if bid=='lock'),None)
+                unlock=next((box for box,bid in getattr(ov,"presented_regions",panel.regions) if bid=='lock'),None)
                 ov.set_input_lock(getattr(panel,'vr_locked',False),unlock)
             press, quit_now = ov.update()
             if quit_now:
@@ -268,7 +267,7 @@ def run_vr():
                 disconnect(root)
                 return
             if press:
-                panel.press(press, hide_cb=ov.hide_by_user)
+                panel.press(press, hide_cb=ov.hide_by_user,regions=getattr(ov,"presented_regions",None))
             if panel.urgent or now >= state["next_draw"]:
                 image = panel.draw(compose=False)
                 if image is not None:
@@ -276,12 +275,12 @@ def run_vr():
                 state["next_draw"] = now + (0.7 if ov.visible else 3.0)
             if panel.flash and time.time() > panel.flash_until:
                 panel.flash = None
-            hov = panel.hit(ov.hover_xy())
+            hov = panel.hit(ov.hover_xy(),regions=getattr(ov,"presented_regions",None))
             if hov and hov != state["last_hover"]:
                 ov.tick()
             state["last_hover"] = hov
             hl = panel.flash or hov
-            box = next((b for b, bid in panel.regions if bid == hl), None) if hl else None
+            box = next((b for b, bid in getattr(ov,"presented_regions",panel.regions) if bid == hl), None) if hl else None
             ov.set_highlight(box, "flash" if panel.flash else ("hover" if hov else None))
             state["errors"] = 0
         except KeyboardInterrupt:

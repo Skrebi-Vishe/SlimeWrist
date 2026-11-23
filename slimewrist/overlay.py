@@ -44,12 +44,20 @@ class WristOverlay:
         self.cfg, self.log = cfg, log
         self.sys = openvr.init(openvr.VRApplication_Overlay)
         self.ov = openvr.VROverlay()
-        # Две копии панели: новую картинку загружаем в скрытую и только потом меняем их местами —
-        # так при обновлении (отсчёт сброса, новые данные) панель не мигает.
+        # Runtime загрузка асинхронна: скрытый буфер становится активным только
+        # по VREvent_ImageLoaded. Пока SteamVR занят, сохраняем прежнюю картинку.
         self.handles = [self.ov.createOverlay("slimewrist.panel", "SlimeWrist — панель на запястье"),
                         self.ov.createOverlay("slimewrist.panel.b", "SlimeWrist — панель (буфер)")]
         self.active = 0
-        self.pending_hide = None      # (оверлей, когда спрятать) — старая копия после смены
+        self.pending_image = self.queued_image = None
+        self.presented_regions = ()
+        self._raw_buffers = {}
+        self._file_uploads = {}
+        self._aux_queued = {}
+        self._slow_images = 0
+        self._image_wait_logged = False
+        self._last_tracking_valid = float("-inf")
+        self._facing_candidate = None
         self.has_image = [False, False]
         for h in self.handles:
             self.ov.setOverlaySortOrder(h, 10)
@@ -158,60 +166,130 @@ class WristOverlay:
         return M.compose(base, M.from_pose([sx, 0, 0], [tilt, 0, 0]))
 
     # ---------- картинки ----------
-    def set_image(self, img):
-        """Передать картинку панели в SteamVR без мигания: загрузить в скрытую копию, показать её
-        поверх старой, затем скрыть старую; мягкий фон не оставляем сложенным в два слоя."""
-        if self.pending_hide is not None:
-            # Rapid settings updates may reuse the buffer waiting to be retired.
-            self.ov.hideOverlay(self.pending_hide[0])
-            self.pending_hide = None
-        self.size = img.size
-        material=getattr(self,'material',None)
-        if material is not None:material.resize(img.size)
-        new = 1 - self.active if self.has_image[self.active] else self.active
-        old = self.active
-        self._upload(self.handles[new], img)
-        self.has_image[new] = True
+    def set_image(self, img, regions=()):
+        """Stage one frame; keep the currently displayed image until ImageLoaded.
+
+        SetOverlayRaw/FromFile return before the runtime finishes loading. Never
+        use a timer to assume readiness. Under load retain only one newer frame.
+        """
+        item = (img, tuple(regions))
+        if self.pending_image is not None:
+            self.queued_image = item
+            return
+        self._begin_image(*item)
+
+    def _begin_image(self, img, regions):
+        new = 1-self.active if self.has_image[self.active] else self.active
+        self.pending_image = (new, img.size, regions, time.monotonic())
+        self._image_wait_logged = False
         try:
-            ms = openvr.HmdVector2_t()
-            ms.v[0], ms.v[1] = float(img.size[0]), float(img.size[1])
-            self.ov.setOverlayMouseScale(self.handles[new], ms)
+            self._upload(self.handles[new], img)
         except Exception:
-            pass
-        if new != old:
+            self.pending_image = None
+            raise
+
+    def _image_event(self, handle, succeeded):
+        self._raw_buffers.pop(handle, None)
+        files=getattr(self,"_file_uploads",{}).get(handle,[])
+        if files:
+            path=files.pop(0)
+            try:os.remove(path)
+            except OSError:pass
+        if handle not in self.handles:
+            queued=getattr(self,"_aux_queued",{}).pop(handle,None)
+            if queued is not None:self._upload(handle,queued)
+            return
+        pending = self.pending_image
+        if pending is None or self.handles[pending[0]] != handle:
+            return
+        new, size, regions, started = pending
+        self.pending_image = None
+        if succeeded:
+            old = self.active
+            material = getattr(self, 'material', None)
+            if material is not None:
+                material.resize(size)
+            self.size = size
+            self.has_image[new] = True
             self.ov.setOverlaySortOrder(self.handles[new], 10)
-            self.ov.setOverlaySortOrder(self.handles[old], 9)
+            if old != new:
+                self.ov.setOverlaySortOrder(self.handles[old], 9)
+            ms = openvr.HmdVector2_t()
+            ms.v[0], ms.v[1] = float(size[0]), float(size[1])
+            self.ov.setOverlayMouseScale(self.handles[new], ms)
             self.active = new
+            self.presented_regions = regions
+            # Show a confirmed texture before retiring the old one; never stack
+            # translucent panels for an arbitrary 100 ms while the scene stalls.
             if self.visible:
                 self.ov.showOverlay(self.handles[new])
-                if self.cfg.get("vr_background","soft") == "soft":
-                    # Two translucent backdrops would compound their opacity and
-                    # briefly darken the world every refresh. Show the ready buffer
-                    # first, then retire the old one without the opaque-mode delay.
-                    self.ov.hideOverlay(self.handles[old])
-                    self.pending_hide = None
-                else:
-                    self.pending_hide = (self.handles[old], time.time() + 0.1)
-            else:
+            if old != new:
                 self.ov.hideOverlay(self.handles[old])
-        self.hl_placed.clear()
+            self.hl_placed.clear()
+            self.set_highlight(None,None)
+            self.preload_highlights(regions)
+            elapsed = time.monotonic()-started
+            if elapsed > .25 and self._slow_images < 5:
+                self._slow_images += 1
+                self.log(f'VR: загрузка кадра заняла {elapsed:.2f} с; до подтверждения сохранён предыдущий кадр.')
+        else:
+            self.log('VR: SteamVR отклонил новый кадр; предыдущая картинка сохранена.')
+        queued, self.queued_image = self.queued_image, None
+        if queued is not None:
+            self._begin_image(*queued)
+
+    def _check_image_wait(self):
+        if (self.pending_image is not None and not self._image_wait_logged
+                and time.monotonic()-self.pending_image[3] > 2.):
+            self._image_wait_logged = True
+            self.log('VR: ожидаю подтверждения загрузки кадра от SteamVR; не скрываю предыдущий кадр.')
+
+    def _tracking_missing(self):
+        """Ignore a brief pose dropout visually, but never accept stale input."""
+        self._cursor()
+        self._beam()
+        self.set_highlight(None,None)
+        self.hover_point = self.mouse = None
+        self.mouse_click = False
+        self.trig_prev = True
+        self.poke_prev_z = self.poke_prev_xy = None
+        if time.monotonic()-getattr(self,'_last_tracking_valid',float('-inf')) > .20:
+            self._show(False)
+
+    def _wrist_visible(self, facing):
+        """Debounce angle/distance threshold jitter, without delaying explicit hide."""
+        now = time.monotonic()
+        if facing == self.visible:
+            self._facing_candidate = None
+            return facing
+        candidate = getattr(self,'_facing_candidate',None)
+        if candidate is None or candidate[0] != facing:
+            self._facing_candidate = (facing,now)
+            return self.visible
+        return facing if now-candidate[1] >= (.05 if facing else .12) else self.visible
+
 
     def _upload(self, handle, img):
         """Сначала напрямую из памяти (быстро, без диска); если SteamVR откажет — через PNG-файл."""
+        if handle not in self.handles and (handle in self._raw_buffers or self._file_uploads.get(handle)):
+            self._aux_queued[handle]=img
+            return
         if img.mode != "RGBA":
             img = img.convert("RGBA")
         if self.raw_ok:
             try:
                 data = img.tobytes()          # RGBA, 4 байта на пиксель
                 buf = (ctypes.c_char * len(data)).from_buffer_copy(data)
+                self._raw_buffers[handle] = buf
                 self.ov.setOverlayRaw(handle, buf, img.size[0], img.size[1], 4)
                 return
             except Exception as e:
                 self.raw_ok = False
                 self.log(f"SteamVR не принял картинку напрямую ({e}), перехожу на файлы")
         self.flip += 1
-        path = os.path.join(self.tmpdir, f"img{self.flip % 6}.png")
+        path = os.path.join(self.tmpdir, f"img-{handle}-{self.flip}.png")
         img.save(path, compress_level=1)
+        self._file_uploads.setdefault(handle,[]).append(path)
         self.ov.setOverlayFromFile(handle, path)
 
     def _make_cursor(self):
@@ -379,13 +457,10 @@ class WristOverlay:
     def update(self):
         """Обновить положение, видимость и нажатия. Вернуть (нажатая_точка_или_None, выход)."""
         quit_now = self._poll_events()
-        if self.pending_hide and time.time() >= self.pending_hide[1]:
-            if self.pending_hide[0] != self.handle:
-                self.ov.hideOverlay(self.pending_hide[0])
-            self.pending_hide = None
+        self._check_image_wait()
         hand = self.sys.getTrackedDeviceIndexForControllerRole(self.hand_role())
         if hand == openvr.k_unTrackedDeviceIndexInvalid:
-            self._show(False)
+            self._tracking_missing()
             return None, quit_now
         self.hand = hand
         if self.attached_to != hand:
@@ -402,8 +477,9 @@ class WristOverlay:
         self.sys.getDeviceToAbsoluteTrackingPose(openvr.TrackingUniverseStanding, self._predict(), self.poses)
         hp, hm = self.poses[hand], self.poses[openvr.k_unTrackedDeviceIndex_Hmd]
         if not (hp.bPoseIsValid and hm.bPoseIsValid):
-            self._show(False)
+            self._tracking_missing()
             return None, quit_now
+        self._last_tracking_valid = time.monotonic()
         panel = M.compose(_mat(hp.mDeviceToAbsoluteTracking), self.rel_matrix())
         head = M.origin(_mat(hm.mDeviceToAbsoluteTracking))
         if self.material is not None:
@@ -426,8 +502,8 @@ class WristOverlay:
             if self.user_hidden and facing and not self._was_facing:
                 self.user_hidden = False   # «скрыта» в режиме always: вернуть, когда снова повернул к себе
         else:
-            want = facing
-            if not facing:
+            want = self._wrist_visible(facing)
+            if not want:
                 self.user_hidden = False
         self._was_facing = facing
         self._show(want and not self.user_hidden)
@@ -449,7 +525,7 @@ class WristOverlay:
         cos = M.dot(n, M.norm(to_head))
         thr = float(self.cfg.get("wrist_angle", 45))
         limit = math.cos(math.radians(thr + (12 if self.visible else 0)))  # гистерезис, чтобы не мигала
-        return dist < 0.9 and cos > limit
+        return dist < (1.0 if self.visible else .9) and cos > limit
 
     def _button(self, hand):
         btn = BUTTONS.get(self.cfg.get("button", "menu"), BUTTONS["menu"])
@@ -650,9 +726,19 @@ class WristOverlay:
                 quit_now = True
             elif ev.eventType in (openvr.VREvent_TrackedDeviceActivated, openvr.VREvent_TrackedDeviceDeactivated):
                 self.tips.clear()          # контроллер переподключился — заново узнать его кончик
-        for h in self.handles:
+        # Once cached auxiliary textures load, no polling of dozens of inactive
+        # highlight overlays at 90 Hz. Only panels and outstanding uploads.
+        handles=list(self.handles)+list(self._raw_buffers)
+        handles += [h for h,files in getattr(self,'_file_uploads',{}).items() if files]
+        for h in dict.fromkeys(handles):
             while self.ov.pollNextOverlayEvent(h, ev)[0]:
-                if ev.eventType == openvr.VREvent_MouseMove:
+                if ev.eventType == openvr.VREvent_ImageLoaded:
+                    self._image_event(h, True)
+                elif ev.eventType == openvr.VREvent_ImageFailed:
+                    self._image_event(h, False)
+                elif h != self.handle:
+                    continue
+                elif ev.eventType == openvr.VREvent_MouseMove:
                     # у мыши OpenVR начало координат внизу слева
                     self.mouse = (ev.data.mouse.x, self.size[1] - ev.data.mouse.y)
                 elif ev.eventType == openvr.VREvent_MouseButtonDown:
@@ -664,6 +750,7 @@ class WristOverlay:
         return self.hover_point or self.mouse
 
     def _show(self, on):
+        on = bool(on and self.has_image[self.active])
         material=getattr(self,'material',None)
         if material is not None:material.visible(on)
         if on and not self.visible:
@@ -671,7 +758,6 @@ class WristOverlay:
         elif not on and self.visible:
             for h in self.handles:
                 self.ov.hideOverlay(h)
-            self.pending_hide = None
             self.mouse = None
             self.mouse_click = False
         self.visible = on
@@ -705,6 +791,9 @@ class WristOverlay:
         material=getattr(self,'material',None)
         if material is not None:material.close()
         self.cfg.gpu_material=False
+        self.pending_image = self.queued_image = None
+        self._raw_buffers.clear()
+        self._aux_queued.clear()
         try:
             for h in (self.cursor, self.beam, *self.hl_pool.values(), *self.handles):
                 if h is not None:

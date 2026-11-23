@@ -17,5 +17,6 @@
     96,
     128,
     256
-  ]
+  ],
+  "framing": "Empty alpha margins trimmed; two-piece symbol fitted to 464x464 within 512x512. Original alpha/colors preserved during format conversion."
 }

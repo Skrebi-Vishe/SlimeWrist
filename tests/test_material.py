@@ -104,25 +104,12 @@ class TestMaterial(unittest.TestCase):
         self.assertNotEqual(first.getpixel((300,88))[3],second.getpixel((300,88))[3])
 
     def test_translucent_buffers_are_not_left_stacked(self):
-        from slimewrist.overlay import WristOverlay
-        overlay=WristOverlay.__new__(WristOverlay)
-        overlay.cfg=FakeCfg(vr_background="soft")
-        overlay.handles=[101,102]
-        overlay.active=0
-        overlay.pending_hide=None
-        overlay.has_image=[True,False]
-        overlay.visible=True
-        overlay.hl_placed={}
-        overlay.ov=Mock()
-        overlay._upload=Mock()
-        overlay.set_image(Image.new("RGBA",(600,700)))
-        calls=[(call[0],call[1]) for call in overlay.ov.method_calls if call[0] in ("showOverlay","hideOverlay")]
+        from test_overlay_delivery import overlay
+        layer=overlay()
+        layer.set_image(Image.new("RGBA",(600,700)))
+        layer.ov.showOverlay.assert_not_called()
+        layer.ov.hideOverlay.assert_not_called()
+        layer._image_event(102,True)
+        calls=[(call[0],call[1]) for call in layer.ov.method_calls if call[0] in ("showOverlay","hideOverlay")]
         self.assertEqual(calls,[("showOverlay",(102,)),("hideOverlay",(101,))])
-        self.assertIsNone(overlay.pending_hide)
-        overlay.ov.reset_mock()
-        overlay.pending_hide=(101,0)
-        overlay.set_image(Image.new("RGBA",(600,700)))
-        calls=[(call[0],call[1]) for call in overlay.ov.method_calls if call[0] in ("showOverlay","hideOverlay")]
-        self.assertEqual(calls,[("hideOverlay",(101,)),("showOverlay",(101,)),("hideOverlay",(102,))])
-        self.assertEqual(overlay.handle,101)
-        self.assertIsNone(overlay.pending_hide)
+        self.assertIsNone(layer.pending_image)
