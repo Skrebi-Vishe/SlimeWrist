@@ -1,40 +1,29 @@
 """Compact, accessible desktop navigation with inset selection."""
 from PySide6.QtCore import Qt, QRect, QRectF
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QPushButton, QWidget
 from .desktop_style import icon
+from .branding import ASSETS
 from .theme import ACCENT, ACCENT_HOVER, SECONDARY, WHITE, NAV_ACTIVE, NAV_HOVER
 
 
 class WatchMark(QWidget):
-    """Vector watch mark; stays crisp at any Windows scale."""
+    """Owner's cloud logo; original alpha/colors, rendered from a 512 px master."""
     def __init__(self):
         super().__init__()
-        self.setFixedSize(32, 32)
+        self.setFixedSize(32,32)
+        self.setAccessibleName('Логотип SlimeWrist')
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._logo=QPixmap(str(ASSETS/'logo.png'))
+        if self._logo.isNull():
+            raise RuntimeError('Missing SlimeWrist logo asset')
 
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if not self.isEnabled():
-            p.setOpacity(.45)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(NAV_ACTIVE))
-        p.drawRoundedRect(QRectF(0, 0, 32, 32), 8, 8)
-        p.setPen(QPen(QColor(ACCENT), 1.6))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(QRectF(7.5, 8, 17, 16), 4, 4)
-        p.drawLine(12, 3, 20, 3)
-        p.drawLine(12, 3, 12, 7)
-        p.drawLine(20, 3, 20, 7)
-        p.drawLine(12, 29, 20, 29)
-        p.drawLine(12, 25, 12, 29)
-        p.drawLine(20, 25, 20, 29)
-        p.setPen(QPen(QColor(WHITE), 1.4))
-        p.drawLine(12, 17, 15, 17)
-        p.drawLine(15, 17, 17, 13)
-        p.drawLine(17, 13, 20, 18)
-        p.end()
+    def paintEvent(self,event):
+        painter=QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        if not self.isEnabled():painter.setOpacity(.45)
+        painter.drawPixmap(self.rect(),self._logo)
+        painter.end()
 
 
 class NavButton(QPushButton):

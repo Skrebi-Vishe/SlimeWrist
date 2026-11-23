@@ -466,6 +466,7 @@ class Window(QMainWindow):
         self._backdrop_rgb=None
         self.setWindowTitle("SlimeWrist")
         self.setWindowIcon(QIcon(os.path.join(os.path.dirname(__file__), "slimewrist.ico")))
+        QApplication.instance().setWindowIcon(self.windowIcon())
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window |
                             Qt.WindowType.WindowMinMaxButtonsHint | Qt.WindowType.WindowCloseButtonHint)
         self.setMinimumSize(640, 480)

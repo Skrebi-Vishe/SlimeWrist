@@ -26,15 +26,9 @@ BAR_H = 36
 
 
 def app_icon(size=64):
-    """Значок: фиолетовый «слайм» на тёмном круге."""
-    im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    d.ellipse((0, 0, size - 1, size - 1), fill=(33, 31, 42, 255))
-    s = size / 64
-    d.rounded_rectangle((14 * s, 22 * s, 50 * s, 48 * s), radius=12 * s, fill=(182, 156, 255, 255))
-    d.ellipse((24 * s, 30 * s, 29 * s, 35 * s), fill=(23, 22, 29, 255))
-    d.ellipse((35 * s, 30 * s, 40 * s, 35 * s), fill=(23, 22, 29, 255))
-    return im
+    """The same owner-provided logo as the Qt window and packaged EXE."""
+    from .branding import logo_image
+    return logo_image(size)
 
 
 class Window:

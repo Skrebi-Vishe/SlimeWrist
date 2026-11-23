@@ -419,7 +419,9 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
     cv = Canvas(W,H)
     _background(cv,background_alpha(cfg))
     regions = []
-    cv.text((PAD,32),'SlimeWrist',font(24,'semibold'),COL['ink'],anchor='lm')
+    from .branding import logo_image
+    cv.img.alpha_composite(logo_image(32*K),(PAD*K,16*K))
+    cv.text((PAD+40,32),'SlimeWrist',font(24,'semibold'),COL['ink'],anchor='lm')
     if cfg.get('clock',True):
         cv.text((W-PAD-176,32),time.strftime('%H:%M',time.localtime(now)),font(21,'numeric'),COL['muted'],anchor='rm')
     for bid,name,x in (('lock','lock',W-PAD-164),('hide','eye',W-PAD-106),('settings','gear',W-PAD-48)):
