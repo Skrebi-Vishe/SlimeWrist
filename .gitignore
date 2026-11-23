@@ -10,3 +10,5 @@ release/
 *.spec
 SlimeWrist-portable.zip
 SlimeWrist-portable/
+
+.design-preview/

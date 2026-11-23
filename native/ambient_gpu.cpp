@@ -54,7 +54,7 @@ float3 light_at(float2 uv){float2 p=uv*float2(5,3);int2 cell=int2(floor(p));floa
 
 [numthreads(8,8,1)] void Draw(uint3 id:SV_DispatchThreadID){
  if(id.x>=W||id.y>=H)return;
- float y=saturate(id.y/900.0);float3 a=float3(22,29,38),b=float3(32,36,45),c=float3(28,32,40);
+ float y=saturate(id.y/900.0);float3 a=float3(17,23,34),b=float3(24,29,42),c=float3(20,27,39);
  float3 base=y<.55?lerp(a,b,y/.55):lerp(b,c,(y-.55)/.45);
  float2 uv=float2(id.xy)/max(float2(W,H)-1,1);
  float2 lightUV=lerp(.5/float2(6,4),1-.5/float2(6,4),uv);
@@ -265,7 +265,7 @@ API int sw_cpu_render(unsigned w,unsigned h,float dpr,const float* field,unsigne
  for(unsigned y=0;y<h;y++){
   float v=y*3.f/std::max(1u,h-1);int cell=int(v);auto wy=weights(v-cell);float row[6][3]{};
   for(int col=0;col<6;col++)for(int c=0;c<3;c++)for(int j=0;j<4;j++)row[col][c]+=field[(std::clamp(cell+j-1,0,3)*6+col)*4+c]*wy[j];
-  float t=std::min(1.f,y/(900.f*dpr));float base[3];const float a[3]={22,29,38},b[3]={32,36,45},end[3]={28,32,40};
+  float t=std::min(1.f,y/(900.f*dpr));float base[3];const float a[3]={17,23,34},b[3]={24,29,42},end[3]={20,27,39};
   for(int c=0;c<3;c++)base[c]=t<.55f?a[c]+(b[c]-a[c])*(t/.55f):b[c]+(end[c]-b[c])*((t-.55f)/.45f);
   __m128 br=_mm_set1_ps(base[0]),bg=_mm_set1_ps(base[1]),bb=_mm_set1_ps(base[2]);
   for(int segment=0;segment<5;segment++){

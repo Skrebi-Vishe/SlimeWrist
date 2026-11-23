@@ -93,10 +93,23 @@ class Warmup:
         return 0 if self.first_seen is None else int((now - self.first_seen) // 60)
 
 
+def _chart_history(history):
+    # Keep real samples at 5-second spacing, plus the latest point. The full
+    # history remains in Warmup for readiness; plotting does not change it.
+    selected=[]
+    for sample in history:
+        if not selected or sample[0]-selected[-1][0]>=5:
+            selected.append(sample)
+    if history and selected[-1]!=history[-1]:selected.append(history[-1])
+    return tuple(selected)
+
+
 class Row:
-    def __init__(self, t, name, state, color, temp_txt, online_min=0, ready=False):
+    def __init__(self, t, name, state, color, temp_txt, online_min=0, ready=False, history=(), observed_seconds=0.):
         self.t, self.name, self.state, self.color, self.temp_txt = t, name, state, color, temp_txt
         self.online_min, self.ready = online_min, ready
+        self.history = _chart_history(history)
+        self.observed_seconds = observed_seconds
 
 
 class Model:
@@ -179,7 +192,8 @@ class Model:
             if t.battery is not None and t.battery <= low:
                 warns.append(("amber", f"{name}: заряд {t.battery} %"))
             ready = w.ready and not cold_start and t.temp is not None and startup_left == 0
-            rows.append(Row(t, name, state, color, temp_txt, w.minutes(now), ready))
+            rows.append(Row(t, name, state, color, temp_txt, w.minutes(now), ready, w.hist,
+                            max(0., now - w.first_seen) if w.first_seen is not None else 0.))
         if offline:
             if len(offline) <= 2:
                 for n in offline:

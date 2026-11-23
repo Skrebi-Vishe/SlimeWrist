@@ -79,14 +79,14 @@ class TestMaterial(unittest.TestCase):
         cfg.gpu_material=True
         soft=make_panel(cfg,client).draw(force=True)
         solid=make_panel(FakeCfg(vr_background="solid"),client).draw(force=True)
-        self.assertLess(soft.getpixel((300,100))[3],255)
+        self.assertLess(soft.getpixel((300,88))[3],255)
         self.assertEqual(soft.getpixel((5,300))[3],0)
-        self.assertEqual(solid.getpixel((300,100))[3],255)
+        self.assertEqual(solid.getpixel((300,88))[3],255)
         red=Image.new("RGBA",soft.size,(140,20,30,255))
         green=Image.new("RGBA",soft.size,(20,140,30,255))
         red=Image.alpha_composite(red,soft)
         green=Image.alpha_composite(green,soft)
-        self.assertNotEqual(red.getpixel((300,100)),green.getpixel((300,100)))
+        self.assertNotEqual(red.getpixel((300,88)),green.getpixel((300,88)))
         self.assertEqual(red.getpixel((80,220)),green.getpixel((80,220)))
         p._background(p.Canvas(600,700),218)
         dense=p.Canvas(600,700)
@@ -101,7 +101,7 @@ class TestMaterial(unittest.TestCase):
         cfg.data["vr_background"]="solid"
         second=panel.draw(force=True)
         self.assertIsNotNone(second)
-        self.assertNotEqual(first.getpixel((300,100))[3],second.getpixel((300,100))[3])
+        self.assertNotEqual(first.getpixel((300,88))[3],second.getpixel((300,88))[3])
 
     def test_translucent_buffers_are_not_left_stacked(self):
         from slimewrist.overlay import WristOverlay

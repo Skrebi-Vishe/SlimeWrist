@@ -16,7 +16,7 @@ from . import settings_page
 from .panel import _body_icon
 
 from .theme import *
-from .desktop_style import icon, load_fonts, stylesheet, SafeCombo, SafeSpin, SafeDoubleSpin, Switch, FlatButton, FIELD_WIDTH, FIELD_HEIGHT, FIELD_INSET
+from .desktop_style import icon, load_fonts, stylesheet, SafeCombo, SafeSpin, SafeDoubleSpin, Switch, FlatButton, FIELD_WIDTH, FIELD_HEIGHT, FIELD_INSET, numeric_font
 from .desktop_backdrop import Backdrop
 from .sidebar import WatchMark, NavButton
 from .windows_frame import WindowsFrame
@@ -37,6 +37,8 @@ def label(text="", name=None):
     widget.setTextFormat(Qt.TextFormat.PlainText)
     if name:
         widget.setObjectName(name)
+    if name in ("metric", "value", "statusText"):
+        numeric_font(widget)
     return widget
 
 
@@ -44,10 +46,10 @@ class Summary(QFrame):
     def __init__(self, title):
         super().__init__()
         self.setObjectName("summary")
-        self.setFixedHeight(56)
+        self.setFixedHeight(80)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 6, 12, 6)
-        layout.setSpacing(3)
+        layout.setContentsMargins(16, 8, 16, 8)
+        layout.setSpacing(4)
         layout.addWidget(label(title, "muted"))
         self.value = label("—", "value")
         self.hint = label("", "muted")
@@ -63,118 +65,150 @@ class Summary(QFrame):
 class Card(QFrame):
     def __init__(self, row, tiles=True):
         super().__init__()
+        from .telemetry_ui import SmoothProgress, TemperatureTrace, StatusLabel
         self.tiles = tiles
-        self.setObjectName("trackerTile" if tiles else "tracker")
+        self.setObjectName('trackerTile' if tiles else 'tracker')
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(164 if tiles else 88)
-        self.icon = label("", "iconTile")
+        self.setFixedHeight(216 if tiles else 104)
+        self.icon = label('', 'iconTile')
         self.icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.name = label(row.name, "cardName")
+        self.name = label(row.name, 'cardName')
         self.name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.state = label("", "muted")
+        self.state = StatusLabel()
+        self.state.setObjectName('muted')
         self.state.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.temp = label("—", "metric")
-        self.battery = label("—", "metric")
-        self.uptime = label("—", "metric")
+        self.temp = label('—', 'metric')
+        self.battery = label('—', 'metric')
+        self.uptime = label('—', 'muted')
         self.bar = QProgressBar()
         self.bar.setTextVisible(False)
+        self.warm_bar = SmoothProgress()
+        self.warm_caption = label('', 'muted')
+        self.trace = TemperatureTrace()
+        self.trace.setMinimumWidth(0)
+        self._icon_part = self._row_key = self._compact = None
+        for metric in (self.temp, self.battery, self.uptime, self.warm_caption):
+            numeric_font(metric)
         if tiles:
             box = QVBoxLayout(self)
-            box.setContentsMargins(14, 10, 14, 10)
-            box.setSpacing(4)
+            box.setContentsMargins(16, 16, 16, 16)
+            box.setSpacing(8)
             head = QHBoxLayout()
-            head.setSpacing(10)
+            head.setSpacing(8)
             self.icon.setFixedSize(32, 32)
-            self.name.setWordWrap(True)
-            self.name.setFixedHeight(36)
+            copy = QVBoxLayout()
+            copy.setSpacing(0)
+            copy.addWidget(self.name)
+            copy.addWidget(self.state)
             head.addWidget(self.icon)
-            head.addWidget(self.name, 1)
+            head.addLayout(copy, 1)
             box.addLayout(head)
-            self.state.setFixedHeight(18)
-            box.addWidget(self.state)
             metrics = QHBoxLayout()
-            metrics.setSpacing(12)
-            for value, title in ((self.temp,"Температура"),(self.uptime,"В сети")):
+            metrics.setSpacing(16)
+            for value, title in ((self.temp, 'Температура'), (self.battery, 'Заряд')):
                 stack = QVBoxLayout()
-                stack.setSpacing(2)
-                stack.addWidget(label(title,"muted"))
+                stack.setSpacing(0)
+                stack.addWidget(label(title, 'muted'))
                 stack.addWidget(value)
-                metrics.addLayout(stack,1)
+                metrics.addLayout(stack, 1)
             box.addLayout(metrics)
-            battery_line = QHBoxLayout()
-            battery_line.addWidget(label("Заряд","muted"))
-            battery_line.addStretch(1)
-            battery_line.addWidget(self.battery)
-            box.addLayout(battery_line)
+            # Battery scale is independent of warm-up. It never uses readiness color.
             box.addWidget(self.bar)
+            warm = QHBoxLayout()
+            warm.setSpacing(8)
+            warm.addWidget(self.warm_caption, 1)
+            warm.addWidget(self.uptime)
+            box.addLayout(warm)
+            box.addWidget(self.warm_bar)
+            box.addWidget(self.trace)
         else:
             box = QHBoxLayout(self)
-            box.setContentsMargins(16,12,16,12)
-            box.setSpacing(14)
-            self.icon.setFixedSize(38,38)
+            box.setContentsMargins(16, 16, 16, 16)
+            box.setSpacing(16)
+            self.icon.setFixedSize(32, 32)
             box.addWidget(self.icon)
             copy = QVBoxLayout()
             copy.setSpacing(4)
             copy.addWidget(self.name)
             copy.addWidget(self.state)
-            box.addLayout(copy,1)
-            for kind,title,width in (("temp","Температура",100),("battery","Заряд",90),("uptime","В сети",80)):
+            copy.addWidget(self.warm_bar)
+            box.addLayout(copy, 1)
+            for kind, title, width in (('temp', 'Температура', 120), ('battery', 'Заряд', 100), ('uptime', 'В сети', 88)):
                 stack = QVBoxLayout()
-                stack.setSpacing(3)
-                caption = label(title,"muted")
+                stack.setSpacing(4)
+                caption = label(title, 'muted')
                 caption.setFixedWidth(width)
-                setattr(self,kind + "_caption",caption)
+                setattr(self, kind + '_caption', caption)
                 stack.addWidget(caption)
-                stack.addWidget(getattr(self,kind))
-                if kind == "battery":
+                stack.addWidget(getattr(self, kind))
+                if kind == 'battery':
                     stack.addWidget(self.bar)
                 box.addLayout(stack)
-        self._compact = None
-        self._icon_part = None
-        self._row_key = None
-        self.update_row(row,20)
+            self.trace.hide()
+            self.warm_caption.hide()
+        self.update_row(row, 20)
 
-    def resizeEvent(self,event):
+    def set_dense(self, dense):
+        if not self.tiles or getattr(self, "_dense", None) == dense:
+            return
+        self._dense = dense
+        self.setFixedHeight(144 if dense==2 else 176 if dense else 216)
+        self.layout().setContentsMargins(12 if dense else 16,12 if dense else 16,12 if dense else 16,12 if dense else 16)
+        self.layout().setSpacing(4 if dense else 8)
+        self.trace.setVisible(not dense)
+        for metric in (self.temp,self.battery):
+            set_style(metric,f"font-size:{22 if dense else 26}px; font-weight:600;")
+
+    def resizeEvent(self, event):
         super().resizeEvent(event)
         if self.tiles:
             return
-        compact = self.width() < 540
+        compact = self.width() < 680
         if compact == self._compact:
             return
         self._compact = compact
-        margin = 12 if compact else 16
-        self.layout().setContentsMargins(margin,12,margin,12)
-        self.layout().setSpacing(10 if compact else 14)
-        self.icon.setFixedSize(32 if compact else 38,38)
-        for kind,wide,narrow in (("temp",100,90),("battery",90,72),("uptime",80,64)):
-            getattr(self,kind + "_caption").setFixedWidth(narrow if compact else wide)
+        self.layout().setSpacing(8 if compact else 16)
+        for kind, wide, narrow in (('temp',120,96),('battery',100,88),('uptime',88,64)):
+            getattr(self, kind + '_caption').setFixedWidth(narrow if compact else wide)
+        # Narrow list retains all values; spacious list uses display numerals.
+        for value in (self.temp, self.battery):
+            set_style(value, f'font-size:{20 if compact else 26}px; font-weight:600;')
 
     def update_row(self, row, low_battery):
+        from .presentation import warmup_progress
+        history = getattr(row, 'history', ())
+        fraction, caption = warmup_progress(row)
         key = (row.name, row.state, row.color, row.temp_txt, row.t.battery,
-               row.t.body_part, row.online_min, low_battery)
+               row.t.body_part, row.online_min, low_battery, history, fraction)
         if key == self._row_key:
             return
         self._row_key = key
-        offline = row.state == "нет связи"
+        offline = row.state == 'нет связи'
         color = COLORS.get(row.color, MUTED)
-        self.state.setText("●  " + (row.state or "Нет данных"))
-        set_style(self.state, f"color:{color}; font-size:13px;")
-        self.state.setToolTip(row.state + "\nОценка прогрева по времени наблюдения и температуре датчика.")
+        self.state.set_color(color)
+        self.state.setText(('Нет связи' if offline else 'Температура стабильна' if row.ready else row.state or 'Нет данных'))
+        set_style(self.state, f'color:{color}; font-size:11px;')
+        self.state.setToolTip(row.state + '\nОценка температуры, не подтверждение калибровки гироскопа.')
         self.name.setText(row.name)
         self.name.setToolTip(row.name)
         if self._icon_part != row.t.body_part:
             icon_name = _body_icon(row.t.body_part)
-            path = os.path.join(os.path.dirname(__file__), "icons", (icon_name or "warning") + ".png")
-            self.icon.setPixmap(QIcon(path).pixmap(22, 22))
+            path = os.path.join(os.path.dirname(__file__), 'icons', (icon_name or 'warning') + '.png')
+            self.icon.setPixmap(QIcon(path).pixmap(20,20))
             self._icon_part = row.t.body_part
-        self.temp.setText("—" if offline or not row.temp_txt else row.temp_txt.replace('.', ',').replace('°', ' °') + "C")
+        self.temp.setText('—' if offline or not row.temp_txt else row.temp_txt.replace('.', ',').replace('°', ' °') + 'C')
         battery = None if offline else row.t.battery
-        self.battery.setText("—" if battery is None else f"{battery} %")
+        self.battery.setText('—' if battery is None else f'{battery} %')
         self.bar.setValue(max(0, min(100, int(battery or 0))))
         battery_color = MUTED if battery is None else RED if battery <= low_battery else AMBER if battery <= 40 else GREEN
-        set_style(self.bar, f"QProgressBar::chunk {{ background:{battery_color}; border-radius:2px; }}")
-        self.uptime.setText("—" if offline else f"{row.online_min} мин")
-
+        set_style(self.bar, f'QProgressBar::chunk {{ background:{battery_color}; border-radius:2px; }}')
+        self.warm_caption.setText(caption)
+        self.warm_caption.setToolTip('Шкала — доля минимального времени прогрева (20 минут). Затем требуется стабильная температура. Это не индикатор калибровки гироскопа.')
+        self.warm_bar.setToolTip(self.warm_caption.toolTip())
+        set_style(self.warm_bar, f'QProgressBar::chunk {{ background:{color}; border-radius:2px; }}')
+        self.warm_bar.show_fraction(fraction)
+        self.uptime.setText('—' if offline else f'{row.online_min} мин')
+        self.trace.set_samples(() if offline else history, color)
 
 class Settings(QWidget):
     """Settings with one label column and one consistently aligned field column."""
@@ -435,7 +469,7 @@ class Window(QMainWindow):
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window |
                             Qt.WindowType.WindowMinMaxButtonsHint | Qt.WindowType.WindowCloseButtonHint)
         self.setMinimumSize(640, 480)
-        self.resize(1080, 740)
+        self.resize(1200, 880)
         self.setStyleSheet(stylesheet())
         self.build_ui()
         self._chrome = WindowsFrame(self)
@@ -464,9 +498,9 @@ class Window(QMainWindow):
 
         self.titlebar = TitleBar()
         self.titlebar.setObjectName("appBar")
-        self.titlebar.setFixedHeight(48)
+        self.titlebar.setFixedHeight(56)
         bar = QHBoxLayout(self.titlebar)
-        bar.setContentsMargins(16,0,0,0)
+        bar.setContentsMargins(24,0,0,0)
         bar.setSpacing(8)
         bar.addWidget(WatchMark())
         self.brand = label("SlimeWrist","brand")
@@ -496,7 +530,7 @@ class Window(QMainWindow):
         root_layout.addWidget(self.stack,1)
         self.dashboard = QWidget()
         self.dashboard_grid = QGridLayout(self.dashboard)
-        self.dashboard_grid.setContentsMargins(24,16,24,16)
+        self.dashboard_grid.setContentsMargins(24,24,24,16)
         self.dashboard_grid.setSpacing(16)
         self.stack.addWidget(self.dashboard)
         self.scroll = QScrollArea()
@@ -513,10 +547,11 @@ class Window(QMainWindow):
         outer.addWidget(self.content,1)
         layout = QVBoxLayout(self.content)
         layout.setContentsMargins(0,0,8,0)
-        layout.setSpacing(10)
+        layout.setSpacing(16)
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         header = QHBoxLayout()
-        header.addWidget(label("Обзор трекеров","heading"))
+        self.dashboard_heading=label("Обзор трекеров","heading")
+        header.addWidget(self.dashboard_heading)
         header.addStretch(1)
         self.updated = label("","muted")
         header.addWidget(self.updated)
@@ -536,10 +571,10 @@ class Window(QMainWindow):
         self.alert = QFrame()
         self.alert.setObjectName("notice")
         notice = QHBoxLayout(self.alert)
-        notice.setContentsMargins(14,10,14,10)
+        notice.setContentsMargins(16,12,16,12)
         notice.setSpacing(12)
         copy = QVBoxLayout()
-        copy.setSpacing(3)
+        copy.setSpacing(4)
         self.alert_title = label("","cardName")
         self.alert_title.setWordWrap(True)
         self.alert_text = label("","muted")
@@ -569,7 +604,7 @@ class Window(QMainWindow):
             section.addWidget(button)
         layout.addLayout(section)
         self.grid = QGridLayout()
-        self.grid.setSpacing(10)
+        self.grid.setSpacing(16)
         self.grid.setAlignment(Qt.AlignmentFlag.AlignTop)
         layout.addLayout(self.grid)
         self.empty = QFrame()
@@ -586,7 +621,7 @@ class Window(QMainWindow):
         self.actions = QFrame()
         self.actions.setObjectName("actions")
         action_layout = QVBoxLayout(self.actions)
-        action_layout.setContentsMargins(14,10,14,10)
+        action_layout.setContentsMargins(16,12,16,12)
         action_layout.setSpacing(8)
         self.action_title = label("Управление трекерами","section")
         self.actions.setAccessibleName("Управление трекерами")
@@ -607,7 +642,7 @@ class Window(QMainWindow):
             button = FlatButton(text)
             button.setIcon(icon(bid,WHITE,20 if bid in ("mount","feet") else 18))
             button.setIconSize(QSize(20,20))
-            button.setMinimumHeight(44)
+            button.setMinimumHeight(48)
             button.setToolTip(tip)
             button.setObjectName("primary" if bid == "full" else "secondary")
             button.setCheckable(bid == "pause")
@@ -627,6 +662,7 @@ class Window(QMainWindow):
         self.help_page.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.help_page.viewport().setObjectName("pageViewport")
         help_body = QWidget()
+        help_body.setObjectName("scrollBody")
         self.help_page.setWidget(help_body)
         help_box = QVBoxLayout(help_body)
         help_box.setContentsMargins(28,24,28,24)
@@ -739,9 +775,15 @@ class Window(QMainWindow):
         # A stable bottom command bar at every size; only buttons wrap.
         self.dashboard_grid.setColumnStretch(0,1)
         compact = self.height() < 660
-        self.summary_panel.setVisible(self.height() >= 620)
+        self.summary_panel.setVisible(self.height() >= 700)
         self.updated.setVisible(self.width() >= 1000)
-        self.action_title.setVisible(True)
+        self.dashboard_grid.setContentsMargins(24,16 if self.height()<700 else 24,24,16)
+        for card in self.cards.values():card.set_dense(2 if self.height()<600 else 1 if self.height()<700 else 0)
+        set_style(self.dashboard_heading,f"font-size:{22 if self.height()<600 else 28}px; font-weight:600;")
+        self.content.layout().setSpacing(8 if self.height()<600 else 16)
+        self.alert.setVisible(getattr(self,"_notice_requested",True) and (not self._rows or self.height()>=600))
+        self.action_title.setVisible(self.height()>=600)
+        for button in self.buttons.values():button.setMinimumHeight(44 if self.height()<600 else 48)
         self.mount_label.setVisible(False)
         self.action_separator.setVisible(False)
         self.alert_text.setVisible(not compact)
@@ -809,7 +851,7 @@ class Window(QMainWindow):
     def _update_cards(self, rows):
         available = self.scroll.viewport().width() - 8
         tiles = self.tracker_layout == "tiles"
-        columns = (max(1,min(4,(available+10)//250)) if tiles else
+        columns = (max(1,min(4,(available+16)//264)) if tiles else
                    max(1,min(2,(max(560,available)+6)//740)))
         key = (columns, tuple(row.t.key for row in rows), self.tracker_layout)
         if key != self.cards_key:
@@ -829,6 +871,7 @@ class Window(QMainWindow):
                 self.grid.addWidget(card, index // columns, index % columns)
             self.cards_key = key
         for row in rows:
+            self.cards[row.t.key].set_dense(2 if self.height()<600 else 1 if self.height()<700 else 0)
             self.cards[row.t.key].update_row(row, self.panel.cfg.get("low_battery", 20))
 
     def refresh(self):
@@ -849,7 +892,7 @@ class Window(QMainWindow):
         self.stats[0].update_value(f"{online} / {len(rows)}" if rows else "0", "трекеров на связи" if rows else "трекеров пока нет")
         self.stats[1].update_value(f"{ready} / {len(rows)}" if rows else "—", "температура стабильна" if complete else "ожидание трекеров" if not rows else "завершили прогрев")
         self.stats[2].update_value(duration_text(total) if online or total else "—", "Сумма всех трекеров за этот запуск")
-        self.stats[2].setToolTip("Сумма времени на связи всех физических трекеров с запуска SlimeWrist. 8 трекеров по часу = 8 часов. Отключённые трекеры сохраняют уже накопленное время.")
+        self.stats[2].setToolTip("Сумма времени на связи всех физических трекеров с запуска SlimeWrist. Количество трекеров не ограничивает счётчик. Отключённые трекеры сохраняют уже накопленное время.")
         if not connected:
             status, title, detail, color = "Нет соединения", "SlimeVR недоступен", "Запустите SlimeVR Server. Подключение восстановится автоматически.", RED
         elif not rows:
@@ -874,7 +917,7 @@ class Window(QMainWindow):
         self.retry.setVisible(not connected)
         self.empty.setVisible(not rows)
         self.tracker_count.setText(f"Трекеры · {len(rows)}" if rows else "Трекеры")
-        self.alert.setVisible(bool(warnings) or not connected or not rows)
+        self._notice_requested = bool(warnings) or not connected or not rows
         self.empty_title.setText("Ждём подключения" if not connected else "Трекеры появятся здесь")
         self.empty_text.setText("После запуска сервера включите трекеры SlimeVR." if not connected else "Проверьте питание трекеров и подключение к той же сети Wi-Fi.")
         self.update_cards(rows)

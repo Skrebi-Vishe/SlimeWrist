@@ -51,7 +51,7 @@ class Panel:
                 warns.insert(0, ("red", self.cfg.error))
             left = round(max(0, reset[1] - now)) if reset else None
             ckey = ("main", time.strftime("%H:%M"), connected, paused, left, bool(self.cfg.get("clock", True)), self.cfg.get("vr_background","soft"),
-                    tuple((r.name, r.state, r.color, r.temp_txt, r.t.battery, r.t.body_part) for r in rows),
+                    tuple((r.name, r.state, r.color, r.temp_txt, r.t.battery, r.t.body_part, int(r.history[-1][0]//5) if r.history else None) for r in rows),
                     tuple(warns))
         ckey+=(bool(getattr(self.cfg,'gpu_material',False)),bool(getattr(self,'vr_locked',False)))
         if self.page=='main':ckey+=(int(self.model.total_online_seconds//60),tuple(r.online_min for r in rows))

@@ -2,6 +2,7 @@
 
 python main.py            — панель в VR
 python main.py --desktop  — панель в окне на рабочем столе (без шлема)
+python main.py --demo     — изолированный показ дизайна, без сети и config.json
 python main.py --install  — только установить дополнения для Python
 """
 import importlib
@@ -31,7 +32,7 @@ def acquire_single_instance():
         kernel32 = ctypes.windll.kernel32
         kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
         kernel32.CreateMutexW.restype = ctypes.c_void_p
-        _single_instance_handle = kernel32.CreateMutexW(None, False, "Global\\Skrebi.SlimeWrist")
+        _single_instance_handle = kernel32.CreateMutexW(None, False, "Global\\Skrebi.SlimeWrist" + (".Demo" if "--demo" in sys.argv else ""))
         if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
             ctypes.windll.user32.MessageBoxW(
                 None,
@@ -73,6 +74,11 @@ if __name__ == "__main__":
     if not acquire_single_instance():
         sys.exit(0)
     print(f"Python {sys.version.split()[0]}  ({sys.executable})\n")
+    if "--demo" in sys.argv:
+        if ensure_packages():
+            from slimewrist.demo import run
+            run()
+        sys.exit(0)
     if "--install" in sys.argv:
         if ensure_packages(force=True):
             print("Готово! Теперь запускайте панель файлом «запуск.bat»"
