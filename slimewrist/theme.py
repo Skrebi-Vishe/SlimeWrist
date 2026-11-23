@@ -55,6 +55,6 @@ def qt_gradient(top,bottom):
     return f'qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {top},stop:1 {bottom})'
 
 # Geometry tokens: 4/8 px rhythm, quiet translucent surfaces, no live blur.
-RADIUS_CARD = 16
-RADIUS_CONTROL = 12
+RADIUS_CARD = 4
+RADIUS_CONTROL = 3
 HAIRLINE = "rgba(255,255,255,0.08)"

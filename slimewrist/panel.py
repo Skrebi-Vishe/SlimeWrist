@@ -319,7 +319,7 @@ def highlight_image(w, h, kind):
     w, h = max(4, int(w)), max(4, int(h))
     lay = Image.new("RGBA", (w * s, h * s), (0, 0, 0, 0))
     d = ImageDraw.Draw(lay)
-    r = 14 * s
+    r = theme.RADIUS_CONTROL * s
     alpha = 48 if kind == "flash" else 28
     d.rounded_rectangle((0,0,w*s-1,h*s-1),radius=r,fill=(255,255,255,alpha))
 
@@ -348,7 +348,7 @@ def _pill(cv, bid, label, x, y, w, h, accent, hover, flash, paused, counting, le
         fill = theme.rgba(theme.ACCENT_HOVER) if accent else COL["hover"]
     if flash == bid:
         fill, ink = (COL["accent"] if accent else COL["pressed"]), COL["ink"]
-    cv.rr((x,y,x+w,y+h),14,fill=fill,outline=COL["tile_edge"])
+    cv.rr((x,y,x+w,y+h),theme.RADIUS_CONTROL,fill=fill,outline=COL["tile_edge"])
     if bid == "pause" and paused:
         cv.rr((x+10,y+h-3,x+w-10,y+h),1,fill=COL["accent"])
     is_count = counting and (bid == counting or (bid == "feet" and counting == "mount"))
@@ -367,7 +367,7 @@ def _pill(cv, bid, label, x, y, w, h, accent, hover, flash, paused, counting, le
 def _lock_image(locked,hover=False,flash=False):
     cv=Canvas(48,48)
     fill=COL['pressed'] if flash else COL['hover'] if hover else COL['selected'] if locked else COL['tile']
-    cv.rr((0,0,48,48),14,fill=fill,outline=COL['tile_edge'])
+    cv.rr((0,0,48,48),theme.RADIUS_CONTROL,fill=fill,outline=COL['tile_edge'])
     ink=COL['ink'];cx=24 if locked else 28
     cv.arc(cx,20,6,180,360,ink,2.4)
     cv.line([(cx-6,20),(cx-6,26)],ink,2.4)
@@ -428,7 +428,7 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
             cv.img.alpha_composite(_lock_image(locked,hover=='lock',flash=='lock'),(round(x*K),8*K))
             regions.append((box,bid));continue
         fill=COL['pressed'] if flash==bid else COL['hover'] if hover==bid else COL['control']
-        cv.rr(box,14,fill=fill,outline=COL['tile_edge'])
+        cv.rr(box,theme.RADIUS_CONTROL,fill=fill,outline=COL['tile_edge'])
         _paste_icon(cv,name,x+24,32,20,COL['faint'] if locked else COL['ink'])
         if not locked:regions.append((box,bid))
     online=sum(row.state!='нет связи' for row in rows)
@@ -440,7 +440,7 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
     cv.circle(PAD+4,76,3,fill=state_color)
     cv.text((PAD+18,76),state,font(14),COL['muted'],anchor='lm')
     total_seconds=sum(row.online_min for row in rows)*60 if total_seconds is None else total_seconds
-    cv.rr((PAD,96,W-PAD,152),16,fill=COL['tile'],outline=COL['tile_edge'])
+    cv.rr((PAD,96,W-PAD,152),theme.RADIUS_CARD,fill=COL['tile'],outline=COL['tile_edge'])
     for x,title,value in ((PAD+16,'На связи',f'{online}/{len(rows)}'),(PAD+172,'Стабильно',f'{ready}/{len(rows)}'),(PAD+328,'Суммарно',duration_text(total_seconds))):
         cv.text((x,111),title,font(11),COL['faint'],anchor='lm')
         cv.text((x,135),value,font(19,'numeric'),COL['ink'],anchor='lm')
@@ -448,7 +448,7 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
     if warning_lines:
         c=COL.get(warns[0][0],COL['amber'])
         hh=24+20*len(warning_lines)
-        cv.rr((PAD,y,W-PAD,y+hh),12,fill=_alpha(c,16),outline=_alpha(c,36))
+        cv.rr((PAD,y,W-PAD,y+hh),theme.RADIUS_CARD,fill=_alpha(c,16),outline=_alpha(c,36))
         cv.circle(PAD+16,y+22,3,fill=c)
         for i,line in enumerate(warning_lines):
             cv.text((PAD+30,y+12+i*20),line,font(14),COL['ink'])
@@ -456,14 +456,14 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
     tw=(inner-(COLS-1)*GAP)/COLS
     low=cfg.get('low_battery',20)
     if not rows:
-        cv.rr((PAD,y,W-PAD,y+88),16,fill=COL['tile'],outline=COL['tile_edge'])
+        cv.rr((PAD,y,W-PAD,y+88),theme.RADIUS_CARD,fill=COL['tile'],outline=COL['tile_edge'])
         cv.text((PAD+16,y+28),'Включите трекеры' if connected else 'Запустите SlimeVR Server',font(19,'semibold'),COL['ink'])
         cv.text((PAD+16,y+58),'Состояние появится автоматически.',font(14),COL['muted'])
     for i,row in enumerate(rows):
         x=PAD+(i%COLS)*(tw+GAP);cy=y+(i//COLS)*(tile_h+GAP)
         offline=row.state=='нет связи'
         c=COL.get(row.color,COL['faint'])
-        cv.rr((x,cy,x+tw,cy+tile_h),16,fill=COL['tile'],bottom=COL['tile_bottom'],outline=COL['tile_edge'])
+        cv.rr((x,cy,x+tw,cy+tile_h),theme.RADIUS_CARD,fill=COL['tile'],bottom=COL['tile_bottom'],outline=COL['tile_edge'])
         _paste_icon(cv,_body_icon(row.t.body_part) or 'warning',x+20,cy+23,18,COL['faint'] if offline else COL['ink'])
         cv.text((x+36,cy+23),cv.fit(row.name,font(14,'semibold'),tw-46),font(14,'semibold'),COL['ink'],anchor='lm')
         cv.circle(x+14,cy+47,6,fill=_alpha(c,24));cv.circle(x+14,cy+47,2.5,fill=c)
@@ -495,7 +495,7 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
         if enabled and (bid!='pause' or paused is not None):
             regions.append(region)
         else:
-            cv.rr((x,by,x+width,by+height),14,fill=(17,23,34,140))
+            cv.rr((x,by,x+width,by+height),theme.RADIUS_CONTROL,fill=(17,23,34,140))
     action('full','Полный сброс',PAD,y,half,56,True)
     action('yaw','Горизонтальный сброс',PAD+half+GAP,y,half,56)
     y+=68

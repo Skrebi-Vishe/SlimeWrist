@@ -85,18 +85,18 @@ def stylesheet():
     QLabel#settingTitle {{ color:{TEXT}; font-size:14px; }}
     QLabel#fieldValue {{ color:{WHITE}; font-size:14px; }}
     QLabel#cardName {{ color:{WHITE}; font-size:15px; font-weight:600; }}
-    QLabel#iconTile {{ background:rgba(255,255,255,0.05); border:1px solid {HAIRLINE}; border-radius:10px; }}
-    QFrame#summaryPanel {{ background:rgba(255,255,255,0.025); border:1px solid {HAIRLINE}; border-radius:16px; }}
+    QLabel#iconTile {{ background:rgba(255,255,255,0.05); border:1px solid {HAIRLINE}; border-radius:{RADIUS_CONTROL}px; }}
+    QFrame#summaryPanel {{ background:rgba(255,255,255,0.025); border:1px solid {HAIRLINE}; border-radius:{RADIUS_CARD}px; }}
     QFrame#summary {{ background:transparent; border:0; }}
-    QFrame#trackerTile, QFrame#tracker {{ background:{surface}; border:1px solid {HAIRLINE}; border-radius:16px; }}
-    QFrame#actions {{ background:rgba(31,42,58,0.95); border:1px solid {HAIRLINE}; border-radius:16px; }}
-    QFrame#empty, QFrame#notice {{ background:rgba(255,255,255,0.035); border:1px solid rgba(255,255,255,0.045); border-radius:12px; }}
-    QFrame#settingRow {{ background:rgba(255,255,255,0.035); border:0; border-radius:12px; }}
-    QFrame#toggleField {{ background:{CONTROL}; border:1px solid transparent; border-radius:10px; }}
+    QFrame#trackerTile, QFrame#tracker {{ background:{surface}; border:1px solid {HAIRLINE}; border-radius:{RADIUS_CARD}px; }}
+    QFrame#actions {{ background:rgba(31,42,58,0.95); border:1px solid {HAIRLINE}; border-radius:{RADIUS_CARD}px; }}
+    QFrame#empty, QFrame#notice {{ background:rgba(255,255,255,0.035); border:1px solid rgba(255,255,255,0.045); border-radius:{RADIUS_CONTROL}px; }}
+    QFrame#settingRow {{ background:rgba(255,255,255,0.035); border:0; border-radius:{RADIUS_CONTROL}px; }}
+    QFrame#toggleField {{ background:{CONTROL}; border:1px solid transparent; border-radius:{RADIUS_CONTROL}px; }}
     QWidget#appBar {{ background:rgba(17,23,34,0.7); border:0; border-bottom:1px solid rgba(255,255,255,0.04); }}
     QFrame#statusbar {{ background:rgba(17,23,34,0.7); border-top:1px solid rgba(255,255,255,0.04); }}
     QLabel#statusText {{ color:{MUTED}; font-size:11px; }}
-    QPushButton {{ background:{CONTROL}; color:{TEXT}; border:1px solid {HAIRLINE}; border-radius:12px; padding:8px 16px; }}
+    QPushButton {{ background:{CONTROL}; color:{TEXT}; border:1px solid {HAIRLINE}; border-radius:{RADIUS_CONTROL}px; padding:8px 16px; }}
     QPushButton:hover {{ background:{CONTROL_HOVER}; color:{WHITE}; }}
     QPushButton:pressed {{ background:{HOVER}; }}
     QPushButton:checked {{ background:{NAV_ACTIVE}; color:{WHITE}; }}
@@ -105,13 +105,13 @@ def stylesheet():
     QPushButton#primary:hover {{ background:#345F79; }}
     QPushButton#primary:pressed {{ background:#244357; }}
     QPushButton:disabled, QPushButton#primary:disabled {{ background:{DISABLED}; color:{DISABLED_TEXT}; border-color:transparent; }}
-    QPushButton#topNav {{ background:transparent; color:{MUTED}; border:1px solid transparent; border-radius:12px; padding:8px 12px; }}
+    QPushButton#topNav {{ background:transparent; color:{MUTED}; border:1px solid transparent; border-radius:{RADIUS_CONTROL}px; padding:8px 12px; }}
     QPushButton#topNav:checked {{ background:rgba(255,255,255,0.08); color:{WHITE}; border-color:{HAIRLINE}; }}
     QPushButton#topNav:hover {{ background:{NAV_HOVER}; color:{WHITE}; }}
-    QPushButton#settingsNav {{ text-align:left; background:transparent; color:{MUTED}; border:1px solid transparent; border-radius:10px; padding:8px 14px; }}
+    QPushButton#settingsNav {{ text-align:left; background:transparent; color:{MUTED}; border:1px solid transparent; border-radius:{RADIUS_CONTROL}px; padding:8px 14px; }}
     QPushButton#settingsNav:checked {{ background:{NAV_ACTIVE}; color:{WHITE}; border-color:{HAIRLINE}; }}
     QPushButton#settingsNav:hover {{ background:{NAV_HOVER}; }}
-    QPushButton#viewSwitch {{ padding:4px 12px; font-size:12px; min-height:20px; border-radius:10px; background:transparent; border-color:transparent; color:{MUTED}; }}
+    QPushButton#viewSwitch {{ padding:4px 12px; font-size:12px; min-height:20px; border-radius:{RADIUS_CONTROL}px; background:transparent; border-color:transparent; color:{MUTED}; }}
     QPushButton#viewSwitch:checked {{ background:{NAV_ACTIVE}; border-color:{HAIRLINE}; color:{WHITE}; }}
     QPushButton#viewSwitch:hover {{ background:{NAV_HOVER}; color:{WHITE}; }}
     QPushButton#winBtn, QPushButton#winClose {{ background:transparent; border:0; border-radius:0; padding:0; color:{SECONDARY}; }}
@@ -124,7 +124,7 @@ def stylesheet():
     QScrollBar::handle:vertical {{ background:{CONTROL_HOVER}; min-height:32px; border-radius:4px; }}
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height:0; }}
     QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background:transparent; }}
-    QComboBox, QAbstractSpinBox {{ background:{CONTROL}; color:{WHITE}; border:1px solid {HAIRLINE}; border-radius:10px; min-width:0; padding:0; }}
+    QComboBox, QAbstractSpinBox {{ background:{CONTROL}; color:{WHITE}; border:1px solid {HAIRLINE}; border-radius:{RADIUS_CONTROL}px; min-width:0; padding:0; }}
     QComboBox {{ padding-left:{FIELD_INSET}px; padding-right:0; }}
     QComboBox:hover, QAbstractSpinBox:hover {{ background:{CONTROL_HOVER}; }}
     QComboBox::drop-down {{ border:0; width:{FIELD_BUTTON_WIDTH}px; }}
