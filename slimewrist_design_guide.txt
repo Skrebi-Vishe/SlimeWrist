@@ -97,3 +97,8 @@ SetOverlayRaw/SetOverlayFromFile загружают асинхронно. Не �
 Уточнение автора 24.11: прежнее сложение трекер-часов отменено. Label «Время сеанса» на ПК и VR.
 Model._session_last/_session_online и total_online_seconds считают общий ход времени один раз.
 Замок — контур 2px, прозрачная середина; закрытый выделен голубым, без белого залитого блока.
+
+ЗАМОК LUCIDE (24 ноября): прежний самодельный контур удалён. Используются оригинальные
+lock/lock-open без keyhole, 22px, толщина исходного SVG 2px.
+SVG + ISC-лицензия + pinned commit/sha256 в icons/lucide; tools/build_lucide_icons.py → PNG-маски.
+Кнопка 48x48 и механизм блокировки не меняются.

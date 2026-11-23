@@ -1,0 +1,15 @@
+{
+  "project": "Lucide",
+  "commit": "c26ce5515667640ca2753e095ba319d225fc0d8d",
+  "license": "ISC",
+  "icons": {
+    "lock": {
+      "source": "https://raw.githubusercontent.com/lucide-icons/lucide/c26ce5515667640ca2753e095ba319d225fc0d8d/icons/lock.svg",
+      "sha256": "d2cfe60cac8deaef36442b5c8218c1e61abe18222784b2a370ea090d13fca840"
+    },
+    "lock-open": {
+      "source": "https://raw.githubusercontent.com/lucide-icons/lucide/c26ce5515667640ca2753e095ba319d225fc0d8d/icons/lock-open.svg",
+      "sha256": "f167153e8fec4008d6946f28035607636ed0b04dcfecdf58d7204db0b3d030f2"
+    }
+  }
+}

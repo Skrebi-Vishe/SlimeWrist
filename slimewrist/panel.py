@@ -370,17 +370,8 @@ def _lock_image(locked,hover=False,flash=False):
     fill=COL['pressed'] if flash else COL['hover'] if hover else COL['selected'] if locked else COL['tile']
     cv.rr((0,0,48,48),theme.RADIUS_CONTROL,fill=fill,outline=COL['tile_edge'])
     ink=COL['accent'] if locked else COL['ink']
-    # Match the 2 px outline weight of the other flat utility controls.
-    if locked:
-        cv.arc(24,20,6,180,360,ink,2)
-        cv.line([(18,20),(18,24)],ink,2)
-        cv.line([(30,20),(30,24)],ink,2)
-    else:
-        cv.arc(28,18,6,180,350,ink,2)
-        cv.line([(22,18),(22,24)],ink,2)
-    cv.rr((15,24,33,38),2,outline=ink,width=2)
-    cv.circle(24,30,1.2,fill=ink)
-    cv.line([(24,31),(24,33)],ink,1.5)
+    # Original Lucide lock/lock-open, rendered from pinned upstream SVGs.
+    _paste_icon(cv,'lucide_lock' if locked else 'lucide_lock_open',24,24,22,ink)
     return cv.img
 
 def add_lock_control(image,locked=False):
