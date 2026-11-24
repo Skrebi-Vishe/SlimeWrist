@@ -475,7 +475,7 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
         bc=COL['faint'] if battery is None else COL['red'] if battery<=low else COL['amber'] if battery<=40 else COL['green']
         cv.text((x+tw-12,cy+76),'—' if battery is None else f'{battery}%',font(17,'numeric'),bc,anchor='rm')
         fraction,caption=warmup_progress(row)
-        caption='Стабильно' if row.ready else 'Стабильность…' if fraction==1 else f'Прогрев {round(fraction*100)}%' if fraction else 'Нет оценки'
+        caption='Стабильно' if row.ready else 'Адаптация' if getattr(row,'thermal_phase','')=='adjusting' else 'Стабильность…' if fraction==1 else f'Прогрев {round(fraction*100)}%' if fraction else 'Нет оценки'
         cv.text((x+12,cy+103),caption,font(11),COL['faint'],anchor='lm')
         cv.text((x+tw-12,cy+103),'—' if offline else f'{row.online_min} мин',font(11,'numeric'),COL['faint'],anchor='rm')
         cv.rr((x+12,cy+116,x+tw-12,cy+120),2,fill=COL['control'])

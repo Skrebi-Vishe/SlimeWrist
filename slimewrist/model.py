@@ -27,10 +27,11 @@ BODY_NAMES = {
 }
 
 COLD_C = 15.0          # ниже этого BMI160 начинает новую температурную калибровку (прошивка v0.5.4)
-STARTUP_STILL = 30.0   # после включения любой IMU не трогаем до окончания стартовой калибровки
-MIN_WARMUP = 20 * 60.0 # минимальный прогрев перед игрой, с
+STARTUP_STILL = 30.0   # напоминание о неподвижности, не подтверждение калибровки прошивки
+MIN_WARMUP = 20 * 60.0 # минимальное время наблюдения, не гарантия готовности гироскопа
 WARM_WINDOW = 300.0    # окно оценки стабильности температуры, с
-WARM_RISE = 0.5        # если за окно температура выросла меньше чем на столько — прогрелся
+WARM_RISE = 0.5        # диапазон температуры для входа в стабильное состояние
+WARM_LEAVE = 0.8       # гистерезис: небольшое колебание у порога не меняет статус туда-сюда
 MAX_TEMP_GAP = 15.0   # длинный пропуск данных не подтверждает стабильность
 _GENERIC_TRACKER_NAME = re.compile(r"^[0-9a-f]{8,}$", re.IGNORECASE)
 _GENERIC_DISPLAY_NAME = re.compile(r"^tracker\s+[0-9a-f]{4,}$", re.IGNORECASE)
@@ -47,6 +48,7 @@ class Warmup:
         self.first_seen = None
         self.first_temp = None
         self.ready = False
+        self.has_been_stable = False
         self.was_online = False
         self.last_upd = None
         self.last_temp_upd = None
@@ -76,13 +78,15 @@ class Warmup:
         cut = now - WARM_WINDOW - 30
         while len(self.hist) > 2 and self.hist[0][0] < cut:
             self.hist.pop(0)
+        was_ready = self.ready
         self.ready = False
         if now - self.first_seen >= MIN_WARMUP and temp >= COLD_C:
             old = [sample for sample in self.hist if sample[0] <= now - WARM_WINDOW]
             if old:
                 start = old[-1][0]
                 temperatures = [value for stamp, value in self.hist if stamp >= start]
-                self.ready = max(temperatures) - min(temperatures) < WARM_RISE
+                self.ready = max(temperatures) - min(temperatures) < (WARM_LEAVE if was_ready else WARM_RISE)
+                self.has_been_stable |= self.ready
 
     def startup_left(self, now):
         if self.first_seen is None:
@@ -105,11 +109,12 @@ def _chart_history(history):
 
 
 class Row:
-    def __init__(self, t, name, state, color, temp_txt, online_min=0, ready=False, history=(), observed_seconds=0.):
+    def __init__(self, t, name, state, color, temp_txt, online_min=0, ready=False, history=(), observed_seconds=0., thermal_phase="initial"):
         self.t, self.name, self.state, self.color, self.temp_txt = t, name, state, color, temp_txt
         self.online_min, self.ready = online_min, ready
         self.history = _chart_history(history)
         self.observed_seconds = observed_seconds
+        self.thermal_phase = thermal_phase
 
 
 class Model:
@@ -181,18 +186,23 @@ class Model:
                 state, color = "холодный", "blue"
             elif t.temp is None:
                 state, color = "ждём температуру", "muted"
+            elif not w.hist or now-w.hist[-1][0]>MAX_TEMP_GAP:
+                state,color = "нет свежей температуры", "muted"
             elif w.ready:
                 state, color = f"стабильно · {w.minutes(now)} мин", "green"
             else:
                 minutes = w.minutes(now)
                 state = (f"греется {minutes}/{int(MIN_WARMUP // 60)} мин"
-                         if minutes < MIN_WARMUP // 60 else f"греется {minutes} мин")
+                         if minutes < MIN_WARMUP // 60 else "температура меняется" if w.has_been_stable else "ждём стабильности")
                 color = "amber"
             if t.battery is not None and t.battery <= low:
                 warns.append(("amber", f"{name}: заряд {t.battery} %"))
-            ready = w.ready and not cold_start and t.temp is not None and startup_left == 0
+            ready = w.ready and not cold_start and t.temp is not None and startup_left == 0 and bool(w.hist) and now-w.hist[-1][0]<=MAX_TEMP_GAP
+            w.has_been_stable |= ready
+            phase = "stable" if ready else "initial" if w.minutes(now)<MIN_WARMUP//60 else "adjusting" if w.has_been_stable else "settling"
+            if color=="muted":phase="no_data"
             rows.append(Row(t, name, state, color, temp_txt, w.minutes(now), ready, w.hist,
-                            max(0., now - w.first_seen) if w.first_seen is not None else 0.))
+                            max(0., now - w.first_seen) if w.first_seen is not None else 0., phase))
         if offline:
             if len(offline) <= 2:
                 for n in offline:

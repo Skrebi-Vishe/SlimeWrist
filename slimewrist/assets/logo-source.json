@@ -1,9 +1,9 @@
 {
   "source": "Logo supplied by the owner: Мягкое неоновое облако-логотип.png",
   "source_sha256": "078f8cc893772786c122452b758f69c5e31b8005c9a6fb00494ecca88aaa2be8",
-  "preparation": "Built-in image_gen: transparent background extraction, then deterministic PNG/ICO size conversion. No new symbol designed.",
+  "preparation": "Original owner RGB image clipped by a smooth code-native SVG silhouette. Jagged AI alpha is no longer used.",
   "prompt": "Preserve the supplied two-piece neon cloud logo, its silhouette, proportions and magenta-purple-blue-cyan gradient. Remove the white backdrop and floor shadow. Transparent background, no lettering or new objects.",
-  "master": "logo-transparent-master.png",
+  "master": "logo-smooth.svg",
   "png": "logo.png",
   "windows_icon": "../slimewrist.ico",
   "ico_sizes": [
@@ -18,5 +18,5 @@
     128,
     256
   ],
-  "framing": "Empty alpha margins trimmed; two-piece symbol fitted to 464x464 within 512x512. Original alpha/colors preserved during format conversion."
+  "framing": "730x730 viewBox; original two-piece mark; no floor shadow."
 }

@@ -7,8 +7,11 @@ from .model import MIN_WARMUP, MAX_TEMP_GAP
 
 
 def warmup_progress(row):
+    phase=getattr(row,'thermal_phase','initial')
+    if phase=='no_data':return 0., 'Нет свежих данных'
     if row.state == 'нет связи' or row.color in ('blue', 'red', 'muted'):
         return 0., 'Нет оценки' if row.state != 'нет связи' else 'Не подключён'
+    if phase=='adjusting':return 1., 'Температура меняется'
     if row.ready:
         return 1., 'Температура стабильна'
     seconds = getattr(row, 'observed_seconds', row.online_min * 60)

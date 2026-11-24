@@ -563,17 +563,17 @@ class Window(QMainWindow):
         self.updated = label("","muted")
         header.addWidget(self.updated)
         layout.addLayout(header)
-        self.subtitle = label("Температура, заряд и готовность к игре.","muted")
+        self.subtitle = label("Температура, заряд и состояние трекеров.","muted")
         self.subtitle.hide()
         self.summary_panel = QFrame()
         self.summary_panel.setObjectName("summaryPanel")
         summary = QHBoxLayout(self.summary_panel)
         summary.setContentsMargins(8,0,8,0)
         summary.setSpacing(8)
-        self.stats = [Summary(title) for title in ("На связи","Прогреты","Время сеанса")]
+        self.stats = [Summary(title) for title in ("На связи","Стабильно","Время сеанса")]
         for item in self.stats:
             summary.addWidget(item,1)
-        self.stats[1].setToolTip("Оценка по времени и температуре; не подтверждает калибровку гироскопа.")
+        self.stats[1].setToolTip("Текущая стабильность температуры. После надевания она может измениться. Не подтверждает калибровку гироскопа.")
         layout.addWidget(self.summary_panel)
         self.alert = QFrame()
         self.alert.setObjectName("notice")
@@ -676,8 +676,8 @@ class Window(QMainWindow):
         help_box.setSpacing(16)
         help_box.addWidget(label("Как пользоваться","heading"))
         for title,text in (("Подключение","Запустите SlimeVR Server. Для панели на запястье подключите шлем и запустите SteamVR."),
-                           ("Прогрев","Оставьте трекеры неподвижными. Состояние на карточке — оценка прогрева, не подтверждение калибровки гироскопа."),
-                           ("Перед игрой","Встаньте ровно и выполните полный сброс. Затем Body в позе лыжника и Feet, если есть трекеры стоп."),
+                           ("Прогрев и надевание","Первые 30 секунд — напоминание о неподвижности, не подтверждение калибровки. После надевания температура может снова измениться: это адаптация, а не новый отсчёт 20 минут. Надпись «стабильно» относится к температуре сейчас и не гарантирует отсутствие дрейфа."),
+                           ("Перед игрой","После надевания дождитесь, пока температура перестанет заметно меняться. Затем встаньте ровно: полный сброс → Body в позе лыжника → Feet, если есть трекеры стоп. Эти команды не заменяют калибровку IMU."),
                            ("Во время игры","Горизонтальный сброс исправляет направление. Пауза временно приостанавливает трекинг."),
                            ("Панель на запястье","В настройках выберите руку, размер, появление и способ нажатия. Перемещение панели рукой доступно внутри VR.")):
             card = QFrame()
@@ -897,7 +897,7 @@ class Window(QMainWindow):
         total=self.panel.model.total_online_seconds
         complete = bool(connected and rows and ready == len(rows))
         self.stats[0].update_value(f"{online} / {len(rows)}" if rows else "0", "трекеров на связи" if rows else "трекеров пока нет")
-        self.stats[1].update_value(f"{ready} / {len(rows)}" if rows else "—", "температура стабильна" if complete else "ожидание трекеров" if not rows else "завершили прогрев")
+        self.stats[1].update_value(f"{ready} / {len(rows)}" if rows else "—", "температура стабильна" if complete else "ожидание трекеров" if not rows else "температура стабильна сейчас")
         self.stats[2].update_value(duration_text(total) if online or total else "—", "Время, пока хотя бы один трекер на связи")
         self.stats[2].setToolTip("Время сеанса с запуска SlimeWrist: идёт, пока на связи хотя бы один физический трекер. Одновременная работа нескольких трекеров считается один раз. Когда все отключены, отсчёт стоит; при переподключении продолжается.")
         if not connected:
@@ -911,9 +911,9 @@ class Window(QMainWindow):
         elif paused:
             status, title, detail, color = "Трекинг на паузе", "Передача движений приостановлена", "Нажмите «Продолжить трекинг», когда будете готовы.", AMBER
         elif complete:
-            status, title, detail, color = "Прогрев завершён", "Температура трекеров стабильна", "Теперь можно выполнить сброс и калибровку крепления.", GREEN
+            status, title, detail, color = "Температура стабильна", "Температура трекеров стабильна сейчас", "После надевания проверьте её ещё раз: тело может дополнительно нагреть датчики. Это не сигнал завершения калибровки гироскопа.", GREEN
         else:
-            status, title, detail, color = "Идёт прогрев", "Подготовка трекеров", "В начале оставьте трекеры неподвижными. Состояние каждого отображается в его строке.", AMBER
+            status, title, detail, color = "Стабилизация температуры", "Подготовка трекеров", "Начальный прогрев и изменение температуры после надевания — разные этапы. Повторный отсчёт 20 минут не запускается.", AMBER
         if self.panel.cfg.error:
             title, detail, color = "Проверьте настройки", self.panel.cfg.error, RED
         self.status.setText("●  " + status)

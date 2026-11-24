@@ -1,9 +1,9 @@
 """Compact, accessible desktop navigation with inset selection."""
 from PySide6.QtCore import Qt, QRect, QRectF
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap, QImage
 from PySide6.QtWidgets import QPushButton, QWidget
 from .desktop_style import icon
-from .branding import ASSETS
+from .branding import ASSETS, logo_image
 from .theme import ACCENT, ACCENT_HOVER, SECONDARY, WHITE, NAV_ACTIVE, NAV_HOVER
 
 
@@ -15,14 +15,24 @@ class WatchMark(QWidget):
         self.setAccessibleName('Логотип SlimeWrist')
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._logo=QPixmap(str(ASSETS/'logo.png'))
+        self._logo_dpr=None
         if self._logo.isNull():
             raise RuntimeError('Missing SlimeWrist logo asset')
 
     def paintEvent(self,event):
+        dpr=self.devicePixelRatioF()
+        if self._logo_dpr!=dpr:
+            pixels=max(1,round(40*dpr))
+            prepared=logo_image(pixels)
+            raw=prepared.tobytes()
+            image=QImage(raw,pixels,pixels,pixels*4,QImage.Format.Format_RGBA8888)
+            self._logo=QPixmap.fromImage(image.copy())
+            self._logo.setDevicePixelRatio(dpr)
+            self._logo_dpr=dpr
         painter=QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         if not self.isEnabled():painter.setOpacity(.45)
-        painter.drawPixmap(self.rect(),self._logo)
+        painter.drawPixmap(0,0,self._logo)
         painter.end()
 
 

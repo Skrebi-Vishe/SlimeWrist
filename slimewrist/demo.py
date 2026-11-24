@@ -63,7 +63,7 @@ def build_panel():
     now = time.time()
     B = S.BodyPart
     specs = [(B.CHEST,32.6,94,28),(B.HIP,31.4,82,26),
-             (B.LEFT_UPPER_LEG,29.2,68,12),(B.RIGHT_UPPER_LEG,27.8,76,8),
+             (B.LEFT_UPPER_LEG,29.2,68,12),(B.RIGHT_UPPER_LEG,27.8,76,28),
              (B.LEFT_LOWER_LEG,14.4,52,2),(B.RIGHT_LOWER_LEG,31.1,16,24),
              (B.LEFT_FOOT,22.4,87,.2),(B.RIGHT_FOOT,30.2,64,18)]
     panel = Panel.__new__(Panel)
@@ -92,6 +92,7 @@ def build_panel():
         warm.last_upd = now
         warm.last_temp_upd = now
         warm.ready = i in (0,1,5)
+        warm.has_been_stable = warm.ready or i == 3
         panel.model.warm[tracker.key] = warm
 
     panel.model.total_online_seconds=28*60
