@@ -38,6 +38,11 @@ def load_fonts():
             _families.append(families[0] if families else 'Segoe UI')
     return _families
 
+def brand_family():
+    """The display face is reserved for the product name, not telemetry values."""
+    families = load_fonts()
+    return families[1] if len(families) > 1 else 'Segoe UI'
+
 @lru_cache(maxsize=128)
 def icon(name, color=SECONDARY, size=18):
     pm = QPixmap(size * 2, size * 2)
@@ -75,7 +80,7 @@ def stylesheet():
     QMainWindow, QFrame#frame, QWidget#content, QWidget#scrollBody, QWidget#pageViewport {{ background:transparent; border:0; }}
     QDialog {{ background:{BG}; }}
     QLabel {{ background:transparent; border:0; }}
-    QLabel#brand {{ color:{WHITE}; font-size:17px; font-weight:600; letter-spacing:.3px; }}
+    QLabel#brand {{ color:{WHITE}; font-family:'{brand_family()}'; font-size:18px; font-weight:600; letter-spacing:.2px; }}
     QLabel#heading {{ color:{WHITE}; font-size:28px; font-weight:600; }}
     QLabel#section {{ color:{SECONDARY}; font-size:15px; font-weight:600; }}
     QLabel#muted, QLabel#settingHint {{ color:{MUTED}; font-size:12px; }}

@@ -43,6 +43,7 @@ _FONT_FILES = {
     "regular": ["segoeui.ttf", "arial.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"],
     "numeric": ["consola.ttf", "DejaVuSansMono.ttf", "LiberationMono-Regular.ttf"],
     "semibold": ["seguisb.ttf", "segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"],
+    "brand": ["outfit-semibold.ttf", "seguisb.ttf", "segoeuib.ttf", "arialbd.ttf"],
 }
 _FONT_DIRS = [os.path.join(os.environ.get("WINDIR", "C:\\Windows"), "Fonts"),
               "/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/truetype/liberation",
@@ -418,8 +419,8 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
     _background(cv,background_alpha(cfg))
     regions = []
     from .branding import logo_image
-    cv.img.alpha_composite(logo_image(40*K),(PAD*K,12*K))
-    cv.text((PAD+48,32),'SlimeWrist',font(24,'semibold'),COL['ink'],anchor='lm')
+    cv.img.alpha_composite(logo_image(48*K),(PAD*K,8*K))
+    cv.text((PAD+58,32),'SlimeWrist',font(24,'brand'),COL['ink'],anchor='lm')
     if cfg.get('clock',True):
         cv.text((W-PAD-176,32),time.strftime('%H:%M',time.localtime(now)),font(CLOCK_SIZE,'numeric'),COL['ink'],anchor='rm')
     for bid,name,x in (('lock','lock',W-PAD-164),('hide','eye',W-PAD-106),('settings','gear',W-PAD-48)):

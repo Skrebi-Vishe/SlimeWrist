@@ -501,7 +501,7 @@ class Window(QMainWindow):
         self.titlebar.setObjectName("appBar")
         self.titlebar.setFixedHeight(56)
         bar = QHBoxLayout(self.titlebar)
-        bar.setContentsMargins(24,0,0,0)
+        bar.setContentsMargins(20,0,0,0)
         bar.setSpacing(8)
         bar.addWidget(WatchMark())
         self.brand = label("SlimeWrist","brand")
