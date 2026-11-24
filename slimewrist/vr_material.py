@@ -163,7 +163,10 @@ class VRAmbient:
         try:
             values=self.gpu.field(self.mirror,crop,mask)
             color=scene_field(values,crop,panel,head,self.eye,self.projection,float(self.owner.cfg['width_m']),self.size[1]/self.size[0]) if values else None
-            color=smooth(self.rgb,color)
+            # Follow a moved panel over a short, calm transition instead of
+            # snapping to every new scene sample. At 20 Hz this is roughly a
+            # quarter-second visual response and avoids VR flicker.
+            color=smooth(self.rgb,color,factor=.18)
             if color is not None and color!=self.rgb:
                 self.rgb=color
                 self.owner.cfg._ambient_field=color
