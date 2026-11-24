@@ -20,7 +20,7 @@ GAP = 12
 CLOCK_SIZE = 32
 BTN_D = 64
 BTN_H = 56     # кнопки сброса
-BTN_H2 = 46    # пауза и «скрыть»
+BTN_H2 = 48    # пауза и «скрыть»
 
 COL = {
     "top": theme.rgba(theme.BG)[:3], "bottom": theme.rgba(theme.BG_BOTTOM)[:3],

@@ -241,14 +241,14 @@ def render_move(cfg, hover=None, flash=None, now=None):
     y = 86
     cv.rr((PAD, y, W - PAD, y + 3 * 52 + 12), theme.RADIUS_CARD, fill=COL["tile"], bottom=COL["tile_bottom"], outline=COL["tile_edge"])
     for i, (n, txt) in enumerate(steps):
-        cy = y + 32 + i * 52
+        cy = y + 32 + i * 56
         cv.circle(PAD + 34, cy, 15, fill=ACCENT_BG, outline=ACCENT_EDGE, width=1.2)
         cv.text((PAD + 34, cy), n, font(16, "semibold"), COL["ink"], anchor="mm")
         cv.text((PAD + 62, cy), txt, font(17, "semibold"), COL["ink"], anchor="lm")
-    y += 3 * 52 + 12 + 16
+    y += 3 * 56 + 12 + 16
     cv.text((W / 2, y + 8), "Можно сколько угодно раз — пока не нажмёте «Готово».",
             font(14), COL["muted"], anchor="mm")
-    y += 30
+    y += 32
     half = (W - 2 * PAD - 10) / 2
     for i, (rid, txt, on) in enumerate((("move_done", "Готово", True), ("move_reset", "Стандартное место", False))):
         box = (PAD + i * (half + 10), y, PAD + i * (half + 10) + half, y + 60)

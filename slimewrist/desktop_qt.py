@@ -693,7 +693,7 @@ class Window(QMainWindow):
         self.stack.addWidget(self.help_page)
         statusbar = QFrame()
         statusbar.setObjectName("statusbar")
-        statusbar.setFixedHeight(30)
+        statusbar.setFixedHeight(32)
         status_layout = QHBoxLayout(statusbar)
         status_layout.setContentsMargins(20,0,20,0)
         self.status = label("","statusText")
