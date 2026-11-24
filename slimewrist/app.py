@@ -189,7 +189,7 @@ def run_vr():
     log = print
     lower_priority()
     panel = Panel(cfg, log)
-    panel.data_interval = 3.0       # в VR: новые данные трекеров — не чаще раза в 3 секунды
+    panel.data_interval = 1.0       # видимая VR-панель: свежая телеметрия примерно раз в секунду
     state = {"ov": None, "attempts": 0, "next_try": 0.0, "errors": 0, "last_hover": None, "next_draw": 0.0, "fine": False}
 
     monitor = ProcessMonitor(_steamvr_has_headset)
@@ -269,6 +269,9 @@ def run_vr():
             if press:
                 panel.press(press, hide_cb=ov.hide_by_user,regions=getattr(ov,"presented_regions",None))
             if panel.urgent or now >= state["next_draw"]:
+                # Скрытая панель обновляется реже; при показе состояние и температура
+                # остаются отзывчивыми. Очередь OpenVR хранит только последний кадр.
+                panel.data_interval = 1.0 if ov.visible else 3.0
                 image = panel.draw(compose=False)
                 if image is not None:
                     upload(image)
