@@ -88,6 +88,10 @@ class WristOverlay:
         self.hl_cur = None            # какая подсветка сейчас видна
         self.hl_enabled = True
         self.beam_tex = None
+        self.notification = None
+        self._notification_until = 0.0
+        self._notification_seen = set()
+        self._notification_active = set()
         self.hl_placed.clear()
         self._was_facing = True
         self.move_mode = False        # режим «переместить панель рукой»
@@ -102,6 +106,10 @@ class WristOverlay:
             self.ov.setOverlaySortOrder(self.beam, 13)
         except Exception as e:          # без курсора и подсветки панель всё равно работает
             log(f"Курсор/подсветка недоступны: {e}")
+        try:
+            self._make_notification()
+        except Exception as e:
+            log(f"Уведомления VR недоступны: {e}")
         self.apply_config(cfg)
 
     @property
@@ -291,6 +299,74 @@ class WristOverlay:
         img.save(path, compress_level=1)
         self._file_uploads.setdefault(handle,[]).append(path)
         self.ov.setOverlayFromFile(handle, path)
+
+    def _make_notification(self):
+        """Create a small non-interactive head-relative notification layer.
+
+        It is independent from the wrist panel, so a head turn or upside-down
+        pose cannot move the notice out of view. The overlay is narrow and
+        short-lived to keep the game view unobstructed.
+        """
+        self.notification = self.ov.createOverlay('slimewrist.notification', 'SlimeWrist — уведомления')
+        self.ov.setOverlaySortOrder(self.notification, 20)
+        self.ov.setOverlayInputMethod(self.notification, openvr.VROverlayInputMethod_None)
+        self.ov.setOverlayWidthInMeters(self.notification, 0.64)
+        self.ov.setOverlayAlpha(self.notification, 0.96)
+        self._place_notification()
+
+    def _place_notification(self):
+        handle = getattr(self, 'notification', None)
+        if handle is None:
+            return
+        mat = openvr.HmdMatrix34_t()
+        # SteamVR/OpenVR coordinates: below the HMD and about one metre ahead.
+        # The narrow width and low position keep the central game view clear.
+        values = ((1., 0., 0., 0.), (0., 1., 0., -0.34), (0., 0., 1., -0.95))
+        for i in range(3):
+            for j in range(4):
+                mat.m[i][j] = values[i][j]
+        self.ov.setOverlayTransformTrackedDeviceRelative(
+            handle, openvr.k_unTrackedDeviceIndex_Hmd, mat)
+
+    def _notification_image(self, title, detail, color):
+        from .panel import Canvas, COL, font
+        cv = Canvas(900, 112)
+        cv.rr((2, 2, 898, 110), 12, fill=(24, 31, 44, 245), outline=(255, 255, 255, 22))
+        cv.circle(34, 56, 10, fill=color)
+        cv.text((60, 38), title, font(22, 'semibold'), COL['ink'])
+        cv.text((60, 77), cv.fit(detail, font(18), 810), font(18), COL['muted'])
+        return cv.final()
+
+    def update_notifications(self, rows):
+        """Show only newly raised important conditions; never spam each telemetry tick."""
+        now = time.monotonic()
+        active = {}
+        low = int(self.cfg.get('low_battery', 20))
+        for row in rows or ():
+            key_name = row.name or 'Трекер'
+            if row.state == 'нет связи':
+                active[f'link:{key_name}'] = ('Нет связи', key_name, (244, 149, 152, 255), 0)
+            elif row.t.battery is not None and row.t.battery <= low:
+                active[f'battery:{key_name}'] = ('Низкий заряд', f'{key_name} · {row.t.battery} %', (240, 193, 122, 255), 1)
+            elif getattr(row, 'thermal_phase', '') == 'adjusting':
+                active[f'thermal:{key_name}'] = ('Температура меняется', f'{key_name} · дайте датчику стабилизироваться', (240, 193, 122, 255), 2)
+        keys = set(active)
+        self._notification_seen.intersection_update(keys)
+        new = [key for key in keys - self._notification_seen]
+        self._notification_seen.update(keys)
+        self._notification_active = keys
+        if self.notification is None:
+            return
+        if self._notification_until and now >= self._notification_until:
+            self.ov.hideOverlay(self.notification)
+            self._notification_until = 0.0
+        if new:
+            key = min(new, key=lambda value: active[value][3])
+            title, detail, color, _ = active[key]
+            self._upload(self.notification, self._notification_image(title, detail, color))
+            self._place_notification()
+            self.ov.showOverlay(self.notification)
+            self._notification_until = now + 6.0
 
     def _make_cursor(self):
         from PIL import Image, ImageDraw
@@ -729,6 +805,8 @@ class WristOverlay:
         # Once cached auxiliary textures load, no polling of dozens of inactive
         # highlight overlays at 90 Hz. Only panels and outstanding uploads.
         handles=list(self.handles)+list(self._raw_buffers)
+        if getattr(self, 'notification', None) is not None:
+            handles.append(self.notification)
         handles += [h for h,files in getattr(self,'_file_uploads',{}).items() if files]
         for h in dict.fromkeys(handles):
             while self.ov.pollNextOverlayEvent(h, ev)[0]:
@@ -795,7 +873,7 @@ class WristOverlay:
         self._raw_buffers.clear()
         self._aux_queued.clear()
         try:
-            for h in (self.cursor, self.beam, *self.hl_pool.values(), *self.handles):
+            for h in (self.cursor, self.beam, self.notification, *self.hl_pool.values(), *self.handles):
                 if h is not None:
                     try:
                         self.ov.destroyOverlay(h)

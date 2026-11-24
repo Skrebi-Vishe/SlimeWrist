@@ -22,6 +22,20 @@ def overlay(loaded=True,visible=True):
 
 
 class TestOverlayDelivery(unittest.TestCase):
+    def test_head_notification_is_one_shot_and_priority_ordered(self):
+        from types import SimpleNamespace
+        ov=overlay(); ov.notification=200; ov._notification_until=0.; ov._notification_seen=set(); ov._notification_active=set()
+        ov._upload=Mock(); ov._place_notification=Mock()
+        row=SimpleNamespace(name='Правая голень',state='стабильно',thermal_phase='stable',
+                            t=SimpleNamespace(battery=19))
+        ov.update_notifications([row])
+        self.assertEqual(ov._upload.call_count,1)
+        ov.update_notifications([row])
+        self.assertEqual(ov._upload.call_count,1)
+        ov.update_notifications([])
+        ov.update_notifications([row])
+        self.assertEqual(ov._upload.call_count,2)
+
     def test_delayed_runtime_keeps_old_image_and_geometry_even_after_timeout(self):
         ov=overlay();regions=(((20,700,200,760),'yaw'),)
         with patch('slimewrist.overlay.time.monotonic',return_value=10.):

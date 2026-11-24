@@ -33,6 +33,8 @@ class Panel:
         self.vr_locked = False
         self.event_history = []
         self._last_event = ""
+        self.last_rows = ()
+        self.last_warns = ()
 
     def draw(self, hover_xy=None, force=False, compose=True):
         """Нарисовать, если что-то изменилось. Вернуть картинку или None.
@@ -49,6 +51,7 @@ class Panel:
         else:
             trackers, connected, paused, reset = self.client.snapshot()
             rows, warns = self.model.build(trackers, now)
+            self.last_rows, self.last_warns = tuple(rows), tuple(warns)
             if self.cfg.error:
                 warns.insert(0, ("red", self.cfg.error))
             left = round(max(0, reset[1] - now)) if reset else None
@@ -288,6 +291,8 @@ def run_vr():
                 if image is not None:
                     upload(image)
                 state["next_draw"] = now + (0.7 if ov.visible else 3.0)
+            if hasattr(ov, 'update_notifications'):
+                ov.update_notifications(getattr(panel, 'last_rows', ()))
             if panel.flash and time.time() > panel.flash_until:
                 panel.flash = None
             hov = panel.hit(ov.hover_xy(),regions=getattr(ov,"presented_regions",None))
