@@ -119,15 +119,22 @@ class WristOverlay:
     # ---------- настройки ----------
     def apply_config(self, cfg):
         self.cfg = cfg
-        # Keep the original opaque material and let SteamVR draw its own ray.
-        # A second custom beam can disagree with SteamVR's controller ray.
-        self.material = None
+        # The optional material samples the scene into the panel texture itself;
+        # it never creates a second visible background overlay.
+        if cfg.get('vr_background','solid')=='soft' and not getattr(self,'material_attempted',False):
+            self.material_attempted=True
+            try:
+                from .vr_material import VRAmbient
+                self.material=VRAmbient(self)
+            except Exception as exc:
+                self.log(f'Адаптивный градиент VR недоступен: {exc}. Использую обычный фон.')
+        material=getattr(self,'material',None)
+        if material is not None:material.configure()
         cfg.gpu_material=False
-        cfg._ambient_field=None
+        if cfg.get('vr_background','solid')!='soft':
+            cfg._ambient_field=None
         cfg._ambient_revision=getattr(cfg,'_ambient_revision',0)+1
-        # Keep user configuration untouched; this runtime deliberately uses
-        # the opaque fallback and the SlimeWrist beam while the dashboard is closed.
-        laser = False
+        laser = bool(cfg.get('laser', False))
         for h in self.handles:
             self.ov.setOverlayWidthInMeters(h, float(cfg["width_m"]))
             self.ov.setOverlayInputMethod(
