@@ -413,6 +413,9 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
     if adapting and not any(color == 'red' for color, _ in warns):
         notice = 'Температура изменилась после надевания · дождитесь стабилизации'
         warning_lines = probe.wrap(notice, font(14), inner-40) + warning_lines
+    elif adapting:
+        notice = 'Температура изменилась после надевания · дождитесь стабилизации'
+        warning_lines += probe.wrap(notice, font(14), inner-40)
     wh = 24+20*len(warning_lines)+12 if warning_lines else 0
     compact = bool(cfg.get('vr_compact', False))
     tile_h = 124 if compact else 160
