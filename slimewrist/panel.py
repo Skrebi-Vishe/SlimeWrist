@@ -245,22 +245,32 @@ def background_alpha(cfg):
     return 0 if cfg.get("vr_background","soft")=="soft" and getattr(cfg,"gpu_material",False) else 255
 
 
-def _background(cv,alpha=218):
-    key = (cv.img.size,alpha)
+def _background(cv,alpha=218,tint=None):
+    tint_key = tuple(getattr(tint, 'colors', ())) if tint is not None else None
+    key = (cv.img.size,alpha,tint_key)
     if key not in _BG_CACHE:
         tmp = Canvas(cv.w, cv.h)
-        _background_draw(tmp,alpha)
+        _background_draw(tmp,alpha,tint)
         _BG_CACHE.clear()
         _BG_CACHE[key] = tmp.img
     cv.img.paste(_BG_CACHE[key])
 
 
-def _background_draw(cv,alpha=218):
+def _background_draw(cv,alpha=218,tint=None):
     """Вертикальный градиент, обрезанный по скруглённому прямоугольнику, плюс светлая кромка."""
     w, h = cv.img.size
     grad = Image.new("RGBA",(1,h))
     grad.putdata([theme.background_rgb(y/K)+(alpha,) for y in range(h)])
     grad = grad.resize((w, h))
+    if tint is not None and getattr(tint, 'colors', None):
+        light = Image.new('RGB',(6,4))
+        light.putdata([tuple(int(max(0,min(255,c))) for c in color) for color in tint.colors])
+        light = light.resize((w,h),Image.Resampling.BICUBIC)
+        # A restrained wash keeps the original material and text contrast while
+        # carrying the scene hue directly in the panel texture.
+        grad = Image.blend(grad.convert('RGB'), light, .12).convert('RGBA')
+        if alpha != 255:
+            grad.putalpha(alpha)
     mask = Image.new("L", (w, h), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=4 * K, fill=255)
     cv.img.paste(grad, (0, 0), mask)
@@ -424,7 +434,7 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
     top = 168
     H = top+wh+tiles_h+184+PAD
     cv = Canvas(W,H)
-    _background(cv,background_alpha(cfg))
+    _background(cv,background_alpha(cfg),getattr(cfg,'_ambient_field',None))
     regions = []
     from .branding import logo_image
     cv.img.alpha_composite(logo_image(48*K),(PAD*K,8*K))

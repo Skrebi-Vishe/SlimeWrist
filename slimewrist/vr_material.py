@@ -80,21 +80,23 @@ class VRAmbient:
         self.projection=owner.sys.getProjectionRaw(openvr.Eye_Left)
         try:
             self.gpu=GPU(owner.sys.getDXGIOutputInfo())
-            self.handle=self.ov.createOverlay('slimewrist.material','SlimeWrist — фон')
-            self.ov.setOverlaySortOrder(self.handle,8)
-            self.ov.setOverlayInputMethod(self.handle,openvr.VROverlayInputMethod_None)
+            # Scene colour is composited into the opaque panel texture. A
+            # second OpenVR overlay used to cause a visible edge/flicker when
+            # the compositor was late, especially through Virtual Desktop.
+            self.handle=None
             self.configure()
-            self.present()
         except Exception:
             self.close()
             raise
 
     def configure(self):
         self.enabled=self.owner.cfg.get('vr_background','soft')=='soft'
-        self.ov.setOverlayWidthInMeters(self.handle,float(self.owner.cfg['width_m']))
-        if not self.enabled:self.visible(False)
+        if self.handle is not None:
+            self.ov.setOverlayWidthInMeters(self.handle,float(self.owner.cfg['width_m']))
+            if not self.enabled:self.visible(False)
 
     def attach(self,hand,relative):
+        if self.handle is None:return
         key=(hand,tuple(v for row in relative for v in row))
         if key==self._transform_key:return
         value=openvr.HmdMatrix34_t()
@@ -104,12 +106,14 @@ class VRAmbient:
         self._transform_key=key
 
     def visible(self,on):
+        if self.handle is None:return
         want=bool(on and self.enabled)
         if want!=self.shown:
             (self.ov.showOverlay if want else self.ov.hideOverlay)(self.handle)
             self.shown=want
 
     def present(self):
+        if self.handle is None:return
         pointer=self.gpu.background(self.size,self.rgb)
         texture=openvr.Texture_t()
         texture.handle=C.c_void_p(pointer)
@@ -161,7 +165,9 @@ class VRAmbient:
             color=scene_field(values,crop,panel,head,self.eye,self.projection,float(self.owner.cfg['width_m']),self.size[1]/self.size[0]) if values else None
             color=smooth(self.rgb,color)
             if color is not None and color!=self.rgb:
-                self.rgb=color;self.present()
+                self.rgb=color
+                self.owner.cfg._ambient_field=color
+                self.owner.cfg._ambient_revision=getattr(self.owner.cfg,'_ambient_revision',0)+1
         except Exception as exc:
             self.fail(exc)
 
