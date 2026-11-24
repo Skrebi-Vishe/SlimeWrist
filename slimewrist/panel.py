@@ -409,8 +409,13 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
     warning_lines = probe.wrap(warns[0][1],font(14),inner-40) if warns else []
     if len(warns)>1:
         warning_lines.append(f'Ещё {len(warns)-1} · смотрите карточки трекеров')
+    adapting = [row for row in rows if getattr(row, 'thermal_phase', '') == 'adjusting']
+    if adapting and not any(color == 'red' for color, _ in warns):
+        notice = 'Температура изменилась после надевания · дождитесь стабилизации'
+        warning_lines = probe.wrap(notice, font(14), inner-40) + warning_lines
     wh = 24+20*len(warning_lines)+12 if warning_lines else 0
-    tile_h = 160
+    compact = bool(cfg.get('vr_compact', False))
+    tile_h = 124 if compact else 160
     count = (len(rows)+COLS-1)//COLS
     tiles_h = count*tile_h+max(0,count-1)*GAP if rows else 88
     top = 168
@@ -437,6 +442,9 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
     state_color=COL['red'] if not connected else COL['amber'] if paused else COL['green']
     state='Нет связи со SlimeVR' if not connected else 'Трекинг на паузе' if paused else 'SlimeVR подключён'
     if locked:state='Заблокировано · нажмите замок для управления'
+    event_text = getattr(cfg, '_last_event', '')
+    if event_text and not locked:
+        state += ' · ' + event_text
     cv.circle(PAD+4,76,6,fill=_alpha(state_color,24))
     cv.circle(PAD+4,76,3,fill=state_color)
     cv.text((PAD+18,76),state,font(14),COL['muted'],anchor='lm')
@@ -465,24 +473,30 @@ def render(rows, warns, connected, paused, reset, cfg, hover=None, flash=None, n
         offline=row.state=='нет связи'
         c=COL.get(row.color,COL['faint'])
         cv.rr((x,cy,x+tw,cy+tile_h),theme.RADIUS_CARD,fill=COL['tile'],bottom=COL['tile_bottom'],outline=COL['tile_edge'])
-        _paste_icon(cv,_body_icon(row.t.body_part) or 'warning',x+20,cy+23,18,COL['faint'] if offline else COL['ink'])
-        cv.text((x+36,cy+23),cv.fit(row.name,font(14,'semibold'),tw-46),font(14,'semibold'),COL['ink'],anchor='lm')
-        cv.circle(x+14,cy+47,6,fill=_alpha(c,24));cv.circle(x+14,cy+47,2.5,fill=c)
+        head_y = 20 if compact else 23
+        state_y = 42 if compact else 47
+        temp_y = 70 if compact else 76
+        caption_y = 93 if compact else 103
+        bar_y = 106 if compact else 116
+        _paste_icon(cv,_body_icon(row.t.body_part) or 'warning',x+20,cy+head_y,18,COL['faint'] if offline else COL['ink'])
+        cv.text((x+36,cy+head_y),cv.fit(row.name,font(14,'semibold'),tw-46),font(14,'semibold'),COL['ink'],anchor='lm')
+        cv.circle(x+14,cy+state_y,6,fill=_alpha(c,24));cv.circle(x+14,cy+state_y,2.5,fill=c)
         state='Стабильно' if row.ready else row.state or 'Нет данных'
-        cv.text((x+25,cy+47),cv.fit(state,font(12),tw-35),font(12),c,anchor='lm')
+        cv.text((x+25,cy+state_y),cv.fit(state,font(12),tw-35),font(12),c,anchor='lm')
         temperature='—' if offline or not row.temp_txt else row.temp_txt.replace('.',',')+'C'
-        cv.text((x+12,cy+76),temperature,font(21,'numeric'),COL['ink'],anchor='lm')
+        cv.text((x+12,cy+temp_y),temperature,font(20 if compact else 21,'numeric'),COL['ink'],anchor='lm')
         battery=None if offline else row.t.battery
         bc=COL['faint'] if battery is None else COL['red'] if battery<=low else COL['amber'] if battery<=40 else COL['green']
-        cv.text((x+tw-12,cy+76),'—' if battery is None else f'{battery}%',font(17,'numeric'),bc,anchor='rm')
+        cv.text((x+tw-12,cy+temp_y),'—' if battery is None else f'{battery}%',font(16 if compact else 17,'numeric'),bc,anchor='rm')
         fraction,caption=warmup_progress(row)
         caption='Стабильно' if row.ready else 'Адаптация' if getattr(row,'thermal_phase','')=='adjusting' else 'Стабильность…' if fraction==1 else f'Прогрев {round(fraction*100)}%' if fraction else 'Нет оценки'
-        cv.text((x+12,cy+103),caption,font(11),COL['faint'],anchor='lm')
-        cv.text((x+tw-12,cy+103),'—' if offline else f'{row.online_min} мин',font(11,'numeric'),COL['faint'],anchor='rm')
-        cv.rr((x+12,cy+116,x+tw-12,cy+120),2,fill=COL['control'])
-        if fraction>0:cv.rr((x+12,cy+116,x+12+(tw-24)*fraction,cy+120),2,fill=c)
-        _trace(cv,(x+12,cy+132,x+tw-12,cy+148),getattr(row,'history',()),c)
-    y+=tiles_h+24
+        cv.text((x+12,cy+caption_y),caption,font(10 if compact else 11),COL['faint'],anchor='lm')
+        cv.text((x+tw-12,cy+caption_y),'—' if offline else f'{row.online_min} мин',font(10 if compact else 11,'numeric'),COL['faint'],anchor='rm')
+        cv.rr((x+12,cy+bar_y,x+tw-12,cy+bar_y+4),2,fill=COL['control'])
+        if fraction>0:cv.rr((x+12,cy+bar_y,x+12+(tw-24)*fraction,cy+bar_y+4),2,fill=c)
+        if not compact:
+            _trace(cv,(x+12,cy+132,x+tw-12,cy+148),getattr(row,'history',()),c)
+    y+=tiles_h+(16 if compact else 24)
     cv.text((PAD,y),'УПРАВЛЕНИЕ',font(11,'semibold'),COL['faint'])
     y+=24
     half=(inner-GAP)/2

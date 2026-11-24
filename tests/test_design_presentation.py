@@ -4,6 +4,7 @@ import unittest
 from slimewrist.demo import build_panel,DemoConfig
 from slimewrist.presentation import warmup_progress,trace_segments
 from slimewrist.model import _chart_history
+from slimewrist.panel import render
 
 
 class TestDesignPresentation(unittest.TestCase):
@@ -73,6 +74,17 @@ class TestDesignPresentation(unittest.TestCase):
                 self.assertLessEqual(x1,image.width);self.assertLessEqual(y1,image.height)
                 for other,_ in regions[i+1:]:
                     self.assertFalse(max(x0,other[0])<min(x1,other[2]) and max(y0,other[1])<min(y1,other[3]))
+
+    def test_compact_vr_mode_reduces_panel_height_without_changing_hit_targets(self):
+        panel=build_panel(); rows,warnings=panel.model.build(panel.client.trackers)
+        normal, normal_regions=render(rows,warnings,True,False,None,panel.cfg)
+        panel.cfg.data['vr_compact']=True
+        compact, compact_regions=render(rows,warnings,True,False,None,panel.cfg)
+        self.assertLess(compact.height, normal.height)
+        self.assertEqual(len(compact_regions), len(normal_regions))
+        for box,_ in compact_regions:
+            self.assertGreaterEqual(box[2]-box[0], 48)
+            self.assertGreaterEqual(box[3]-box[1], 48)
 
     def test_smallest_desktop_shows_one_complete_card_above_commands(self):
         from PySide6.QtWidgets import QApplication

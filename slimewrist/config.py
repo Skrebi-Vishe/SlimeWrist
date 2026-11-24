@@ -28,6 +28,7 @@ DEFAULTS = {
     "poke_tip": [0.0, -0.015, -0.075],
     "laser": False,
     "clock": True,
+    "vr_compact": False,
     "order": "body",
     "desktop_layout": "tiles",
     "vr_background": "soft",
@@ -59,7 +60,7 @@ NUMBERS = {  # ключ: (минимум, максимум, целое ли)
     "tilt_deg": (-60, 60, True),
     "ray_pitch": (-90, 90, True),
 }
-BOOLS = ("poke", "ray", "laser", "clock")
+BOOLS = ("poke", "ray", "laser", "clock", "vr_compact")
 OLD_OFFSETS = {  # стандартное положение первой версии (на стороне ладони) — заменяем на новое
     "left": {"pos": [0.03, -0.01, 0.15], "rot": [0, 90, 0]},
     "right": {"pos": [-0.03, -0.01, 0.15], "rot": [0, -90, 0]},

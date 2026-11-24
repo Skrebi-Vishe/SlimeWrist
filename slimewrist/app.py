@@ -31,6 +31,8 @@ class Panel:
         self.page = "main"          # "main", "settings" или "move"
         self.settings_tab = 0       # открытая вкладка настроек
         self.vr_locked = False
+        self.event_history = []
+        self._last_event = ""
 
     def draw(self, hover_xy=None, force=False, compose=True):
         """Нарисовать, если что-то изменилось. Вернуть картинку или None.
@@ -50,7 +52,7 @@ class Panel:
             if self.cfg.error:
                 warns.insert(0, ("red", self.cfg.error))
             left = round(max(0, reset[1] - now)) if reset else None
-            ckey = ("main", time.strftime("%H:%M"), connected, paused, left, bool(self.cfg.get("clock", True)), self.cfg.get("vr_background","soft"),
+            ckey = ("main", time.strftime("%H:%M"), connected, paused, left, bool(self.cfg.get("clock", True)), bool(self.cfg.get("vr_compact", False)), self.cfg.get("vr_background","soft"),
                     tuple((r.name, r.state, r.color, r.temp_txt, r.t.battery, r.t.body_part, int(r.history[-1][0]//5) if r.history else None) for r in rows),
                     tuple(warns))
         ckey+=(bool(getattr(self.cfg,'gpu_material',False)),bool(getattr(self,'vr_locked',False)))
@@ -157,6 +159,16 @@ class Panel:
             hide_cb()
         if bid in ("full", "yaw", "mount", "feet", "pause") and result is False:
             raise RuntimeError("Нет связи со SlimeVR. Дождитесь подключения.")
+        if bid in ("full", "yaw", "mount", "feet"):
+            labels = {"full": "полный сброс", "yaw": "горизонтальный сброс",
+                      "mount": "Body", "feet": "Feet"}
+            stamp = time.strftime("%H:%M:%S")
+            self._last_event = f"{stamp} · {labels[bid]}"
+            setattr(self.cfg, "_last_event", self._last_event)
+            history = getattr(self, "event_history", [])
+            self.event_history = history
+            history.append((time.time(), labels[bid]))
+            del history[:-24]
 
 
 def base_dir():

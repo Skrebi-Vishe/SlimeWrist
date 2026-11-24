@@ -899,7 +899,9 @@ class Window(QMainWindow):
         self.stats[0].update_value(f"{online} / {len(rows)}" if rows else "0", "трекеров на связи" if rows else "трекеров пока нет")
         self.stats[1].update_value(f"{ready} / {len(rows)}" if rows else "—", "температура стабильна" if complete else "ожидание трекеров" if not rows else "температура стабильна сейчас")
         self.stats[2].update_value(duration_text(total) if online or total else "—", "Время, пока хотя бы один трекер на связи")
-        self.stats[2].setToolTip("Время сеанса с запуска SlimeWrist: идёт, пока на связи хотя бы один физический трекер. Одновременная работа нескольких трекеров считается один раз. Когда все отключены, отсчёт стоит; при переподключении продолжается.")
+        history = getattr(self.panel, 'event_history', ())
+        history_text = '' if not history else "\nПоследние действия: " + " · ".join(f"{time.strftime('%H:%M:%S', time.localtime(ts))} {kind}" for ts, kind in history[-4:])
+        self.stats[2].setToolTip("Время сеанса с запуска SlimeWrist: идёт, пока на связи хотя бы один физический трекер. Одновременная работа нескольких трекеров считается один раз. Когда все отключены, отсчёт стоит; при переподключении продолжается." + history_text)
         if not connected:
             status, title, detail, color = "Нет соединения", "SlimeVR недоступен", "Запустите SlimeVR Server. Подключение восстановится автоматически.", RED
         elif not rows:
