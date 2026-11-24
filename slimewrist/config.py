@@ -31,7 +31,7 @@ DEFAULTS = {
     "vr_compact": False,
     "order": "body",
     "desktop_layout": "tiles",
-    "vr_background": "soft",
+    "vr_background": "solid",
     "desktop_background": "soft",
     "desktop_sampling": "balanced",
     "low_battery": 20,
