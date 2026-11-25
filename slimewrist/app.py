@@ -133,6 +133,10 @@ class Panel:
         if bid == 'lock':
             self.vr_locked=not getattr(self,'vr_locked',False)
             self.page='main'
+        elif bid == 'reconnect':
+            c.reconnect()
+            self._last_event = 'Переподключение к SlimeVR'
+            setattr(self.cfg, '_last_event', self._last_event)
         elif bid == "settings":
             self.page = "settings"
         elif bid == "back":

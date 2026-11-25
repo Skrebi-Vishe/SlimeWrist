@@ -86,6 +86,12 @@ class TestDesignPresentation(unittest.TestCase):
             self.assertGreaterEqual(box[2]-box[0], 48)
             self.assertGreaterEqual(box[3]-box[1], 48)
 
+    def test_vr_reconnect_control_is_available_without_tracker_rows(self):
+        panel=build_panel(); panel.client.trackers=[]
+        rows,warnings=panel.model.build([], now=0)
+        _,regions=render(rows,warnings,False,False,None,panel.cfg)
+        self.assertIn('reconnect',[bid for _,bid in regions])
+
     def test_smallest_desktop_shows_one_complete_card_above_commands(self):
         from PySide6.QtWidgets import QApplication
         from slimewrist.desktop_qt import Window
