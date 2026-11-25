@@ -1,5 +1,9 @@
 """Temperature phases must remain honest after putting trackers on the body."""
 import unittest
+import tempfile
+import time
+from pathlib import Path
+from types import SimpleNamespace
 from test_all import FakeCfg, tracker
 from slimewrist.model import Model, MIN_WARMUP
 from slimewrist.presentation import warmup_progress
@@ -61,7 +65,8 @@ class TestThermalAdaptation(unittest.TestCase):
     def test_disconnect_restarts_real_startup_not_body_adaptation(self):
         self.stable()
         self.sample(1210, status=S.TrackerStatus.DISCONNECTED)
-        row = self.sample(1220)
+        self.sample(1340, status=S.TrackerStatus.DISCONNECTED)
+        row = self.sample(1350)
         self.assertEqual(row.thermal_phase, 'initial')
         self.assertIn('не трогать', row.state)
         self.assertEqual(row.observed_seconds, 0.)
@@ -71,6 +76,25 @@ class TestThermalAdaptation(unittest.TestCase):
         row = self.sample(1210, 14.)
         self.assertEqual(row.color, 'blue')
         self.assertEqual(warmup_progress(row), (0., 'Нет оценки'))
+
+    def test_short_disconnect_keeps_warmup_state(self):
+        self.stable()
+        self.sample(1210, status=S.TrackerStatus.DISCONNECTED)
+        row = self.sample(1220, 30.1)
+        self.assertEqual(row.thermal_phase, 'adjusting')
+
+    def test_warmup_state_restores_from_session_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cfg = FakeCfg(); cfg.path = str(Path(folder) / 'config.json')
+            now = time.time()
+            first = Model(cfg)
+            row = first.build([tracker(7, temp=30., updated=now)], now=now)[0][0]
+            first.warm[(7, 0)].has_been_stable = True
+            first._state_last_save = 0
+            first._save_state(now + 10)
+            second = Model(cfg)
+            self.assertIn((7, 0), second.warm)
+            self.assertTrue(second.warm[(7, 0)].has_been_stable)
 
 
 if __name__ == '__main__':

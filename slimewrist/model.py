@@ -1,5 +1,7 @@
 """Логика панели: порядок трекеров по телу, прогрев, «включён холодным», предупреждения."""
 import math
+import json
+import os
 import re
 import time
 
@@ -33,6 +35,8 @@ WARM_WINDOW = 300.0    # окно оценки стабильности темп
 WARM_RISE = 0.5        # диапазон температуры для входа в стабильное состояние
 WARM_LEAVE = 0.8       # гистерезис: небольшое колебание у порога не меняет статус туда-сюда
 MAX_TEMP_GAP = 15.0   # длинный пропуск данных не подтверждает стабильность
+OFFLINE_RESET = 120.0 # краткий обрыв сети не должен запускать весь прогрев заново
+RESTORE_MAX_AGE = 2 * 60 * 60
 _GENERIC_TRACKER_NAME = re.compile(r"^[0-9a-f]{8,}$", re.IGNORECASE)
 _GENERIC_DISPLAY_NAME = re.compile(r"^tracker\s+[0-9a-f]{4,}$", re.IGNORECASE)
 
@@ -60,14 +64,19 @@ class Warmup:
         self.ready = False
         self.has_been_stable = False
         self.was_online = False
+        self.offline_since = None
         self.last_upd = None
         self.last_temp_upd = None
 
     def feed(self, t, online, temp, now):
         if not online:
-            if self.was_online:      # трекер пропал: после включения начнём заново
+            if self.was_online and self.offline_since is None:
+                self.offline_since = now
+            self.was_online = False
+            if self.offline_since is not None and now - self.offline_since > OFFLINE_RESET:
                 self.reset()
             return
+        self.offline_since = None
         self.was_online = True
         if self.first_seen is None:
             self.first_seen, self.first_temp = now, temp
@@ -134,6 +143,57 @@ class Model:
         self._session_last = None
         self._session_online = False
         self.total_online_seconds = 0.
+        self._state_path = None
+        self._state_last_save = 0.
+        path = getattr(cfg, 'path', None)
+        if path:
+            self._state_path = os.path.join(os.path.dirname(path), 'slimewrist-warmup-state.json')
+            self._load_state(time.time())
+
+    @staticmethod
+    def _state_key(key):
+        return ':'.join(str(part) for part in key) if isinstance(key, (tuple, list)) else str(key)
+
+    def _load_state(self, now):
+        if not self._state_path:
+            return
+        try:
+            with open(self._state_path, encoding='utf-8') as fh:
+                data = json.load(fh)
+            saved = float(data.get('saved_at', 0))
+            if now - saved > RESTORE_MAX_AGE:
+                return
+            for key, value in (data.get('trackers') or {}).items():
+                w = Warmup()
+                w.first_seen = float(value.get('first_seen')) if value.get('first_seen') is not None else None
+                w.first_temp = value.get('first_temp')
+                w.has_been_stable = bool(value.get('has_been_stable'))
+                w.ready = False
+                w.was_online = False
+                w.hist = [(float(stamp), float(temp)) for stamp, temp in value.get('history', [])][-80:]
+                w.last_temp_upd = None
+                self.warm[tuple(int(part) if str(part).lstrip('-').isdigit() else part for part in key.split(':'))] = w
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            return
+
+    def _save_state(self, now):
+        if not self._state_path or now - self._state_last_save < 5:
+            return
+        data = {'version': 1, 'saved_at': now, 'trackers': {}}
+        for key, w in self.warm.items():
+            data['trackers'][self._state_key(key)] = {
+                'first_seen': w.first_seen, 'first_temp': w.first_temp,
+                'has_been_stable': w.has_been_stable,
+                'history': w.hist[-80:],
+            }
+        try:
+            tmp = self._state_path + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as fh:
+                json.dump(data, fh, ensure_ascii=False)
+            os.replace(tmp, self._state_path)
+            self._state_last_save = now
+        except OSError:
+            return
 
     def display_name(self, t):
         n = (t.name or "").strip()
@@ -224,6 +284,7 @@ class Model:
                 warns.insert(0, ("red", "Ни один трекер не на связи. Включены ли трекеры и та же ли у них Wi‑Fi сеть?"))
             else:
                 warns.insert(0, ("red", f"Нет связи: {len(offline)} трекеров — " + ", ".join(offline)))
+        self._save_state(now)
         return rows, warns
 
 def duration_text(seconds):

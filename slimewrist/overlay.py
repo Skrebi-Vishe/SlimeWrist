@@ -257,6 +257,12 @@ class WristOverlay:
             self._image_wait_logged = True
             self.log('VR: ожидаю подтверждения загрузки кадра от SteamVR; не скрываю предыдущий кадр.')
 
+    def needs_frame(self):
+        """Recover a panel whose first texture was rejected or lost by SteamVR."""
+        return (not self.has_image[self.active]
+                and self.pending_image is None
+                and self.queued_image is None)
+
     def _tracking_missing(self):
         """Ignore a brief pose dropout visually, but never accept stale input."""
         self._cursor()

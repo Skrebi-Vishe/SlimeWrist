@@ -55,6 +55,12 @@ class TestOverlayDelivery(unittest.TestCase):
         self.assertEqual(calls,[('showOverlay',(102,)),('hideOverlay',(101,))])
         ov.material.resize.assert_called_once_with((600,850))
 
+    def test_rejected_initial_frame_requests_a_new_upload(self):
+        ov=overlay(loaded=False,visible=False)
+        self.assertTrue(ov.needs_frame())
+        ov.pending_image=(101,(600,800),(),10.)
+        self.assertFalse(ov.needs_frame())
+
     def test_failed_or_unrelated_event_never_retires_valid_frame(self):
         ov=overlay();ov.set_image(Image.new('RGBA',(600,800)))
         ov._image_event(101,True)
