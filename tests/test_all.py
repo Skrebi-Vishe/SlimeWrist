@@ -14,7 +14,7 @@ sys.path.insert(0, ROOT)
 from slimewrist import settings_page                     # noqa: E402
 from slimewrist import solarxr as S                       # noqa: E402
 from slimewrist.config import DEFAULTS, Config            # noqa: E402
-from slimewrist.model import COLD_C, MIN_WARMUP, Model   # noqa: E402
+from slimewrist.model import COLD_C, MIN_WARMUP, Model, valid_battery   # noqa: E402
 from slimewrist.panel import W, highlight, render         # noqa: E402
 from slimewrist.ws import _xor                            # noqa: E402
 
@@ -181,6 +181,11 @@ class TestConfig(unittest.TestCase):
 
 
 class TestModel(unittest.TestCase):
+    def test_unknown_battery_sentinel_is_not_a_percentage(self):
+        self.assertIsNone(valid_battery(255))
+        self.assertIsNone(valid_battery(-1))
+        self.assertEqual(valid_battery(99.4), 99)
+
     def test_body_order_and_names(self):
         m = Model(FakeCfg())
         ts = [tracker(1, B.RIGHT_FOOT), tracker(2, B.CHEST), tracker(3, B.HIP, name="Мой таз")]

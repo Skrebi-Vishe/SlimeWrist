@@ -36,6 +36,16 @@ MAX_TEMP_GAP = 15.0   # длинный пропуск данных не подт
 _GENERIC_TRACKER_NAME = re.compile(r"^[0-9a-f]{8,}$", re.IGNORECASE)
 _GENERIC_DISPLAY_NAME = re.compile(r"^tracker\s+[0-9a-f]{4,}$", re.IGNORECASE)
 
+def valid_battery(value):
+    """Return a real percentage; SlimeVR uses 255 as an unknown sentinel."""
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value) or value < 0 or value > 100:
+        return None
+    return max(0, min(100, int(round(value))))
+
 
 class Warmup:
     """История температуры с момента, как панель увидела включённый трекер."""
@@ -160,6 +170,9 @@ class Model:
 
         rows, warns, offline = [], [], []
         for t in items:
+            # Some firmware/server combinations expose unknown battery as 255.
+            # Normalize once on the detached snapshot so every renderer agrees.
+            t.battery = valid_battery(getattr(t, 'battery', None))
             name = self.display_name(t)
             online = t.status in (S.TrackerStatus.OK, S.TrackerStatus.BUSY, S.TrackerStatus.OCCLUDED)
             w = self.warm.setdefault(t.key, Warmup())

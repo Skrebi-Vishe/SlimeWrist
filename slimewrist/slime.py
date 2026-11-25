@@ -224,7 +224,8 @@ class SlimeClient(threading.Thread):
                         t.temp_updated = now
                     if hs is not None:
                         if hs.batteryPctEstimate is not None:
-                            t.battery = int(hs.batteryPctEstimate)
+                            pct = int(hs.batteryPctEstimate)
+                            t.battery = pct if 0 <= pct <= 100 else None
                         if hs.batteryVoltage is not None:
                             t.battery_v = float(hs.batteryVoltage)
                         t.rssi = hs.rssi

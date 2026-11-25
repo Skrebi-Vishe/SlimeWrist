@@ -315,7 +315,7 @@ class WristOverlay:
         self.notification = self.ov.createOverlay('slimewrist.notification', 'SlimeWrist — уведомления')
         self.ov.setOverlaySortOrder(self.notification, 20)
         self.ov.setOverlayInputMethod(self.notification, openvr.VROverlayInputMethod_None)
-        self.ov.setOverlayWidthInMeters(self.notification, 0.64)
+        self.ov.setOverlayWidthInMeters(self.notification, 0.46)
         self.ov.setOverlayAlpha(self.notification, 0.96)
         self._place_notification()
 
@@ -335,11 +335,11 @@ class WristOverlay:
 
     def _notification_image(self, title, detail, color):
         from .panel import Canvas, COL, font
-        cv = Canvas(900, 112)
-        cv.rr((2, 2, 898, 110), 12, fill=(24, 31, 44, 245), outline=(255, 255, 255, 22))
-        cv.circle(34, 56, 10, fill=color)
-        cv.text((60, 38), title, font(22, 'semibold'), COL['ink'])
-        cv.text((60, 77), cv.fit(detail, font(18), 810), font(18), COL['muted'])
+        cv = Canvas(640, 88)
+        cv.rr((2, 2, 638, 86), 10, fill=(24, 31, 44, 245), outline=(255, 255, 255, 22))
+        cv.circle(24, 44, 6, fill=color)
+        cv.text((336, 31), cv.fit(title, font(16, 'semibold'), 560), font(16, 'semibold'), COL['ink'], anchor='mm')
+        cv.text((336, 58), cv.fit(detail, font(13), 560), font(13), COL['muted'], anchor='mm')
         return cv.final()
 
     def update_notifications(self, rows):
