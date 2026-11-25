@@ -48,6 +48,8 @@ class SlimeClient(threading.Thread):
         self.paused = None            # True/False, если известно
         self.reset = None             # (тип, конец_отсчёта) пока идёт отсчёт сброса
         self.last_error = ""
+        self.last_data_at = 0.0
+        self._last_stale_reconnect = 0.0
         self._ws = None
         self._tx = 0
         self._quit = threading.Event()
@@ -232,6 +234,7 @@ class SlimeClient(threading.Thread):
                         t.ping = hs.ping
                     t.updated = now
                     self.trackers[key] = t
+            self.last_data_at = now
             # трекеры, которых нет в обновлении, считаем пропавшими
             for key, t in self.trackers.items():
                 if key not in seen:
@@ -243,6 +246,7 @@ class SlimeClient(threading.Thread):
             try:
                 self._ws = WebSocket(self.host, self.port)
                 self.connected, self.last_error = True, ""
+                self.last_data_at = time.time()
                 self.log("Подключено к SlimeVR")
                 self._start_feed()
                 self._rpc(S.RpcMessage.TrackingPauseStateRequest, S.TrackingPauseStateRequestT())
@@ -287,15 +291,25 @@ class SlimeClient(threading.Thread):
             self._ws.close()
 
     def snapshot(self):
+        stale = False
         with self.lock:
             now = time.time()
+            if self.connected and self.last_data_at and now - self.last_data_at > 12.0:
+                # A socket can survive a Wi-Fi transition while the server no
+                # longer sends feed packets. Force the normal reconnect loop.
+                if now - self._last_stale_reconnect > 5.0:
+                    self._last_stale_reconnect = now
+                    stale = True
             trackers = [copy.copy(tracker) for tracker in self.trackers.values()]
             for tracker in trackers:
                 if not self.connected or now - tracker.updated > 10:
                     tracker.status = S.TrackerStatus.DISCONNECTED
                 if tracker.temp_updated and now - tracker.temp_updated > 10:
                     tracker.temp = None
-            return trackers, self.connected, self.paused, self.reset
+            result = trackers, self.connected, self.paused, self.reset
+        if stale:
+            self.reconnect()
+        return result
 
 
 def _s(v):

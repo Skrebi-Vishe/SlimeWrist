@@ -8,7 +8,7 @@ import threading
 import time
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -67,6 +67,14 @@ class TestRegressions(unittest.TestCase):
         client.connected = False
         values, _, _, _ = client.snapshot()
         self.assertEqual(values[0].status, S.TrackerStatus.DISCONNECTED)
+
+    def test_stale_feed_forces_websocket_reconnect(self):
+        client = SlimeClient(log=lambda *_: None)
+        client.connected = True
+        client.last_data_at = time.time() - 20
+        client.reconnect = Mock()
+        client.snapshot()
+        client.reconnect.assert_called_once_with()
 
     def test_zero_temperature_received(self):
         client = SlimeClient(log=lambda *_: None)
