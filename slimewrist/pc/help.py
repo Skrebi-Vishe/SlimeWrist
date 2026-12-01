@@ -26,6 +26,7 @@ from .common import (
     ui_icon,
     ui_pixmap,
 )
+from .help_visuals import FloorCheck, HeightRow
 
 # ---------------------------------------------------------------- help page
 
@@ -181,6 +182,10 @@ HELP = (
 )
 
 
+# Pictures shown under some tips, as in the guide: card title -> {tip index: widget factory}.
+VISUALS = {"Рост, ноги и аватар": {0: HeightRow, 1: FloorCheck}}
+
+
 class HelpPage(QScrollArea):
     def __init__(self):
         super().__init__()
@@ -251,7 +256,8 @@ class HelpPage(QScrollArea):
         lay.addLayout(head)
         items_box = QVBoxLayout()
         items_box.setSpacing(9)
-        for bold, rest in items:
+        pictures = VISUALS.get(title, {})
+        for index, (bold, rest) in enumerate(items):
             row = QHBoxLayout()
             row.setSpacing(10)
             dot = QFrame()
@@ -268,6 +274,11 @@ class HelpPage(QScrollArea):
             line.setStyleSheet(f"color:{SOFT}; background:transparent;")
             row.addWidget(line, 1)
             items_box.addLayout(row)
+            if index in pictures:
+                picture = QHBoxLayout()
+                picture.setContentsMargins(15, 2, 0, 4)  # in line with the tip text
+                picture.addWidget(pictures[index]())
+                items_box.addLayout(picture)
         lay.addLayout(items_box)
         if link:
             b = QPushButton(link)
@@ -302,7 +313,13 @@ class HelpPage(QScrollArea):
                 while old.count():
                     old.takeAt(0)
                 old.deleteLater()
-        weights = [2 + sum(len(b) + len(t) for b, t in h[4]) / 60 + (1 if h[5] else 0) for h in HELP]
+        weights = [
+            2
+            + sum(len(b) + len(t) for b, t in h[4]) / 60
+            + (1 if h[5] else 0)
+            + 2.5 * len(VISUALS.get(h[0], {}))
+            for h in HELP
+        ]
         per_col = sum(weights) / self.cols
         cols, acc = [[]], 0.0
         for c, wgt in zip(self.cards, weights):
