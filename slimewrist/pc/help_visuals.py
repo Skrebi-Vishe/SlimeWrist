@@ -37,36 +37,43 @@ def _text(p, box, text, color, size=13, weight=BOLD, align=CENTER):
 
 
 class HeightRow(QWidget):
-    """The «User Real Height» row as SlimeVR shows it: both values almost the same."""
+    """The «User Real Height» row as SlimeVR shows it: both values almost the same.
+
+    One line per value, so it fits a narrow help card.
+    """
+
+    VALUES = (("Рекомендуемое", "1,88\u202fм"), ("Текущее", "1,89\u202fм"))
 
     def __init__(self):
         super().__init__()
-        self.setFixedHeight(52)
+        self.setFixedHeight(96)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def sizeHint(self):
-        return QSize(300, 52)
+        return QSize(260, 96)
+
+    def minimumSizeHint(self):
+        return QSize(200, 96)
 
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         box = QRectF(self.rect())
         _panel(p, box)
-        mid = box.center().y()
-        tick = QPainterPath(QPointF(14, mid))
-        tick.lineTo(18, mid + 4)
-        tick.lineTo(26, mid - 4)
+        top = 22.0  # centre of the first line
+        tick = QPainterPath(QPointF(14, top))
+        tick.lineTo(18, top + 4)
+        tick.lineTo(26, top - 4)
         p.setPen(_pen(theme.GREEN))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(tick)
-        col = 84  # one value column
-        name = QRectF(34, box.top(), box.width() - 46 - 2 * col, box.height())
-        _text(p, name, "User Real Height", INK, 14, align=LEFT | VCENTER)
-        values = (("Рекомендуемое", "1,88 м"), ("Текущее", "1,89 м"))
-        for i, (label, value) in enumerate(values):
-            x = box.right() - 12 - (2 - i) * col
-            _text(p, QRectF(x, mid - 19, col, 17), label, MUTED, 11, QFont.Weight.Normal, RIGHT | VCENTER)
-            _text(p, QRectF(x, mid, col, 19), value, INK, 14, align=RIGHT | VCENTER)
+        _text(
+            p, QRectF(34, top - 10, box.width() - 46, 20), "User Real Height", INK, 14, align=LEFT | VCENTER
+        )
+        for i, (label, value) in enumerate(self.VALUES):
+            line = QRectF(34, 42 + i * 22, box.width() - 46, 20)
+            _text(p, line, label, MUTED, 13, QFont.Weight.Normal, LEFT | VCENTER)
+            _text(p, line, value, INK, 14, align=RIGHT | VCENTER)
         p.end()
 
 
@@ -83,7 +90,10 @@ class FloorCheck(QWidget):
         self.setFixedHeight(128)
 
     def sizeHint(self):
-        return QSize(300, 128)
+        return QSize(260, 128)
+
+    def minimumSizeHint(self):
+        return QSize(210, 128)
 
     def paintEvent(self, _):
         p = QPainter(self)

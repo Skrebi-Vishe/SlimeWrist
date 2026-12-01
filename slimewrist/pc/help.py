@@ -303,6 +303,18 @@ class HelpPage(QScrollArea):
         if cols != self.cols:
             self.cols = cols
             self._place()
+        self._relayout()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        # The window may have been resized while this page was hidden: lay the cards out again
+        # for the current width, otherwise they keep the old column widths and stick out.
+        self._relayout()
+
+    def _relayout(self):
+        layout = self.widget().layout()
+        layout.invalidate()
+        layout.activate()
 
     def _place(self):
         """Fill columns in order, top to bottom, about the same height each (like CSS columns)."""
