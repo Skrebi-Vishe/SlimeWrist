@@ -1,0 +1,371 @@
+"""Shared drawing helpers for the wrist panel and VR notices (Pillow).
+
+Everything is drawn at K× size and scaled down, so circles and rounded corners
+stay smooth. Coordinates passed to ``Canvas`` are in final-image pixels.
+"""
+
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+
+from PIL import Image, ImageDraw, ImageFont
+
+from . import theme
+
+Color = tuple[int, ...]  # RGB or RGBA
+Box = tuple[int, int, int, int]  # x0, y0, x1, y1
+
+K = 2  # supersampling factor
+
+COL = {
+    "top": theme.rgba(theme.BG)[:3],
+    "bottom": theme.rgba(theme.BG_BOTTOM)[:3],
+    "edge": theme.rgba(theme.BORDER),
+    "tile": theme.rgba(theme.SURFACE),
+    "tile_bottom": theme.rgba(theme.SURFACE_BOTTOM),
+    "tile_edge": (255, 255, 255, 20),
+    "ink": theme.rgba(theme.WHITE),
+    "muted": theme.rgba(theme.SECONDARY),
+    "faint": theme.rgba(theme.MUTED),
+    "accent": theme.rgba(theme.ACCENT),
+    "green": theme.rgba(theme.GREEN),
+    "amber": theme.rgba(theme.AMBER),
+    "red": theme.rgba(theme.RED),
+    "blue": theme.rgba(theme.BLUE),
+    "control": theme.rgba(theme.CONTROL),
+    "selected": theme.rgba(theme.NAV_ACTIVE),
+    "hover": theme.rgba(theme.CONTROL_HOVER),
+    "pressed": theme.rgba(theme.HOVER),
+}
+
+_FONT_CACHE = {}
+_FONT_FILES = {
+    "regular": ["segoeui.ttf", "arial.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"],
+    "numeric": ["consola.ttf", "DejaVuSansMono.ttf", "LiberationMono-Regular.ttf"],
+    "semibold": ["seguisb.ttf", "segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"],
+    "bold": ["segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"],
+}
+_FONT_DIRS = [
+    os.path.join(os.environ.get("WINDIR", "C:\\Windows"), "Fonts"),
+    "/usr/share/fonts/truetype/dejavu",
+    "/usr/share/fonts/truetype/liberation",
+    "/usr/share/fonts/TTF",
+    "/Library/Fonts",
+]
+
+
+def font(size: float, weight: str | bool = "regular") -> ImageFont.FreeTypeFont:
+    """size is in final-image points (multiplied by K inside)."""
+    if weight is True:
+        weight = "semibold"
+    elif weight is False:
+        weight = "regular"
+    k = (size, weight)
+    if k in _FONT_CACHE:
+        return _FONT_CACHE[k]
+    f = None
+    for name in _FONT_FILES[weight]:
+        for d in _FONT_DIRS:
+            p = os.path.join(d, name)
+            if os.path.exists(p):
+                f = ImageFont.truetype(p, int(size * K))
+                break
+        if f:
+            break
+    _FONT_CACHE[k] = f or ImageFont.load_default()
+    return _FONT_CACHE[k]
+
+
+@lru_cache(maxsize=48)
+def gradient_tile(w, h, r, top, bottom, outline, width):
+    """Small immutable material masks, reused across cards/settings/VR frames."""
+    gradient = Image.new("RGBA", (1, h))
+    gradient.putdata(
+        [tuple(round(a + (b - a) * y / max(1, h - 1)) for a, b in zip(top, bottom)) for y in range(h)]
+    )
+    gradient = gradient.resize((w, h))
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=r, fill=255)
+    layer = Image.new("RGBA", (w, h))
+    layer.paste(gradient, (0, 0), mask)
+    if outline:
+        ImageDraw.Draw(layer).rounded_rectangle((0, 0, w - 1, h - 1), radius=r, outline=outline, width=width)
+    return layer
+
+
+class Canvas:
+    """Drawing in «logical» pixels (as in the final image), with translucency."""
+
+    def __init__(self, w, h):
+        self.w, self.h = w, h
+        self.img = Image.new("RGBA", (w * K, h * K), (0, 0, 0, 0))
+
+    def _draw(self, box, fn):
+        """Draw fn(d, ox, oy) on a small layer the size of box (×K pixels) and composite it.
+        A full-panel layer per element is what used to be slow."""
+        x0, y0, x1, y1 = (int(box[0]) - 4, int(box[1]) - 4, int(box[2]) + 5, int(box[3]) + 5)
+        W_, H_ = self.img.size
+        x0, y0, x1, y1 = max(0, x0), max(0, y0), min(W_, x1), min(H_, y1)
+        if x1 <= x0 or y1 <= y0:
+            return
+        lay = Image.new("RGBA", (x1 - x0, y1 - y0), (0, 0, 0, 0))
+        fn(ImageDraw.Draw(lay), x0, y0)
+        self.img.alpha_composite(lay, (x0, y0))
+
+    @staticmethod
+    def _b(box):
+        return tuple(v * K for v in box)
+
+    def rr(self, box, r, fill=None, outline=None, width=1, bottom=None):
+        if bottom is not None and fill is not None:
+            x0, y0, x1, y1 = map(lambda v: round(v * K), box)
+            if x1 > x0 and y1 > y0:
+                layer = gradient_tile(
+                    x1 - x0,
+                    y1 - y0,
+                    round(r * K),
+                    tuple(fill),
+                    tuple(bottom),
+                    tuple(outline) if outline else None,
+                    round(width * K),
+                )
+                self.img.alpha_composite(layer, (x0, y0))
+            return
+        b = self._b(box)
+        self._draw(
+            b,
+            lambda d, ox, oy: d.rounded_rectangle(
+                (b[0] - ox, b[1] - oy, b[2] - ox, b[3] - oy),
+                radius=r * K,
+                fill=fill,
+                outline=outline,
+                width=int(width * K),
+            ),
+        )
+
+    def circle(self, cx, cy, r, fill=None, outline=None, width=1):
+        b = self._b((cx - r, cy - r, cx + r, cy + r))
+        self._draw(
+            b,
+            lambda d, ox, oy: d.ellipse(
+                (b[0] - ox, b[1] - oy, b[2] - ox, b[3] - oy), fill=fill, outline=outline, width=int(width * K)
+            ),
+        )
+
+    def arc(self, cx, cy, r, a0, a1, fill, width):
+        b = self._b((cx - r, cy - r, cx + r, cy + r))
+        self._draw(
+            b,
+            lambda d, ox, oy: d.arc(
+                (b[0] - ox, b[1] - oy, b[2] - ox, b[3] - oy), a0, a1, fill=fill, width=int(width * K)
+            ),
+        )
+
+    def line(self, pts, fill, width):
+        P = [(x * K, y * K) for x, y in pts]
+        rr = width * K / 2
+        box = (
+            min(p[0] for p in P) - rr,
+            min(p[1] for p in P) - rr,
+            max(p[0] for p in P) + rr,
+            max(p[1] for p in P) + rr,
+        )
+
+        def fn(d, ox, oy):
+            Q = [(x - ox, y - oy) for x, y in P]
+            d.line(Q, fill=fill, width=int(width * K), joint="curve")
+            for x, y in (Q[0], Q[-1]):  # round line caps
+                d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=fill)
+
+        self._draw(box, fn)
+
+    def poly(self, pts, fill):
+        P = [(x * K, y * K) for x, y in pts]
+        box = (min(p[0] for p in P), min(p[1] for p in P), max(p[0] for p in P), max(p[1] for p in P))
+        self._draw(box, lambda d, ox, oy: d.polygon([(x - ox, y - oy) for x, y in P], fill=fill))
+
+    def text(self, xy, s, f, fill, anchor="la"):
+        x, y = xy[0] * K, xy[1] * K
+        bb = ImageDraw.Draw(self.img).textbbox((x, y), s, font=f, anchor=anchor)
+        self._draw(bb, lambda d, ox, oy: d.text((x - ox, y - oy), s, font=f, fill=fill, anchor=anchor))
+
+    def tlen(self, s, f):
+        return ImageDraw.Draw(self.img).textlength(s, font=f) / K
+
+    def fit(self, s, f, maxw):
+        if self.tlen(s, f) <= maxw:
+            return s
+        while s and self.tlen(s + "…", f) > maxw:
+            s = s[:-1]
+        return s + "…"
+
+    def wrap(self, s, f, maxw):
+        lines, cur = [], ""
+        for w in s.split():
+            t = (cur + " " + w).strip()
+            if self.tlen(t, f) <= maxw:
+                cur = t
+            else:
+                if cur:
+                    lines.append(cur)
+                cur = w
+        if cur:
+            lines.append(cur)
+        return lines
+
+    def final(self):
+        return self.img.resize((self.w, self.h), Image.LANCZOS)
+
+
+_ICON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")
+_ICON_CACHE = {}
+
+
+def icon_img(name: str, size: float, color: Color) -> Image.Image | None:
+    """A SlimeVR icon (white PNG) at the given size and colour; size is in final-image pixels."""
+    key = (name, size, color)
+    if key in _ICON_CACHE:
+        return _ICON_CACHE[key]
+    im = None
+    path = os.path.join(_ICON_DIR, name + ".png")
+    if os.path.exists(path):
+        src = Image.open(path).convert("RGBA")
+        bbox = src.getchannel("A").getbbox()
+        if bbox:
+            src = src.crop(bbox)
+        px = int(size * K)
+        sc = px / max(src.size)
+        src = src.resize((max(1, round(src.width * sc)), max(1, round(src.height * sc))), Image.LANCZOS)
+        a = src.getchannel("A")
+        if len(color) == 4 and color[3] < 255:
+            a = a.point(lambda v: v * color[3] // 255)
+        im = Image.new("RGBA", src.size, color[:3] + (255,))
+        im.putalpha(a)
+    _ICON_CACHE[key] = im
+    return im
+
+
+def paste_ui(cv: Canvas, name: str, cx: float, cy: float, size: float, color: Color) -> bool:
+    """Interface icon «icons/ui_<name>.png» drawn like the design's SVG: ``size`` is the
+    whole 24-unit icon box, not the drawing inside it, so icons line up the same way."""
+    key = ("ui", name, size, color)
+    im = _ICON_CACHE.get(key)
+    if im is None:
+        path = os.path.join(_ICON_DIR, "ui_" + name + ".png")
+        if not os.path.exists(path):
+            return False
+        src = Image.open(path).convert("RGBA").resize((int(size * K), int(size * K)), Image.LANCZOS)
+        a = src.getchannel("A")
+        if len(color) == 4 and color[3] < 255:
+            a = a.point(lambda v: v * color[3] // 255)
+        im = Image.new("RGBA", src.size, tuple(color[:3]) + (255,))
+        im.putalpha(a)
+        _ICON_CACHE[key] = im
+    cv.img.alpha_composite(im, (int(cx * K - im.width / 2), int(cy * K - im.height / 2)))
+    return True
+
+
+def paste_icon(cv: Canvas, name: str, cx: float, cy: float, size: float, color: Color) -> bool:
+    im = icon_img(name, size, color)
+    if im is None:
+        return False
+    cv.img.alpha_composite(im, (int(cx * K - im.width / 2), int(cy * K - im.height / 2)))
+    return True
+
+
+def body_icon_name(bp: int) -> str | None:
+    from . import solarxr as S
+
+    B = S.BodyPart
+    m = {
+        B.HEAD: "head",
+        B.NECK: "neck",
+        B.UPPER_CHEST: "upper_chest",
+        B.CHEST: "chest",
+        B.WAIST: "waist",
+        B.HIP: "hip",
+        B.LEFT_HIP: "hip",
+        B.RIGHT_HIP: "hip",
+        B.LEFT_UPPER_LEG: "upper_leg_l",
+        B.RIGHT_UPPER_LEG: "upper_leg_r",
+        B.LEFT_LOWER_LEG: "lower_leg_l",
+        B.RIGHT_LOWER_LEG: "lower_leg_r",
+        B.LEFT_FOOT: "foot_l",
+        B.RIGHT_FOOT: "foot_r",
+        B.LEFT_SHOULDER: "shoulder",
+        B.RIGHT_SHOULDER: "shoulder",
+        B.LEFT_UPPER_ARM: "upper_arm_l",
+        B.RIGHT_UPPER_ARM: "upper_arm_r",
+        B.LEFT_LOWER_ARM: "lower_arm_l",
+        B.RIGHT_LOWER_ARM: "lower_arm_r",
+        B.LEFT_HAND: "hand_l",
+        B.RIGHT_HAND: "hand_r",
+    }
+    return m.get(bp)
+
+
+def with_alpha(c: Color, a: int) -> Color:
+    return (c[0], c[1], c[2], a)
+
+
+_BG_CACHE = {}
+
+
+def background_alpha(cfg) -> int:
+    return 0 if cfg.get("vr_background", "soft") == "soft" and getattr(cfg, "gpu_material", False) else 255
+
+
+def draw_background(cv: Canvas, alpha: int = 218, tint=None, radius: float = 4) -> None:
+    tint_key = tuple(getattr(tint, 'colors', ())) if tint is not None else None
+    key = (cv.img.size, alpha, tint_key, radius)
+    if key not in _BG_CACHE:
+        tmp = Canvas(cv.w, cv.h)
+        _background_draw(tmp, alpha, tint, radius)
+        _BG_CACHE.clear()
+        _BG_CACHE[key] = tmp.img
+    cv.img.paste(_BG_CACHE[key])
+
+
+def _background_draw(cv, alpha=218, tint=None, radius=4):
+    """A vertical gradient clipped to a rounded rectangle, plus a light edge."""
+    w, h = cv.img.size
+    grad = Image.new("RGBA", (1, h))
+    grad.putdata([theme.background_rgb(y / K) + (alpha,) for y in range(h)])
+    grad = grad.resize((w, h))
+    if tint is not None and getattr(tint, 'colors', None):
+        light = Image.new('RGB', (6, 4))
+        light.putdata([tuple(int(max(0, min(255, c))) for c in color) for color in tint.colors])
+        light = light.resize((w, h), Image.Resampling.BICUBIC)
+        # A restrained wash keeps the original material and text contrast while
+        # carrying the scene hue directly in the panel texture.
+        grad = Image.blend(grad.convert('RGB'), light, 0.12).convert('RGBA')
+        if alpha != 255:
+            grad.putalpha(alpha)
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=radius * K, fill=255)
+    cv.img.paste(grad, (0, 0), mask)
+    cv.rr((0.5, 0.5, cv.w - 1, cv.h - 1), radius, outline=COL["edge"], width=1)
+
+
+def highlight_image(w: int, h: int, kind: str) -> Image.Image:
+    """Button highlight image of w×h (for the separate VR overlay), drawn at 2× for sharpness."""
+    s = 2
+    w, h = max(4, int(w)), max(4, int(h))
+    lay = Image.new("RGBA", (w * s, h * s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    r = min(w, h, 52) / 2 * s  # pills stay pills; square buttons get soft corners
+    alpha = 48 if kind == "flash" else 28
+    d.rounded_rectangle((0, 0, w * s - 1, h * s - 1), radius=r, fill=(255, 255, 255, alpha))
+
+    return lay
+
+
+def highlight(img: Image.Image, box: Box, kind: str) -> None:
+    """Highlight a button over the finished image (hover or press); takes a fraction of a millisecond."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    if w <= 2 or h <= 2:
+        return
+    lay = highlight_image(w, h, kind)
+    img.alpha_composite(lay.resize((w, h), Image.LANCZOS), (x0, y0))

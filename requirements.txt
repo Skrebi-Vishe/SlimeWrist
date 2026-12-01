@@ -1,0 +1,4 @@
+openvr>=2.5
+Pillow>=11
+flatbuffers>=24.3.25
+PySide6==6.12.0

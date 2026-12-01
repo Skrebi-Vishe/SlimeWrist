@@ -1,0 +1,552 @@
+"""Main page of the wrist panel, drawn after the «Expand» design in Claude Design.
+
+Layout (top to bottom), inside one rounded panel:
+  * header  — clock and status, eight tracker pillars (or «Все трекеры» when expanded),
+              the expand arrow and four small controls;
+  * body    — the selected tracker card, the grid of all trackers, or an empty state;
+  * alert   — one problem at a time (a click shows the next); a calm line otherwise;
+  * actions — full reset, yaw reset, Body, Feet and pause.
+
+``render`` returns the image and the hit regions ``[(box, id)]``. The pieces are also
+used by the settings pages, so every page keeps the same header and bottom bar.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import TYPE_CHECKING
+
+from .looks import TONE, Look, alerts_for, minutes_up, warnings_word
+from .panel import COL, Canvas, background_alpha, draw_background, font, paste_icon, paste_ui, with_alpha
+
+if TYPE_CHECKING:
+    from PIL import Image
+
+Regions = list[tuple[tuple[int, int, int, int], str]]  # [(box, button id)]
+
+W = 700  # panel image width
+PAD = 12  # panel edge to cards
+HEADER_H = 124
+CARD_R = 28  # radius of large cards
+GAP = 10  # gap between blocks
+ACTION_H = 60
+ICON_BTN = 52
+PILL_W, PILL_H = 28, 60
+INK_DARK = (14, 22, 33, 255)
+
+SURFACE = (29, 38, 51, 219)
+EDGE = (48, 58, 75, 255)
+
+
+def rgb(hex_color: str, alpha: int = 255) -> tuple[int, int, int, int]:
+    h = hex_color.lstrip("#")
+    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), alpha)
+
+
+def panel_card(cv, box, radius=CARD_R, outline=EDGE, width=1):
+    cv.rr(box, radius, fill=SURFACE, outline=outline, width=width)
+    cv.line([(box[0] + radius, box[1] + 1.5), (box[2] - radius, box[1] + 1.5)], (255, 255, 255, 20), 1)
+
+
+def collect_alerts(rows, warns, low: int, live: bool = True) -> list[tuple[str, str, int | None]]:
+    """Problems as (tone, text, tracker index), most important first; then other model messages."""
+    out = (
+        [(tone, text, index) for text, index, tone in alerts_for([Look(r, live, low) for r in rows])]
+        if live
+        else []
+    )
+    covered = (": нет связи", ": заряд ", "Нет связи: ")
+    for color, text in warns:  # model messages not covered above (cold start, config errors)
+        if any(c in text for c in covered) or any(text == a[1] for a in out):
+            continue
+        out.append(("bad" if color == "red" else "warn", text, None))
+    return out
+
+
+# ---------------------------------------------------------------- header
+
+
+def draw_header(cv, looks, live, paused, cfg, ui, now, hover, flash, locked, regions, open_):
+    """Clock, pillars or title, expand arrow and the 2×2 controls. ``ui["active"]`` lights the gear."""
+    x0, y0, x1 = PAD, PAD, W - PAD
+    panel_card(cv, (x0, y0, x1, y0 + HEADER_H))
+    mid = y0 + HEADER_H / 2
+    n = len(looks)
+    ready = sum(lk.kind == "ready" for lk in looks)
+    online = sum(lk.kind != "off" for lk in looks) if live else 0
+    warm_left = max([_warm_left(lk) for lk in looks] or [0])
+
+    # clock and status line
+    show_clock = cfg.get("clock", True)
+    clock = time.strftime("%H:%M", time.localtime(now)) if show_clock else (f"{ready}/{n}" if live else "—")
+    cv.text(
+        (x0 + 20, mid - 12), clock, font(36, "bold"), rgb("#F0C17A") if paused else COL["ink"], anchor="lm"
+    )
+    if ui.get("hint"):
+        line = "› " + ui["hint"]
+    elif not live:
+        line = "нет связи с SlimeVR"
+    elif paused:
+        line = "пауза трекинга"
+    else:
+        line = (f"{ready}/{n} готовы" if show_clock else "готовы") + (
+            f" · {minutes_up(warm_left)} мин" if warm_left else ""
+        )
+    dot = (
+        rgb("#F49598")
+        if not live
+        else rgb("#F0C17A")
+        if paused
+        else rgb("#71DDB4")
+        if ready == n
+        else rgb("#F49598")
+        if online < n
+        else rgb("#F0C17A")
+    )
+    cv.circle(x0 + 23.5, mid + 24, 3.5, fill=dot)
+    cv.text((x0 + 33, mid + 24), cv.fit(line, font(14), 126), font(14), COL["muted"], anchor="lm")
+    cv.line([(x0 + 160, mid - 32), (x0 + 160, mid + 32)], (255, 255, 255, 31), 1)
+
+    icons_x = x1 - 12 - (2 * ICON_BTN + 4)
+    div2 = icons_x - 12
+    toggle_x = div2 - 12 - 56
+    expandable = n and live and cfg.get("vr_panel", "collapsed") != "expanded" and not ui.get("active")
+    strip_x0 = x0 + 173
+    strip_x1 = (toggle_x - 12) if expandable else (div2 - 12)
+    cv.line([(div2, mid - 32), (div2, mid + 32)], (255, 255, 255, 31), 1)
+
+    if open_:
+        cv.text((strip_x0 + 8, mid - 14), "Все трекеры", font(21, "bold"), COL["ink"], anchor="lm")
+        sub = (
+            f"{online} на связи · {ready} готовы · {ui.get('alerts', 0)} {warnings_word(ui.get('alerts', 0))}"
+        )
+        lines = cv.wrap(sub, font(15), strip_x1 - strip_x0 - 12)[:2]
+        for i, ln in enumerate(lines):
+            cv.text((strip_x0 + 8, mid + 12 + i * 20), ln, font(15), COL["muted"], anchor="lm")
+    elif n:
+        step = (strip_x1 - strip_x0) / n
+        picked = ui.get("picked", 0)
+        for i, lk in enumerate(looks):
+            _pillar(cv, strip_x0 + step * (i + 0.5), mid - 12, lk, i == picked and live, live)
+            if not locked and live:
+                regions.append(
+                    (
+                        (
+                            int(strip_x0 + step * i),
+                            int(y0 + 8),
+                            int(strip_x0 + step * (i + 1)),
+                            int(y0 + HEADER_H - 8),
+                        ),
+                        f"pick:{i}",
+                    )
+                )
+
+    if expandable:
+        box = (toggle_x, mid - 28, toggle_x + 56, mid + 28)
+        bg = with_alpha(rgb("#71C8F2"), 51) if open_ else (255, 255, 255, 15)
+        if hover == "expand" and not locked:
+            bg = with_alpha(rgb("#71C8F2"), 70) if open_ else (255, 255, 255, 30)
+        cv.rr(box, 28, fill=bg, outline=(255, 255, 255, 36))
+        paste_ui(
+            cv,
+            "chevron_up" if open_ else "chevron_down",
+            toggle_x + 28,
+            mid,
+            24,
+            COL["faint"] if locked else COL["ink"],
+        )
+        if not locked:
+            regions.append((tuple(int(v) for v in box), "expand"))
+
+    controls = (("reconnect", 0, 0), ("lock", 1, 0), ("hide", 0, 1), ("settings", 1, 1))
+    for bid, col, line_ in controls:
+        bx = icons_x + col * (ICON_BTN + 4)
+        by = mid - ICON_BTN - 2 + line_ * (ICON_BTN + 4)
+        box = (bx, by, bx + ICON_BTN, by + ICON_BTN)
+        cx, cy = bx + ICON_BTN / 2, by + ICON_BTN / 2
+        dim = locked and bid != "lock"
+        active = (bid == "settings" and ui.get("active") == "settings") or (bid == "lock" and locked)
+        tint = rgb("#F0C17A") if bid == "lock" else rgb("#71C8F2")
+        bg = with_alpha(tint, 51) if active else (0, 0, 0, 0)
+        if not dim and hover == bid:
+            bg = with_alpha(tint, 70) if active else (255, 255, 255, 20)
+        if not dim and flash == bid:
+            bg = COL["pressed"]
+        cv.rr(box, ICON_BTN / 2, fill=bg)
+        ink = with_alpha(COL["ink"], 102) if dim else tint if active else COL["ink"]
+        name = {
+            "reconnect": "refresh",
+            "lock": "lock" if locked else "lock_open",
+            "hide": "eye_off",
+            "settings": "sliders",
+        }[bid]
+        paste_ui(cv, name, cx, cy, 21, ink)
+        if not dim:
+            regions.append((tuple(int(v) for v in box), bid))
+    return strip_x0, strip_x1
+
+
+def _warm_left(lk):
+    """Seconds of warm-up left for one tracker (a tracker that must lie still has all of it)."""
+    from .model import MIN_WARMUP
+
+    if lk.kind == "warm":
+        return max(0.0, MIN_WARMUP - lk.seen)
+    if lk.kind == "hold":
+        return MIN_WARMUP
+    return 0.0
+
+
+def _pillar(cv, cx, cy, lk, on, live):
+    """28 × 60 pill: fill = progress with a light top, label under it; the picked one has a ring."""
+    x0, y0, x1, y1 = cx - PILL_W / 2, cy - PILL_H / 2, cx + PILL_W / 2, cy + PILL_H / 2
+    color, light = rgb(lk.color), rgb(lk.light)
+    cv.rr((x0, y0, x1, y1), PILL_W / 2, fill=(255, 255, 255, 18 if live else 12))
+    if lk.kind not in ("off", "none"):
+        h = (PILL_H - 6) * max(lk.p, 0.12)
+        top = y1 - 3 - h
+        cv.rr((x0 + 3, top, x1 - 3, y1 - 3), 11, fill=color)
+        # light top: the design's gradient from the light colour to the main one
+        band = min(h, (PILL_H - 6) * 0.4)
+        for k in range(int(band)):
+            a = 1 - k / max(1, band)
+            cv.line(
+                [(x0 + 3 + 3, top + k + 0.5), (x1 - 3 - 3, top + k + 0.5)],
+                with_alpha(light, int(255 * a * 0.85)),
+                1,
+            )
+    if on:
+        cv.rr((x0 - 4, y0 - 4, x1 + 4, y1 + 4), PILL_W / 2 + 4, outline=with_alpha(color, 70), width=4)
+        cv.rr((x0, y0, x1, y1), PILL_W / 2, outline=color, width=2)
+    elif lk.kind == "off":
+        cv.rr((x0, y0, x1, y1), PILL_W / 2, outline=with_alpha(color, 153), width=1)
+    if on:
+        ink = (255, 255, 255, 255)
+    elif lk.kind == "none":
+        ink = rgb("#4A5568")
+    elif lk.kind == "ready":
+        ink = rgb("#F49598") if lk.low_bat else rgb("#8C9AAE")
+    else:
+        ink = color
+    cv.text((cx, y1 + 7 + 8), lk.abbr, font(13, "bold"), ink, anchor="mm")
+
+
+# ---------------------------------------------------------------- body
+
+
+def _badge(cv, cx, cy, r, lk, icon_size):
+    color = rgb(lk.color)
+    cv.circle(cx, cy, r, fill=with_alpha(color, 41), outline=with_alpha(color, 97), width=1)
+    if lk.icon:
+        paste_icon(cv, lk.icon, cx, cy, icon_size, rgb(lk.light))
+
+
+def _detail(cv, lk, y, notch_x):
+    """Selected tracker: badge, name and state, temperature and charge, warm-up bar."""
+    h = 18 + 46 + 14 + 8 + 18
+    x0, x1 = PAD, W - PAD
+    color = rgb(lk.color)
+    panel_card(cv, (x0, y, x1, y + h), radius=24)
+    if notch_x is not None:
+        cv.poly([(notch_x - 9, y + 1), (notch_x + 9, y + 1), (notch_x, y - 9)], color)
+    cy = y + 18 + 23
+    _badge(cv, x0 + 24 + 23, cy, 23, lk, 24)
+    tx = x0 + 24 + 46 + 14
+    values_w = 230
+    cv.text(
+        (tx, cy - 11),
+        cv.fit(lk.name, font(20, "bold"), x1 - 24 - values_w - tx),
+        font(20, "bold"),
+        COL["ink"],
+        anchor="lm",
+    )
+    cv.text((tx, cy + 13), cv.fit(lk.state, font(15), x1 - 24 - values_w - tx), font(15), color, anchor="lm")
+    bat_x = x1 - 24
+    temp_x = bat_x - 24 - max(cv.tlen("Заряд", font(13)), cv.tlen(lk.bat_short(), font(21, "numeric")))
+    for x, title, value, ink in (
+        (temp_x, "Температура", lk.temp_short(), COL["ink"]),
+        (bat_x, "Заряд", lk.bat_short(), rgb(lk.bat_color())),
+    ):
+        cv.text((x, cy - 12), title, font(13), COL["muted"], anchor="rm")
+        cv.text((x, cy + 12), value, font(21, "numeric"), ink, anchor="rm")
+    by = y + 18 + 46 + 14
+    text_w = cv.tlen(lk.progress, font(14, "numeric"))
+    bar_x1 = x1 - 24 - text_w - 12
+    cv.rr((x0 + 24, by, bar_x1, by + 8), 4, fill=(255, 255, 255, 20))
+    if lk.p > 0:
+        cv.rr((x0 + 24, by, x0 + 24 + max(8, (bar_x1 - x0 - 24) * lk.p), by + 8), 4, fill=color)
+    cv.text((x1 - 24, by + 4), lk.progress, font(14, "numeric"), COL["muted"], anchor="rm")
+    return h
+
+
+def _grid(cv, looks, y, picked, locked, regions):
+    """All trackers: four per line, ring of progress around the body icon, name and value."""
+    cols = 4
+    lines = (len(looks) + cols - 1) // cols
+    cell_h = 12 + 68 + 6 + 20 + 6 + 18 + 10
+    h = 12 + lines * cell_h + (lines - 1) * 4 + 12
+    x0, x1 = PAD, W - PAD
+    panel_card(cv, (x0, y, x1, y + h))
+    cell_w = (x1 - x0 - 24 - 3 * 4) / cols
+    for i, lk in enumerate(looks):
+        cx0 = x0 + 12 + (i % cols) * (cell_w + 4)
+        cy0 = y + 12 + (i // cols) * (cell_h + 4)
+        if i == picked:
+            cv.rr((cx0, cy0, cx0 + cell_w, cy0 + cell_h), 20, fill=(255, 255, 255, 15))
+        cx, cy = cx0 + cell_w / 2, cy0 + 12 + 34
+        color = rgb(lk.color)
+        cv.circle(cx, cy, 31, outline=(255, 255, 255, 26), width=5)
+        if lk.p > 0:
+            cv.arc(cx, cy, 31, -90, -90 + 360 * min(1.0, lk.p), color, 5)
+        _badge(cv, cx, cy, 24, lk, 26)
+        cv.text(
+            (cx, cy0 + 12 + 68 + 6 + 10),
+            cv.fit(lk.short_name, font(16, "semibold"), cell_w - 8),
+            font(16, "semibold"),
+            COL["ink"],
+            anchor="mm",
+        )
+        cv.text(
+            (cx, cy0 + 12 + 68 + 6 + 20 + 6 + 9),
+            lk.value,
+            font(15, "numeric"),
+            rgb(lk.value_color),
+            anchor="mm",
+        )
+        if not locked:
+            regions.append(((int(cx0), int(cy0), int(cx0 + cell_w), int(cy0 + cell_h)), f"pick:{i}"))
+    return h
+
+
+EMPTY = {
+    "noserver": (
+        "Запустите SlimeVR Server",
+        "Панель подключится сама, как только сервер заработает на компьютере.",
+        "#F49598",
+        "Повторить",
+    ),
+    "notrackers": (
+        "Включите трекеры",
+        "Включайте в тепле и сразу положите неподвижно на 30 секунд.",
+        "#F0C17A",
+        "",
+    ),
+}
+
+
+def _empty(cv, y, kind, hover, regions, locked):
+    h = 22 + 64 + 22
+    x0, x1 = PAD, W - PAD
+    title, text, color, button = EMPTY[kind]
+    panel_card(cv, (x0, y, x1, y + h), radius=24)
+    c = rgb(color)
+    cy = y + h / 2
+    cv.circle(x0 + 24 + 32, cy, 32, fill=with_alpha(c, 41))
+    paste_ui(cv, "warning" if kind == "noserver" else "power", x0 + 24 + 32, cy, 28, c)
+    tx = x0 + 24 + 64 + 20
+    bw = (cv.tlen(button, font(16, "bold")) + 48) if button else 0
+    text_w = x1 - 24 - tx - (bw + 20 if button else 0)
+    cv.text((tx, cy - 16), title, font(20, "bold"), COL["ink"], anchor="lm")
+    for i, ln in enumerate(cv.wrap(text, font(15), text_w)[:2]):
+        cv.text((tx, cy + 10 + i * 21), ln, font(15), COL["muted"], anchor="lm")
+    if button:
+        box = (x1 - 24 - bw, cy - 28, x1 - 24, cy + 28)
+        cv.rr(box, 28, fill=rgb("#9BDBFA") if hover == "reconnect" else rgb("#71C8F2"))
+        cv.text(((box[0] + box[2]) / 2, cy), button, font(16, "bold"), INK_DARK, anchor="mm")
+        if not locked:
+            regions.append((tuple(int(v) for v in box), "reconnect"))
+    return h
+
+
+# ---------------------------------------------------------------- alert and actions
+
+
+def _alert(cv, y, text, tone, more, locked, regions, hover):
+    """One line; calm lines are lower and quieter."""
+    bg, bg_a, edge, edge_a, ink, dot = TONE[tone]
+    calm = tone == "calm"
+    h = 40 if calm else 56
+    x0, x1 = PAD, W - PAD
+    if not calm:
+        cv.rr((x0, y, x1, y + h), 16, fill=rgb(bg, bg_a), outline=rgb(edge, edge_a))
+    cy = y + h / 2
+    cv.circle(x0 + 24, cy, 4, fill=rgb(dot))
+    right = x1 - 8
+    if more:
+        f = font(14)
+        w = cv.tlen(more, f) + 28
+        chip = (right - w, cy - 18, right, cy + 18)
+        cv.rr(chip, 10, fill=(255, 255, 255, 36 if hover == "alert" else 23))
+        cv.text(((chip[0] + chip[2]) / 2, cy), more, f, rgb(ink), anchor="mm")
+        right = chip[0] - 12
+    f = font(14) if calm else font(16, "semibold")
+    cv.text((x0 + 40, cy), cv.fit(text, f, right - x0 - 40), f, rgb(ink), anchor="lm")
+    if not calm and not locked:
+        regions.append(((x0, int(y), x1, int(y + h)), "alert"))
+    return h
+
+
+def _actions(cv, y, enabled, paused, counting, left, hover, flash, regions):
+    """Full reset (accent), Поворот, Body, Feet and a square pause button."""
+    x0, x1 = PAD, W - PAD
+    h = 8 + ACTION_H + 8
+    panel_card(cv, (x0, y, x1, y + h), radius=24)
+    buttons = (("full", 1.8), ("yaw", 1.3), ("mount", 1.0), ("feet", 1.0))
+    total = (x1 - x0) - 16 - 4 * 8 - ACTION_H
+    x = x0 + 8
+    labels = {"full": "Полный сброс", "yaw": "Поворот", "mount": "Body", "feet": "Feet"}
+    for bid, weight in buttons + (("pause", 0),):
+        w = ACTION_H if bid == "pause" else total * weight / 5.1
+        box = (x, y + 8, x + w, y + 8 + ACTION_H)
+        on = bid == counting
+        if bid == "full":
+            fill, edge, ink, f = (rgb("#9FDBF7") if on else rgb("#71C8F2")), None, INK_DARK, font(17, "bold")
+            if enabled and hover == bid and not on:
+                fill = rgb("#9BDBFA")
+        elif bid == "pause" and paused:
+            fill, edge, ink, f = rgb("#F0C17A", 56), rgb("#F0C17A", 140), rgb("#F0C17A"), None
+        else:
+            fill = rgb("#3B5168") if on else rgb("#2B3748")
+            edge, ink, f = rgb("#333E4E"), COL["ink"], font(17, "semibold")
+            if enabled and hover == bid and not on:
+                fill = rgb("#39495E")
+        if enabled and flash == bid:
+            fill = COL["pressed"]
+        cv.rr(box, 16, fill=fill, outline=edge)
+        cx, cy = x + w / 2, y + 8 + ACTION_H / 2
+        if bid == "pause":
+            paste_ui(cv, "play" if paused else "pause", cx, cy, 20, ink)
+        else:
+            text = labels[bid]
+            if on:
+                text = (
+                    f"Сброс · {left}"
+                    if bid == "full"
+                    else str(left)
+                    if bid in ("mount", "feet")
+                    else f"{text} · {left}"
+                )
+            cv.text((cx, cy), cv.fit(text, f, w - 12), f, ink, anchor="mm")
+        if enabled:
+            regions.append((tuple(int(v) for v in box), bid))
+        x += w + 8
+    if not enabled:  # the design dims the bar to 40 %
+        cv.rr((x0, y, x1, y + h), 24, fill=(14, 19, 28, 150))
+    return h
+
+
+def countdown(reset, now: float, pressed: str | None) -> tuple[str | None, int]:
+    """Which button counts down, and how many seconds are left (SlimeVR reports Body and Feet alike)."""
+    rtype, rend = reset or (None, 0)
+    left = rend - now if reset else 0
+    if left <= 0:
+        return None, 0
+    counting = {1: "full", 0: "yaw", 2: "mount"}.get(rtype)
+    if counting == "mount" and pressed == "feet":
+        counting = "feet"
+    return counting, max(1, round(left))
+
+
+def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, flash, locked, regions):
+    """Alert line and the action bar, shared by every page. Returns the new ``y``."""
+    low = int(cfg.get("low_battery", 25))
+    alerts = collect_alerts([lk.row for lk in looks], warns, low, live)
+    counting, left = countdown(reset, now, ui.get("reset"))
+    jobs = {
+        "full": "Полный сброс",
+        "yaw": "Сброс поворота",
+        "mount": "Калибровка Body",
+        "feet": "Калибровка Feet",
+    }
+    if counting:
+        text, tone, more = f"{jobs[counting]} через {left} с · держите позу", "info", ""
+    elif not live:
+        text, tone, more = (
+            ("Нет связи с SlimeVR Server", "bad", "")
+            if link == "noserver"
+            else ("SlimeVR подключён · трекеров нет", "info", "")
+        )
+    elif alerts:
+        tone, text, _ = alerts[ui.get("alert", 0) % len(alerts)]
+        more = f"ещё {len(alerts) - 1} ›" if len(alerts) > 1 else ""
+    else:
+        text, tone, more = "Все трекеры в порядке", "calm", ""
+    y += GAP + _alert(cv, y + GAP, text, tone, more, locked or not live, regions, hover)
+    online = sum(lk.kind != "off" for lk in looks) if live else 0
+    y += GAP + _actions(
+        cv, y + GAP, bool(live and online and not locked), paused, counting, left, hover, flash, regions
+    )
+    return y
+
+
+def panel_canvas(cfg, height: int) -> Canvas:
+    """Canvas with the panel's rounded background (transparent corners)."""
+    cv = Canvas(W, height)
+    draw_background(cv, background_alpha(cfg), getattr(cfg, "_ambient_field", None), radius=40)
+    return cv
+
+
+def looks_for(rows, connected: bool, cfg) -> tuple[list[Look], bool]:
+    live = bool(connected and rows)
+    low = int(cfg.get("low_battery", 25))
+    return [Look(r, live, low) for r in rows], live
+
+
+def measure_bottom(looks, warns, live, cfg, ui, reset, now):
+    """Height of the alert line and the action bar (they depend on the state)."""
+    probe = Canvas(W, 400)
+    return bottom(probe, 0, looks, warns, live, "ok", False, reset, cfg, ui, now, None, None, True, [])
+
+
+# ---------------------------------------------------------------- page
+
+
+def render(
+    rows,
+    warns,
+    connected: bool,
+    paused: bool,
+    reset,
+    cfg,
+    ui: dict | None = None,
+    hover: str | None = None,
+    flash: str | None = None,
+    now: float | None = None,
+    locked: bool = False,
+) -> tuple[Image.Image, Regions]:
+    """Draw the main page. ``ui``: picked, open, alert, hint, reset (the last pressed reset button)."""
+    ui = dict(ui or {})
+    now = now or time.time()
+    rows = list(rows)
+    looks, live = looks_for(rows, connected, cfg)
+    link = "ok" if live else ("noserver" if not connected else "notrackers")
+    ui["picked"] = min(ui.get("picked", 0), max(0, len(rows) - 1))
+    ui["alerts"] = len(collect_alerts(rows, warns, int(cfg.get("low_battery", 25)), live))
+    open_ = live and (ui.get("open") or cfg.get("vr_panel", "collapsed") == "expanded")
+
+    probe = Canvas(W, 10)
+    if not live:
+        body_h = _empty(probe, 0, link, None, [], True)
+    elif open_:
+        body_h = _grid(probe, looks, 0, 0, True, [])
+    else:
+        body_h = _detail(probe, looks[ui["picked"]], 0, None) + 9
+    bottom_h = measure_bottom(looks, warns, live, cfg, ui, reset, now)
+    H = PAD + HEADER_H + GAP + body_h + bottom_h + PAD
+
+    cv = panel_canvas(cfg, H)
+    regions = []
+    strip = draw_header(cv, looks, live, paused, cfg, ui, now, hover, flash, locked, regions, open_)
+    y = PAD + HEADER_H + GAP
+    if not live:
+        y += _empty(cv, y, link, hover, regions, locked)
+    elif open_:
+        y += _grid(cv, looks, y, ui["picked"], locked, regions)
+    else:
+        step = (strip[1] - strip[0]) / len(looks)
+        y += 9
+        y += _detail(cv, looks[ui["picked"]], y, strip[0] + step * (ui["picked"] + 0.5))
+    bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, flash, locked, regions)
+    if locked:  # only the lock answers while the panel is locked
+        regions = [r for r in regions if r[1] == "lock"]
+    return cv.final(), regions

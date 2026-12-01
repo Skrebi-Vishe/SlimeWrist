@@ -1,0 +1,255 @@
+{
+  "repository": "https://github.com/SlimeVR/SlimeVR-Server",
+  "commit": "83941fd38e91cc91ca6b360deab5c2ae986dd1b6",
+  "render_size": 128,
+  "icons": {
+    "reset_full": {
+      "file": "gui/src/components/commons/icon/ResetIcon.tsx",
+      "export": "FullResetIcon",
+      "options": {},
+      "svg_sha256": "85a59438d0913cca77ca686ed781b5b5fff314a3e7c1bb34225117bdc0fa8848"
+    },
+    "reset_yaw": {
+      "file": "gui/src/components/commons/icon/ResetIcon.tsx",
+      "export": "YawResetIcon",
+      "options": {},
+      "svg_sha256": "1e9b02a545548e64de75b4e6548d120a697510ec3f4f607b928ed40866fbd84a"
+    },
+    "reset_mount": {
+      "file": "gui/src/components/commons/icon/SkiIcon.tsx",
+      "export": "SkiIcon",
+      "options": {},
+      "svg_sha256": "f07e75a42aaa627b51952ed53a7741067db1e45d714ec25a8a79ce6568a109e1"
+    },
+    "chest": {
+      "file": "gui/src/components/commons/icon/ChestIcon.tsx",
+      "export": "ChestIcon",
+      "options": {},
+      "svg_sha256": "d252cf5ad5fa255b87884a59e6e70999add1fd3beeee98c0b09de1ea9f5f210f"
+    },
+    "upper_chest": {
+      "file": "gui/src/components/commons/icon/UpperChestIcon.tsx",
+      "export": "UpperChestIcon",
+      "options": {},
+      "svg_sha256": "d252cf5ad5fa255b87884a59e6e70999add1fd3beeee98c0b09de1ea9f5f210f"
+    },
+    "hip": {
+      "file": "gui/src/components/commons/icon/HipIcon.tsx",
+      "export": "HipIcon",
+      "options": {},
+      "svg_sha256": "956fd976d73cdffa12976efb699f56f7148f03cf51c1249e4273a36419b1adb8"
+    },
+    "waist": {
+      "file": "gui/src/components/commons/icon/WaistIcon.tsx",
+      "export": "WaistIcon",
+      "options": {},
+      "svg_sha256": "1aaf005d0210789670a81a0e82cfb97db1ef8fc5a0916a922f28de1fbeb0157e"
+    },
+    "head": {
+      "file": "gui/src/components/commons/icon/HeadsetIcon.tsx",
+      "export": "HeadsetIcon",
+      "options": {},
+      "svg_sha256": "05f7bbc4374202126256a36713b2d2ab76844084f89295c29b330a397cfccd3e"
+    },
+    "neck": {
+      "file": "gui/src/components/commons/icon/NeckIcon.tsx",
+      "export": "NeckIcon",
+      "options": {},
+      "svg_sha256": "685aad2bce2b0b7dc31c76434436f5f520db3aa109560be3ebc263a3ae122029"
+    },
+    "shoulder": {
+      "file": "gui/src/components/commons/icon/ShoulderIcon.tsx",
+      "export": "ShoulderIcon",
+      "options": {},
+      "svg_sha256": "643ec4c7ecbdffc0ba2679f2dca30712d63dfaa4ee56151dcd68ae49d0c58bb1"
+    },
+    "foot_l": {
+      "file": "gui/src/components/commons/icon/FootIcon.tsx",
+      "export": "FootIcon",
+      "options": {},
+      "svg_sha256": "dacfa77798c8c91d333596ec7c6663562a81284c42466ec6326e2da2f011210d"
+    },
+    "foot_r": {
+      "file": "gui/src/components/commons/icon/FootIcon.tsx",
+      "export": "FootIcon",
+      "options": {
+        "flipped": true
+      },
+      "svg_sha256": "4ef6d454f35a6e9c24d98377adb2ac76d9c0268c5d47e2e86041d924b8f12416"
+    },
+    "upper_arm_l": {
+      "file": "gui/src/components/commons/icon/UpperArmIcon.tsx",
+      "export": "UpperArmIcon",
+      "options": {},
+      "svg_sha256": "ad429f5c1db846bb052cdf1c8c8cdb229f3206cb20cc21e7514ff7df8ad2e434"
+    },
+    "upper_arm_r": {
+      "file": "gui/src/components/commons/icon/UpperArmIcon.tsx",
+      "export": "UpperArmIcon",
+      "options": {
+        "flipped": true
+      },
+      "svg_sha256": "23d1e1878e95fcbe78cc38fb3fa9416df646af235144072afafc794d94547b3e"
+    },
+    "lower_arm_l": {
+      "file": "gui/src/components/commons/icon/LowerArmIcon.tsx",
+      "export": "LowerArmIcon",
+      "options": {},
+      "svg_sha256": "c048d6c4b871ba9091e383788daee835993306e00760045564b6733aaa3a15d5"
+    },
+    "lower_arm_r": {
+      "file": "gui/src/components/commons/icon/LowerArmIcon.tsx",
+      "export": "LowerArmIcon",
+      "options": {
+        "flipped": true
+      },
+      "svg_sha256": "79139da1bf1665a5f3cb082dfad6ff0ae2023216388d9a4f0dc06751202ad58a"
+    },
+    "upper_leg_l": {
+      "file": "gui/src/components/commons/icon/UpperLegIcon.tsx",
+      "export": "UpperLegIcon",
+      "options": {},
+      "svg_sha256": "094fbd64c65441c0b5f245feec66e45eee760b1529de0927c9a5d3605195bb91"
+    },
+    "upper_leg_r": {
+      "file": "gui/src/components/commons/icon/UpperLegIcon.tsx",
+      "export": "UpperLegIcon",
+      "options": {
+        "flipped": true
+      },
+      "svg_sha256": "c6da1700e16c4c9344e798d97e22d4dd71c1bd2f02436538c0b3a83ca8736728"
+    },
+    "lower_leg_l": {
+      "file": "gui/src/components/commons/icon/AnkleIcon.tsx",
+      "export": "AnkleIcon",
+      "options": {},
+      "svg_sha256": "50fcd0be8bfb4728cb9466d16d638206fbbb433c34d026d13ca97306202f9b95"
+    },
+    "lower_leg_r": {
+      "file": "gui/src/components/commons/icon/AnkleIcon.tsx",
+      "export": "AnkleIcon",
+      "options": {
+        "flipped": true
+      },
+      "svg_sha256": "fad59cec2ba181e3098a24f7e420e72570482f21996df14b92d1ba4de83d8b33"
+    },
+    "hand_l": {
+      "file": "gui/src/components/commons/icon/ControllerIcon.tsx",
+      "export": "ControllerIcon",
+      "options": {},
+      "svg_sha256": "28ba4d3a6c3df3f3f0868e382ac96d8e674234aca9b9980d27f998d8d0f6af94"
+    },
+    "hand_r": {
+      "file": "gui/src/components/commons/icon/ControllerIcon.tsx",
+      "export": "ControllerIcon",
+      "options": {
+        "flipped": true
+      },
+      "svg_sha256": "a45f1d9f36103e8238d4e2fd9dc065192de510af368f4938a903c5a3da14c174"
+    },
+    "gear": {
+      "file": "gui/src/components/commons/icon/GearIcon.tsx",
+      "export": "GearIcon",
+      "options": {},
+      "svg_sha256": "b45330e5312296e77a21b73f237c5218e349a1de13f5a5246543d695c3f161a5"
+    },
+    "eye": {
+      "file": "gui/src/components/commons/icon/EyeIcon.tsx",
+      "export": "EyeIcon",
+      "options": {
+        "closed": true
+      },
+      "svg_sha256": "a9ef263f51e59090f61ab33e7c3ba3ff830c58fd227bb7f83c22942feab4c870"
+    },
+    "pause": {
+      "file": "gui/src/components/commons/icon/PauseIcon.tsx",
+      "export": "PauseIcon",
+      "options": {},
+      "svg_sha256": "cc6fa264ed83cf55695b59f2489f9f06aca9bed39fdb8b6755182173e3fb9416"
+    },
+    "play": {
+      "file": "gui/src/components/commons/icon/PlayIcon.tsx",
+      "export": "PlayIcon",
+      "options": {},
+      "svg_sha256": "10277eb08c61489a17d5e62b78e28fcab10e80e074ba4cf628899771e07ee8c2"
+    },
+    "warning": {
+      "file": "gui/src/components/commons/icon/WarningIcon.tsx",
+      "export": "WarningIcon",
+      "options": {},
+      "svg_sha256": "f8c3a775b470bec7491f586431341392e9cd5ce70081a106dd54231dbf4eef8d"
+    },
+    "question": {
+      "file": "gui/src/components/commons/icon/QuestionIcon.tsx",
+      "export": "QuestionIcon",
+      "options": {},
+      "svg_sha256": "c4555ae582fc7f04dc6514287393dc6bdae13a4fcef46f9ee681b41b5a228a8f"
+    },
+    "home": {
+      "file": "gui/src/components/commons/icon/HomeIcon.tsx",
+      "export": "HomeIcon",
+      "options": {},
+      "svg_sha256": "8815799bfd0e9981ab6ad47833c3dd4aba6ad44cfca996c1f6985284cb87483e"
+    },
+    "human": {
+      "file": "gui/src/components/commons/icon/HumanIcon.tsx",
+      "export": "HumanIcon",
+      "options": {},
+      "svg_sha256": "7cdda343dcdd46730ff3a14a8c2ef9ab3680d7e07e1aa480015ca1f223da6dbf"
+    },
+    "headset": {
+      "file": "gui/src/components/commons/icon/HeadsetIcon.tsx",
+      "export": "HeadsetIcon",
+      "options": {},
+      "svg_sha256": "05f7bbc4374202126256a36713b2d2ab76844084f89295c29b330a397cfccd3e"
+    },
+    "controller": {
+      "file": "gui/src/components/commons/icon/ControllerIcon.tsx",
+      "export": "ControllerIcon",
+      "options": {},
+      "svg_sha256": "28ba4d3a6c3df3f3f0868e382ac96d8e674234aca9b9980d27f998d8d0f6af94"
+    },
+    "wrench": {
+      "file": "gui/src/components/commons/icon/WrenchIcons.tsx",
+      "export": "WrenchIcon",
+      "options": {},
+      "svg_sha256": "72001d5b2330b764f0cd2740c6781c6f0bb9c081d0f4f75514ab77eec5fc297e"
+    },
+    "check": {
+      "file": "gui/src/components/commons/icon/CheckIcon.tsx",
+      "export": "CheckIcon",
+      "options": {},
+      "svg_sha256": "24307f21a3e9b5e9525f5c6cf2e8120e88ca26c139dd9e4702fcb712011633a8"
+    },
+    "arrow_left": {
+      "file": "gui/src/components/commons/icon/ArrowIcons.tsx",
+      "export": "ArrowLeftIcon",
+      "options": {},
+      "svg_sha256": "56d9e98d6164c3ca66ff8da56a415372cc8488c7302dcdd3c79e979d55198460"
+    },
+    "arrow_right": {
+      "file": "gui/src/components/commons/icon/ArrowIcons.tsx",
+      "export": "ArrowRightIcon",
+      "options": {},
+      "svg_sha256": "ade123cbff4fff69679fdc59585fdf09e01e91a73d6049698fe0923ec99a274a"
+    },
+    "arrow_down": {
+      "file": "gui/src/components/commons/icon/ArrowIcons.tsx",
+      "export": "ArrowDownIcon",
+      "options": {},
+      "svg_sha256": "54d7cf86a2076d14006609df9bcac8bbaa43f2b329a01da84ba5f26c5bada141"
+    },
+    "arrow_up": {
+      "file": "gui/src/components/commons/icon/ArrowIcons.tsx",
+      "export": "ArrowUpIcon",
+      "options": {},
+      "svg_sha256": "e7b1dab5c90be01d8fbd7d0aa408834120f19a56068a14c2a13e270c6879aa26"
+    },
+    "router": {
+      "file": "gui/src/components/commons/icon/RouterIcon.tsx",
+      "export": "RouterIcon",
+      "options": {},
+      "svg_sha256": "b5d410bd1b349d8b5e468140624214c68087e5e882a914e5e0708b119b8756ac"
+    }
+  }
+}

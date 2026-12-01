@@ -1,0 +1,33 @@
+name: Ошибка
+description: Что-то работает не так
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Что произошло
+      description: Что вы делали, что ожидали и что получилось.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия SlimeWrist
+      description: Видна в окне ПК → Настройки.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Шлем и версия SlimeVR Server
+      placeholder: Quest 3 через Steam Link, SlimeVR v21.1.0
+  - type: textarea
+    id: log
+    attributes:
+      label: Журнал
+      description: Перетащите сюда `slimewrist.log` из папки программы.
+  - type: textarea
+    id: shots
+    attributes:
+      label: Снимки экрана

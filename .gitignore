@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Local data written by the app
+config.json
+slimewrist-warmup-state.json
+*.log
+
+# Build output (tools/build_release.ps1)
+build/
+dist/
+release/
+*.spec
+SlimeWrist-portable/
+SlimeWrist-portable.zip
+
+# Local notes
+CLAUDE.md
+PLAN.md
+.ruff_cache/
+__pycache__/

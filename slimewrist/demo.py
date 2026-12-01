@@ -1,0 +1,185 @@
+"""Explicit --demo sandbox. Never connects to SlimeVR, OpenVR or config.json."""
+
+import copy
+import math
+import time
+from types import SimpleNamespace
+
+from . import solarxr as S
+from .config import DEFAULTS
+from .model import Model, Warmup
+
+
+class DemoConfig:
+    def __init__(self):
+        self.data = copy.deepcopy(DEFAULTS)
+        self.error = ''
+        self.data['desktop_background'] = 'solid'
+        self.data['vr_background'] = 'solid'
+
+    def __getitem__(self, key):
+        return self.data[key]
+
+    def get(self, key, default=None):
+        return self.data.get(key, default)
+
+    def save(self):
+        pass  # All changes stay in this demo instance.
+
+
+class DemoClient:
+    def __init__(self, trackers):
+        self.trackers, self.connected, self.paused, self.reset = trackers, True, False, None
+
+    def snapshot(self):
+        now = time.time()
+        for tracker in self.trackers:
+            tracker.updated = now
+        return self.trackers, self.connected, self.paused, self.reset
+
+    def configure(self, *args):
+        pass
+
+    def reconnect(self):
+        self.connected = True
+
+    def reset_full(self):
+        self.reset = (1, time.time() + 3)
+        return True
+
+    def reset_yaw(self):
+        self.reset = (0, time.time() + 3)
+        return True
+
+    def reset_mounting(self, feet=False):
+        self.reset = (2, time.time() + 3)
+        return True
+
+    def set_paused(self, value):
+        self.paused = value
+        return True
+
+
+def build_panel():
+    from .app import Panel
+
+    now = time.time()
+    B = S.BodyPart
+    specs = [
+        (B.CHEST, 32.6, 94, 28),
+        (B.HIP, 31.4, 82, 26),
+        (B.LEFT_UPPER_LEG, 29.2, 68, 12),
+        (B.RIGHT_UPPER_LEG, 27.8, 76, 28),
+        (B.LEFT_LOWER_LEG, 14.4, 52, 2),
+        (B.RIGHT_LOWER_LEG, 31.1, 16, 24),
+        (B.LEFT_FOOT, 22.4, 87, 0.2),
+        (B.RIGHT_FOOT, 30.2, 64, 18),
+    ]
+    panel = Panel.__new__(Panel)
+    panel.cfg = DemoConfig()
+    panel.model = Model(panel.cfg)
+    trackers = []
+    for i, (body, temp, battery, minutes) in enumerate(specs):
+        tracker = SimpleNamespace(
+            key=(i, 0),
+            name='',
+            body_part=body,
+            imu_type=S.ImuType.BMI160,
+            status=S.TrackerStatus.DISCONNECTED if i == 7 else S.TrackerStatus.OK,
+            temp=temp,
+            battery=battery,
+            battery_v=None,
+            rssi=-50,
+            ping=5,
+            is_hmd=False,
+            is_imu=True,
+            updated=now,
+        )
+        trackers.append(tracker)
+        if i == 7:
+            continue
+        warm = Warmup()
+        warm.first_seen = now - minutes * 60
+        warm.first_temp = max(20.0, temp - 0.8)
+        warm.observed_start = True
+        warm.was_online = True
+        start = max(warm.first_seen, now - 330)
+        for j in range(int((now - start) // 10) + 1):
+            stamp = start + j * 10
+            rising = i in (2, 3)
+            sample = temp - (now - stamp) / 300 * 1.4 if rising else temp + 0.025 * math.sin(j * 0.4)
+            warm.hist.append((stamp, sample))
+        warm.hist.append((now, temp))
+        warm.last_upd = now
+        warm.last_temp_upd = now
+        warm.ready = i in (0, 1, 5)
+        warm.has_been_stable = warm.ready or i == 3
+        panel.model.warm[tracker.key] = warm
+
+    panel.model.total_online_seconds = 28 * 60
+    panel.model._session_last = now
+    panel.model._session_online = True
+    panel.client = DemoClient(trackers)
+    panel.regions, panel.flash, panel.flash_until = [], None, 0.0
+    panel.last_key = panel.content_key = panel.base = None
+    panel.base_time, panel.urgent, panel.data_interval = 0.0, False, 1.0
+    panel.page, panel.settings_tab, panel.vr_locked = 'main', 0, False
+    panel.ui = {'picked': 0, 'open': False, 'alert': 0}
+    panel.event_history, panel._last_event = [], ''
+    panel.last_rows = panel.last_warns = ()
+    panel.test_notice = False
+    panel.log = lambda *args: None
+    return panel
+
+
+def run():
+    from .app import desktop_module
+
+    Window = desktop_module().Window
+    from PySide6.QtGui import QFont
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    app.setApplicationName('SlimeWrist Demo')
+    font = QFont('Segoe UI')
+    font.setPixelSize(14)
+    app.setFont(font)
+    window = Window(build_panel(), lambda: False)
+    window.setWindowTitle('SlimeWrist · DEMO · тестовые данные')
+    window.sidebar.name.setText('SlimeWrist · DEMO')
+    window.show()
+    app.exec()
+
+
+def shots(folder, sizes=((1440, 900), (1920, 1040), (1100, 700))):
+    """Save each page of the PC window at several sizes as PNG (demo data, nothing shown)."""
+    import os
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QFont
+    from PySide6.QtWidgets import QApplication
+
+    from .app import desktop_module
+
+    os.makedirs(folder, exist_ok=True)
+    app = QApplication.instance() or QApplication([])
+    font = QFont('Segoe UI')
+    font.setPixelSize(14)
+    app.setFont(font)
+    panel = build_panel()
+    panel.cfg.data['desktop_layout'] = 'list'
+    window = desktop_module().Window(panel, lambda: False)
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    window.show()
+    window.overview.picked = 2
+    for w, h in sizes:
+        window.resize(w, h)
+        for page in ('trackers', 'settings', 'help'):
+            window.navigate(page)
+            for _ in range(3):
+                app.processEvents()
+                window.refresh()
+            path = os.path.join(folder, f'{page}_{w}x{h}.png')
+            window.grab().save(path)
+            print(path)
+    window.close()

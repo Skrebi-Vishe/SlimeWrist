@@ -1,0 +1,365 @@
+"""Shared pieces of the PC window: colours, fonts, sizes and basic controls."""
+
+import os
+
+from PySide6.QtCore import QPointF, QRectF, Qt, QUrl
+from PySide6.QtGui import (
+    QColor,
+    QDesktopServices,
+    QFont,
+    QFontMetrics,
+    QGuiApplication,
+    QIcon,
+    QImage,
+    QPainter,
+    QPen,
+    QPixmap,
+)
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSpinBox,
+)
+
+from .. import theme
+
+GUIDE_URL = "https://skrebi-vishe.github.io/Skrebi-Vishe/Slime-VR-setup/"
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the slimewrist folder
+ICON_DIR = os.path.join(HERE, "icons")
+
+INK, MUTED, SOFT, FAINT = theme.TEXT, theme.MUTED, theme.SECONDARY, "#7F8DA2"
+ON_ACCENT = "#0E1621"
+BOLD, SEMI, MEDIUM = QFont.Weight.Bold, QFont.Weight.DemiBold, QFont.Weight.Medium
+
+
+class SafeSpin(QSpinBox):
+    """Number field that ignores the mouse wheel, so scrolling the page never changes a value."""
+
+    def __init__(self):
+        super().__init__()
+        self.lineEdit().setTextMargins(11, 0, 0, 0)
+        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+
+    def wheelEvent(self, event):
+        event.ignore()
+
+
+# ---------------------------------------------------------------- helpers
+
+
+def css(color, alpha=255):
+    """Stylesheet colour with an integer alpha (Qt reads 0–255, not 0–1)."""
+    c = QColor(color)
+    return f"rgba({c.red()},{c.green()},{c.blue()},{int(alpha)})"
+
+
+def argb(color, alpha):
+    """«#AARRGGBB» for QColor from «#RRGGBB» and an alpha 0–255."""
+    return f"#{int(alpha):02X}{color.lstrip('#')}"
+
+
+def qcolor(color, alpha=255):
+    c = QColor(color)
+    c.setAlpha(int(alpha))
+    return c
+
+
+# Set by ``window.apply_scale``: at a scale other than 100 % glyphs are placed by
+# their exact widths instead of being snapped to whole pixels, which otherwise
+# leaves uneven gaps between letters.
+SCALED_TEXT = False
+
+
+def text_font(f: QFont) -> QFont:
+    """Apply the window-wide text settings to a font."""
+    if SCALED_TEXT:
+        f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    return f
+
+
+def font(size, weight=QFont.Weight.Normal, mono=False):
+    """Segoe UI; ``mono`` makes digits equally wide so values do not jump."""
+    f = text_font(QFont("Segoe UI"))
+    f.setPixelSize(int(size))
+    f.setWeight(weight)
+    if mono:
+        try:
+            f.setFeature(QFont.Tag("tnum"), 1)
+        except (AttributeError, TypeError):  # Qt older than 6.7
+            pass
+    return f
+
+
+def text_label(text="", size=15, color=INK, weight=QFont.Weight.Normal, wrap=False):
+    w = QLabel(text)
+    w.setFont(font(size, weight))
+    w.setStyleSheet(f"color:{color}; background:transparent;")
+    w.setWordWrap(wrap)
+    return w
+
+
+def card(name, alpha=220, radius=28):
+    """Rounded translucent surface; the object name keeps the style off its children."""
+    f = QFrame()
+    f.setObjectName(name)
+    f.setStyleSheet(
+        f"#{name}{{background:{css(theme.SURFACE, alpha)}; border:1px solid {theme.BORDER};"
+        f" border-radius:{radius}px;}}"
+    )
+    return f
+
+
+def elide(text, f, width):
+    return QFontMetrics(f).elidedText(text, Qt.TextElideMode.ElideRight, int(max(0, width)))
+
+
+def lighter_css(color):
+    c = QColor(color)
+    return QColor(min(255, c.red() + 24), min(255, c.green() + 24), min(255, c.blue() + 24)).name()
+
+
+_icon_cache = {}
+
+
+def screen_ratio(device=None) -> float:
+    """Device pixels per logical pixel: of the painted widget if given, else of the main screen."""
+    if device is not None:
+        try:
+            return float(device.devicePixelRatioF())
+        except (AttributeError, RuntimeError):
+            pass
+    screen = QGuiApplication.primaryScreen()
+    return float(screen.devicePixelRatio()) if screen is not None else 1.0
+
+
+def tinted_pixmap(path, color, size, ratio=None) -> QPixmap:
+    """A one-colour icon made for the exact device pixels it will cover.
+
+    The source PNG is shrunk once with Qt's smooth (area-averaging) filter to
+    ``size × ratio`` pixels and then tinted, so drawing it is a 1:1 copy with no
+    further resampling — that is what keeps the edges smooth instead of stepped.
+    """
+    ratio = ratio or screen_ratio()
+    key = (path, color, size, round(ratio, 3))
+    if key not in _icon_cache:
+        px = max(1, round(size * ratio))
+        src = QImage(path)
+        img = QImage(px, px, QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(Qt.GlobalColor.transparent)
+        if not src.isNull():
+            src = src.scaled(
+                px, px, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation
+            )
+            p = QPainter(img)
+            p.drawImage(0, 0, src)
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+            p.fillRect(img.rect(), QColor(color))
+            p.end()
+        pm = QPixmap.fromImage(img)
+        pm.setDevicePixelRatio(ratio)
+        _icon_cache[key] = pm
+    return _icon_cache[key]
+
+
+def body_pixmap(name, color, size, ratio=None) -> QPixmap:
+    """Body-part icon from ``icons/`` tinted with one colour (cached)."""
+    return tinted_pixmap(os.path.join(ICON_DIR, f"{name}.png"), color, size, ratio)
+
+
+def draw_icon(p, x, y, pm) -> None:
+    """Draw a pixmap from ``tinted_pixmap`` on whole device pixels, so it is copied 1:1."""
+    ratio = pm.devicePixelRatio() or 1.0
+    p.drawPixmap(QPointF(round(x * ratio) / ratio, round(y * ratio) / ratio), pm)
+
+
+def draw_ring(p, rect, value, color, width):
+    """Grey track and a coloured arc from 12 o'clock, clockwise."""
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(qcolor("#FFFFFF", 26), width))
+    p.drawEllipse(rect)
+    if value > 0:
+        pen = QPen(QColor(color), width)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.drawArc(rect, 90 * 16, -int(360 * 16 * min(1.0, value)))
+
+
+def draw_badge(p, center, radius, look, icon_size):
+    """Tinted circle with the light body icon inside."""
+    p.setPen(QPen(qcolor(look.color, 97), 1))
+    p.setBrush(qcolor(look.color, 41))
+    p.drawEllipse(center, radius, radius)
+    pm = body_pixmap(look.icon, look.light, icon_size, screen_ratio(p.device()))
+    draw_icon(p, center.x() - icon_size / 2, center.y() - icon_size / 2, pm)
+
+
+class Size:
+    """The design's breakpoints for a window of ``w`` × ``h``."""
+
+    def __init__(self, w, h):
+        self.w, self.h = w, h
+        self.wide = w >= 1500
+        self.mid = w >= 1100
+        self.narrow = w >= 820  # in the design «narrow» means «at least 820 px»
+        self.roomy = w >= 1300
+        self.short = h < 660
+        self.pad_x = 32 if self.mid else 24 if self.narrow else 16
+        self.pad_y = 24 if self.mid else 20 if self.narrow else 14
+        self.pad_b = 32 if self.mid else 24 if self.narrow else 16
+        self.gap = 16 if self.mid else 12 if self.narrow else 10
+
+
+# ---------------------------------------------------------------- basic controls
+
+
+class Clickable(QAbstractButton):
+    """Painted button: subclasses draw themselves; hover repaints."""
+
+    def __init__(self):
+        super().__init__()
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setMouseTracking(True)
+
+    def enterEvent(self, e):
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self.update()
+        super().leaveEvent(e)
+
+
+class Segmented(QFrame):
+    """Options in a dark groove; exactly one is selected.
+
+    ``look``: "accent" — settings (selected in accent blue); "nav" and "small" — quiet white
+    selection for the navigation and the trackers header.
+    """
+
+    def __init__(self, options, value, on_change, height=40, size=15, pad=18, look="accent"):
+        super().__init__()
+        self.setObjectName("groove")
+        radius = height // 2 + (3 if look == "small" else 4)
+        edge = f" border:1px solid {css('#FFFFFF', 15)};" if look == "nav" else ""
+        self.setStyleSheet(f"#groove{{background:{css('#000000', 61)}; border-radius:{radius}px;{edge}}}")
+        lay = QHBoxLayout(self)
+        m = 3 if look == "small" else 4
+        lay.setContentsMargins(m, m, m, m)
+        lay.setSpacing(4 if look == "nav" else 3)
+        self.buttons, self.value, self.on_change = {}, value, on_change
+        self.height_, self.size, self.pad, self.look = height, size, pad, look
+        for key, label in options:
+            b = QPushButton(label)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            b.setFixedHeight(height)
+            b.clicked.connect(lambda _c=False, k=key: self.choose(k))
+            lay.addWidget(b)
+            self.buttons[key] = b
+        self.restyle()
+
+    def _style(self, on):
+        if self.look == "accent":
+            bg, ink, hover = (
+                (theme.ACCENT, ON_ACCENT, theme.ACCENT_HOVER)
+                if on
+                else ("transparent", SOFT, css("#FFFFFF", 15))
+            )
+        else:
+            bg, ink, hover = (
+                (css("#FFFFFF", 31), "#FFFFFF", css("#FFFFFF", 36))
+                if on
+                else ("transparent", MUTED, css("#FFFFFF", 15))
+            )
+        return (
+            f"QPushButton{{background:{bg}; color:{ink}; border:none; border-radius:{self.height_ // 2}px;"
+            f" padding:0 {self.pad}px; font-size:{self.size}px; font-weight:600;}}"
+            f"QPushButton:hover{{background:{hover};}}"
+        )
+
+    def restyle(self):
+        for key, b in self.buttons.items():
+            style = self._style(key == self.value)
+            if b.styleSheet() != style:
+                b.setStyleSheet(style)
+
+    def set_value(self, value):
+        if value != self.value:
+            self.value = value
+            self.restyle()
+
+    def set_pad(self, pad):
+        if pad != self.pad:
+            self.pad = pad
+            self.restyle()
+
+    def choose(self, key):
+        if key != self.value:
+            self.set_value(key)
+            self.on_change(key)
+
+
+class Toggle(Clickable):
+    """60 × 34 switch from the design."""
+
+    def __init__(self, on, on_change):
+        super().__init__()
+        self.on, self.on_change = bool(on), on_change
+        self.setFixedSize(60, 34)
+        self.clicked.connect(self.flip)
+
+    def flip(self):
+        self.on = not self.on
+        self.update()
+        self.on_change(self.on)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.ACCENT if self.on else "#3A4558"))
+        p.drawRoundedRect(QRectF(0, 0, 60, 34), 17, 17)
+        p.setBrush(QColor(theme.WHITE))
+        p.drawEllipse(QRectF(30 if self.on else 4, 4, 26, 26))
+        p.end()
+
+
+def round_button(text, size=44):
+    b = QPushButton(text)
+    b.setFixedSize(size, size)
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+    b.setStyleSheet(
+        f"QPushButton{{background:{theme.CONTROL}; color:{INK}; border:1px solid {theme.LINE};"
+        f" border-radius:{size // 2}px; font-size:22px; font-weight:600;}}"
+        f"QPushButton:hover{{background:{theme.CONTROL_HOVER};}}"
+    )
+    return b
+
+
+def info_pill(text="", color=INK):
+    w = QLabel(text)
+    w.setFixedHeight(44)
+    w.setFont(font(15, mono=True))
+    w.setStyleSheet(f"background:{css('#000000', 61)}; color:{color}; border-radius:22px; padding:0 18px;")
+    return w
+
+
+def ui_pixmap(name, color, size, ratio=None) -> QPixmap:
+    """Interface icon «icons/ui_<name>.png» (the design's own Lucide icons) in one colour.
+
+    ``size`` is the whole 24-unit icon box in pixels, exactly like the SVG size in the design.
+    """
+    return tinted_pixmap(os.path.join(ICON_DIR, f"ui_{name}.png"), color, size, ratio)
+
+
+def ui_icon(name, color, size):
+    return QIcon(ui_pixmap(name, color, size))
+
+
+def open_guide():
+    QDesktopServices.openUrl(QUrl(GUIDE_URL))

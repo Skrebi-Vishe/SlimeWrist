@@ -1,0 +1,388 @@
+"""The main window: sidebar, window strip, the three pages, size handling and data refresh."""
+
+import os
+import sys
+import time
+
+from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
+from PySide6.QtGui import (
+    QDesktopServices,
+    QFont,
+    QIcon,
+)
+from PySide6.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QMainWindow,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .. import theme
+from ..backdrop_color import BackdropSampler
+from ..desktop_surface import GradientFrame
+from ..windows_frame import WindowsFrame
+from . import common
+from .common import HERE, INK, Size, css, text_font
+from .help import HelpPage
+from .overview import Overview
+from .settings import SettingsPage
+from .shell import Sidebar, TopStrip, UpdateCard
+from .style import S
+
+# ---------------------------------------------------------------- window
+
+WINDOW_QSS = f"""
+QPushButton:focus, QAbstractButton:focus {{ outline: none; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: {css('#FFFFFF', 36)}; border-radius: 3px; min-height: 32px; }}
+QScrollBar::handle:vertical:hover {{ background: {css('#FFFFFF', 66)}; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+QToolTip {{ background: {theme.POPUP}; color: {INK}; border: 1px solid {theme.BORDER}; padding: 6px 8px; }}
+QSpinBox {{ background: {css('#000000', 61)}; color: {INK}; border: 1px solid transparent; border-radius: 22px;
+           padding: 0 18px; font-size: 15px; }}
+QSpinBox:focus {{ border-color: {theme.ACCENT}; }}
+QSpinBox::up-button, QSpinBox::down-button {{ width: 0; border: none; }}
+"""
+
+
+class Window(QMainWindow):
+    def __init__(self, panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
+        super().__init__()
+        self.panel, self.cfg_reload = panel, cfg_reload
+        self.on_image, self.on_vr_tick, self.on_config = on_image, on_vr_tick, on_config
+        self._backdrop_sampler = self._backdrop_rgb = None
+        self.link = "connecting"
+        self.connecting_until = 0.0
+        self._last = ((), False, None, None)  # rows, connected, paused, reset
+        self.setWindowTitle("SlimeWrist")
+        self.setWindowIcon(QIcon(os.path.join(HERE, "slimewrist.ico")))
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.Window
+            | Qt.WindowType.WindowMinMaxButtonsHint
+            | Qt.WindowType.WindowCloseButtonHint
+        )
+        self.setMinimumSize(640, 480)
+        self.resize(1440, 900)
+        self.setStyleSheet(WINDOW_QSS)
+        self._build()
+        self._chrome = WindowsFrame(self)
+        self._chrome.install()
+
+        self.backdrop_timer = QTimer(self)
+        self.backdrop_timer.setInterval(50)
+        self.backdrop_timer.timeout.connect(self.refresh_backdrop)
+        self.data_timer = QTimer(self)
+        self.data_timer.setInterval(700)
+        self.data_timer.timeout.connect(self.refresh)
+        self.data_timer.start()
+        self.vr_timer = QTimer(self)
+        if on_vr_tick:
+            self.vr_timer.setInterval(1000)
+            self.vr_timer.timeout.connect(lambda: on_vr_tick(self))
+            self.vr_timer.start()
+        self.refresh()
+
+    def _build(self):
+        root = self.background_surface = GradientFrame()
+        root.setObjectName("frame")
+        self.setCentralWidget(root)
+        lay = QHBoxLayout(root)
+        lay.setContentsMargins(1, 1, 1, 1)
+        lay.setSpacing(0)
+        self.sidebar = Sidebar()
+        self.sidebar.navigate.connect(self.navigate)
+        self.sidebar.status.clicked.connect(self._status_clicked)
+        lay.addWidget(self.sidebar)
+        column = QWidget()
+        col = QVBoxLayout(column)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(0)
+        col.addWidget(TopStrip(self))
+        self.stack = QStackedWidget()
+        self.overview = Overview(self)
+        self.settings = SettingsPage(self)
+        self.help = HelpPage()
+        for page in (self.overview, self.settings, self.help):
+            self.stack.addWidget(page)
+        col.addWidget(self.stack, 1)
+        lay.addWidget(column, 1)
+        self.sidebar.set_current("trackers")
+        self._setup_updates()
+
+    # navigation and commands
+    def navigate(self, key):
+        page = {"trackers": self.overview, "settings": self.settings, "help": self.help}[key]
+        if page is self.settings:
+            self.settings.rebuild()
+        self.stack.setCurrentWidget(page)
+        self.sidebar.set_current(key)
+
+    def _status_clicked(self):
+        if self.link != "ok":
+            self.retry_connection()
+
+    def set_tracker_layout(self, mode):
+        cfg = self.panel.cfg
+        if cfg.data.get("desktop_layout") == mode:
+            return
+        cfg.data["desktop_layout"] = mode
+        try:
+            cfg.save()
+        except OSError:
+            return
+        self.config_changed()
+
+    def config_changed(self):
+        self.panel.apply_config()
+        if self.on_config:
+            self.on_config()
+        self.refresh()
+
+    def retry_connection(self):
+        self.panel.client.reconnect()
+        self.connecting_until = time.monotonic() + 3
+        if self.link == "ok":
+            self.overview.say("Переподключение к SlimeVR…", "info", 2)
+        self.refresh(data=False)
+
+    def do_action(self, bid):
+        was_paused = self._last[2]
+        try:
+            self.panel.do_command(bid, hide_cb=lambda: None)
+            self.panel.urgent = True
+        except Exception as exc:
+            self.overview.say(f"Команда не выполнена. {exc}", "bad", 5)
+            self.refresh(data=False)
+            return
+        if bid == "pause":
+            self.overview.say(
+                "Трекинг продолжен" if was_paused else "Трекинг на паузе", "ok" if was_paused else "warn", 2
+            )
+        self.refresh()
+        if bid == "yaw" and self.overview.job is None:  # SlimeVR may turn without a countdown
+            self.overview.say("Поворот сброшен", "ok", 2)
+            self.refresh(data=False)
+
+    def toggle_maximized(self):
+        self.showNormal() if self.isMaximized() else self.showMaximized()
+
+    # size handling
+    def size_info(self):
+        return Size(self.width(), self.height())
+
+    def apply_size(self):
+        s = self.size_info()
+        self.sidebar.set_compact(s.w < 1200)
+        self.settings.apply_size(s)
+        self.help.apply_size(s)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if hasattr(self, "overview"):
+            self.apply_size()
+            self.refresh(data=False)
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() == QEvent.Type.WindowStateChange and hasattr(self, "btn_max"):
+            self.btn_max.setToolTip("Восстановить окно" if self.isMaximized() else "Развернуть окно")
+            self.btn_max.update()
+
+    def nativeEvent(self, event_type, message):
+        chrome = getattr(self, "_chrome", None)
+        if chrome is not None:
+            handled, result = chrome.handle(message)
+            if handled:
+                return True, result
+        return super().nativeEvent(event_type, message)
+
+    def set_vr_active(self, active):
+        interval = 11 if active else 1000
+        if self.vr_timer.interval() != interval:
+            self.vr_timer.setInterval(interval)
+
+    # data
+    def refresh(self, data=True):
+        if data and self.cfg_reload():
+            self.panel.apply_config()
+            if self.on_config:
+                self.on_config()
+        if data:
+            self.refresh_backdrop()
+        now = time.time()
+        if data or not self._last[0]:
+            trackers, connected, paused, reset = self.panel.client.snapshot()
+            rows, _warns = self.panel.model.build(trackers, now, connected=connected)
+            self._last = (rows, connected, paused, reset)
+        rows, connected, paused, reset = self._last
+        if not connected:
+            self.link = "connecting" if time.monotonic() < self.connecting_until else "noserver"
+        else:
+            self.link = "ok" if rows else "notrackers"
+        s = self.size_info()
+        self.overview.update_view(rows, paused, reset, now, s, self.link)
+        title, detail, dot = {
+            "ok": ("SlimeVR подключён", "обновлено только что", theme.GREEN),
+            "notrackers": ("SlimeVR подключён", "трекеров пока нет", theme.ACCENT),
+            "connecting": ("Подключение…", "ищу SlimeVR Server", theme.ACCENT),
+            "noserver": ("Нет связи с SlimeVR", "нажмите, чтобы повторить", theme.RED),
+        }[self.link]
+        self.sidebar.status.set_state(title, detail, dot, self.link == "noserver")
+        if hasattr(self, "updater"):
+            self._show_update()
+        self.settings.update_state()
+        # the VR loop owns the wrist panel image; draw it here only when there is no VR loop
+        if data and self.on_image and not self.on_vr_tick:
+            self.on_image(self.panel.draw(compose=False))
+
+    def refresh_backdrop(self):
+        """Soft background: sample the colour behind the window."""
+        dynamic = self.panel.cfg.get("desktop_background", "soft") == "soft"
+        chrome = getattr(self, "_chrome", None)
+        if (
+            dynamic
+            and chrome
+            and chrome.enabled
+            and self.isVisible()
+            and not self.isMinimized()
+            and not self.testAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        ):
+            import ctypes
+            from ctypes import wintypes
+
+            bounds = wintypes.RECT()
+            if chrome.api.GetWindowRect(chrome.hwnd, ctypes.byref(bounds)):
+                rect = (bounds.left, bounds.top, bounds.right, bounds.bottom)
+                if self._backdrop_sampler is None:
+                    self._backdrop_sampler = BackdropSampler(
+                        notify=lambda: chrome.api.PostMessageW(chrome.hwnd, 0x8427, 0, 0)
+                    )
+                result = self._backdrop_sampler.take(rect)
+                if result is not None:
+                    self._backdrop_rgb = result[1]
+                self._backdrop_sampler.request(
+                    chrome.hwnd, rect, self.panel.cfg.get("desktop_sampling", "balanced")
+                )
+                if not self.backdrop_timer.isActive():
+                    self.backdrop_timer.start()
+        else:
+            if hasattr(self, "backdrop_timer"):
+                self.backdrop_timer.stop()
+            if self._backdrop_sampler is not None:
+                self._backdrop_sampler.pause()
+        self.background_surface.set_tint(self._backdrop_rgb if dynamic else None)
+
+    # updates: check quietly, install only after «Обновить»
+    def _setup_updates(self):
+        from ..updater import Updater, can_install
+
+        self.updater = Updater(log=print)
+        self._update_later = False
+        self._can_install = can_install()
+        card = UpdateCard(self._update_clicked, self._update_later_clicked)
+        self.sidebar.update_slot.addWidget(card)
+        self.sidebar.update_slot.addSpacing(S)
+        self.sidebar.update_card = card
+        self.update_timer = QTimer(self)
+        self.update_timer.timeout.connect(self._check_updates)
+        self.update_timer.start(6 * 3600 * 1000)
+        QTimer.singleShot(8000, self._check_updates)
+
+    def _check_updates(self):
+        if self.panel.cfg.get("check_updates", True):
+            self.updater.check()
+
+    def _update_clicked(self):
+        if self._can_install:
+            self.updater.install()
+        else:  # running from source: show the release page
+            QDesktopServices.openUrl(QUrl(self.updater.release.page if self.updater.release else ""))
+        self._show_update()
+
+    def _update_later_clicked(self):
+        self._update_later = True
+        self._show_update()
+
+    def _show_update(self):
+        u, card = self.updater, self.sidebar.update_card
+        version = u.release.version if u.release else ""
+        show = not getattr(self.sidebar, "compact", False) and self.panel.cfg.get("check_updates", True)
+        if u.state == "available" and not self._update_later and show:
+            detail = (
+                "Что нового — на странице релиза"
+                if not self._can_install
+                else "Ставится по кнопке, настройки сохранятся"
+            )
+            if u.error:
+                detail = "Не удалось скачать. Попробуйте ещё раз"
+            card.set_state(f"Доступна версия {version}", detail, True)
+            card.update_btn.set_content("Обновить" if self._can_install else "Открыть")
+            card.show()
+        elif u.state == "downloading" and show:
+            card.set_state(f"Скачиваю версию {version}", f"{round(u.progress * 100)} %", False, u.progress)
+            card.show()
+        elif u.state == "ready":
+            card.set_state(f"Устанавливаю версию {version}", "SlimeWrist перезапустится сам", False, 1.0)
+            card.show()
+            u.state = "installing"
+            u.restart_into_update()
+            QTimer.singleShot(300, self.close)
+        else:
+            card.hide()
+
+    # window lifetime
+    def closeEvent(self, e):
+        self.backdrop_timer.stop()
+        self.background_surface.close_renderer()
+        if self._backdrop_sampler is not None:
+            self._backdrop_sampler.close()
+        self.data_timer.stop()
+        self.vr_timer.stop()
+        super().closeEvent(e)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._chrome.install()
+        self.apply_size()
+        self.refresh_backdrop()
+
+    def hideEvent(self, e):
+        self.backdrop_timer.stop()
+        if self._backdrop_sampler is not None:
+            self._backdrop_sampler.pause()
+        super().hideEvent(e)
+
+    def moveEvent(self, e):
+        super().moveEvent(e)
+        if hasattr(self, "_chrome"):
+            self.refresh_backdrop()
+
+
+def apply_scale(cfg) -> None:
+    """Scale the whole PC window by the «Масштаб окна» setting.
+
+    Qt reads QT_SCALE_FACTOR only when the application starts, so a change takes
+    effect after a restart. A value the user set in the environment wins.
+    """
+    scale = cfg.get("pc_scale", 100)
+    if scale in (80, 90, 110) and "QT_SCALE_FACTOR" not in os.environ:
+        os.environ["QT_SCALE_FACTOR"] = str(scale / 100)
+        common.SCALED_TEXT = True
+
+
+def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
+    if QApplication.instance() is None:
+        apply_scale(panel.cfg)
+    app = QApplication.instance() or QApplication(sys.argv)
+    app.setApplicationName("SlimeWrist")
+    base = text_font(QFont("Segoe UI"))
+    base.setPixelSize(14)
+    app.setFont(base)
+    app.setQuitOnLastWindowClosed(True)
+    window = Window(panel, cfg_reload, on_image, on_vr_tick, on_config)
+    window.show()
+    app.exec()
