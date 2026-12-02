@@ -201,23 +201,19 @@ def _pillar(cv, cx, cy, lk, on, live):
     """28 × 60 pill: fill = progress with a light top, label under it; the picked one has a ring."""
     x0, y0, x1, y1 = cx - PILL_W / 2, cy - PILL_H / 2, cx + PILL_W / 2, cy + PILL_H / 2
     color, light = rgb(lk.color), rgb(lk.light)
+    if on:  # design: box-shadow 0 0 14px colour at 45 %
+        cv.glow((x0, y0, x1, y1), PILL_W / 2, with_alpha(color, 115), 14)
     cv.rr((x0, y0, x1, y1), PILL_W / 2, fill=(255, 255, 255, 18 if live else 12))
     if lk.kind not in ("off", "none"):
         h = (PILL_H - 6) * max(lk.p, 0.12)
         top = y1 - 3 - h
-        cv.rr((x0 + 3, top, x1 - 3, y1 - 3), 11, fill=color)
-        # light top: the design's gradient from the light colour to the main one,
-        # clipped to the fill's rounded top so it never sticks out at the corners
-        band = min(h, (PILL_H - 6) * 0.4)
-        if band >= 1:
-            cv.rr(
-                (x0 + 3, top, x1 - 3, top + band),
-                min(11, band / 2),
-                fill=with_alpha(light, int(255 * 0.85)),
-                bottom=with_alpha(light, 0),
-            )
+        cv.rr((x0 + 3, top, x1 - 3, y1 - 3), min(11, h / 2), fill=color)
+        # light top: the design's gradient from the light colour to the main one over the top
+        # 40 % of the fill, clipped to the fill's rounded top so it never sticks out at the corners
+        radius = min(11, h / 2)  # the fill's top corners
+        band = max(h * 0.4, 2 * radius)  # never shorter than its corners, or they would stick out
+        cv.rr((x0 + 3, top, x1 - 3, top + band), radius, fill=light, bottom=color)
     if on:
-        cv.rr((x0 - 4, y0 - 4, x1 + 4, y1 + 4), PILL_W / 2 + 4, outline=with_alpha(color, 70), width=4)
         cv.rr((x0, y0, x1, y1), PILL_W / 2, outline=color, width=2)
     elif lk.kind == "off":
         cv.rr((x0, y0, x1, y1), PILL_W / 2, outline=with_alpha(color, 153), width=1)

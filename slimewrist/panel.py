@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 from . import theme
 
@@ -143,6 +143,25 @@ class Canvas:
                 width=int(width * K),
             ),
         )
+
+    def glow(self, box, r, color, blur):
+        """Soft light around a rounded box, like CSS «box-shadow: 0 0 <blur>px color».
+
+        Drawn only outside the box, as in a browser; the colour's alpha sets the strength.
+        """
+        pad = blur * 1.5  # the blur fades out well within this margin
+        x0, y0 = round((box[0] - pad) * K), round((box[1] - pad) * K)
+        w, h = round((box[2] - box[0] + 2 * pad) * K), round((box[3] - box[1] + 2 * pad) * K)
+        shape = (round(pad * K), round(pad * K), w - round(pad * K) - 1, h - round(pad * K) - 1)
+        mask = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(mask).rounded_rectangle(shape, radius=r * K, fill=255)
+        soft = mask.filter(ImageFilter.GaussianBlur(blur / 2 * K))  # CSS blur radius = 2 sigma
+        soft = ImageChops.multiply(soft, ImageChops.invert(mask))  # nothing under the box itself
+        alpha = soft.point(lambda v: v * color[3] // 255)
+        layer = Image.new("RGBA", (w, h), tuple(color[:3]) + (0,))
+        layer.putalpha(alpha)
+        cx, cy = max(0, -x0), max(0, -y0)  # keep the layer inside the image
+        self.img.alpha_composite(layer, (x0 + cx, y0 + cy), (cx, cy))
 
     def circle(self, cx, cy, r, fill=None, outline=None, width=1):
         b = self._b((cx - r, cy - r, cx + r, cy + r))
