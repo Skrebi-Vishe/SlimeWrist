@@ -111,6 +111,7 @@ python main.py --demo      # демо-данные: без сети и без co
 
 Нашли ошибку или есть идея — откройте [issue](https://github.com/Skrebi-Vishe/SlimeWrist/issues/new/choose).
 Как прислать изменения — в [CONTRIBUTING.md](CONTRIBUTING.md), история версий — в [CHANGELOG.md](CHANGELOG.md).
+Устройство проекта и правила для ИИ-помощников (Codex, Claude) — в [AGENTS.md](AGENTS.md).
 
 ## Лицензия
 
