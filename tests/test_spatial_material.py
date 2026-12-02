@@ -1,4 +1,5 @@
 import os
+import os
 import unittest
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -54,6 +55,10 @@ class TestSpatialMaterial(unittest.TestCase):
         )
         self.assertGreater(flipped.colors[COLS][-1], flipped.colors[COLS][0])
 
+    @unittest.skipIf(
+        os.environ.get("SLIMEWRIST_NO_GPU"),
+        "needs a real GPU: the build machine has none, and the native renderer crashes there",
+    )
     def test_render_is_opaque_directional_adaptive_and_has_stable_fine_dither(self):
         from PySide6.QtWidgets import QApplication
 

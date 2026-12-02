@@ -57,11 +57,10 @@ jobs:
         run: python -m pip install -r requirements.txt pyinstaller
 
       - name: Tests
-        run: |
-          python -X faulthandler -u -m unittest tests.test_updater -v
-          python -X faulthandler -u -m unittest discover -s tests -v
+        run: python -X faulthandler -u -m unittest discover -s tests -v
         env:
           QT_QPA_PLATFORM: offscreen
+          SLIMEWRIST_NO_GPU: "1"
 
       - name: Build
         run: ./tools/build_release.ps1
