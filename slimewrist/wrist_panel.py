@@ -206,14 +206,15 @@ def _pillar(cv, cx, cy, lk, on, live):
         h = (PILL_H - 6) * max(lk.p, 0.12)
         top = y1 - 3 - h
         cv.rr((x0 + 3, top, x1 - 3, y1 - 3), 11, fill=color)
-        # light top: the design's gradient from the light colour to the main one
+        # light top: the design's gradient from the light colour to the main one,
+        # clipped to the fill's rounded top so it never sticks out at the corners
         band = min(h, (PILL_H - 6) * 0.4)
-        for k in range(int(band)):
-            a = 1 - k / max(1, band)
-            cv.line(
-                [(x0 + 3 + 3, top + k + 0.5), (x1 - 3 - 3, top + k + 0.5)],
-                with_alpha(light, int(255 * a * 0.85)),
-                1,
+        if band >= 1:
+            cv.rr(
+                (x0 + 3, top, x1 - 3, top + band),
+                min(11, band / 2),
+                fill=with_alpha(light, int(255 * 0.85)),
+                bottom=with_alpha(light, 0),
             )
     if on:
         cv.rr((x0 - 4, y0 - 4, x1 + 4, y1 + 4), PILL_W / 2 + 4, outline=with_alpha(color, 70), width=4)
