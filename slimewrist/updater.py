@@ -53,6 +53,17 @@ def _get(url, timeout=TIMEOUT):
     return urllib.request.urlopen(req, timeout=timeout)
 
 
+def program_folder(unpacked: str) -> str:
+    """The folder with SlimeWrist.exe in an unpacked release: its root or its only subfolder."""
+    if os.path.isfile(os.path.join(unpacked, "SlimeWrist.exe")):
+        return unpacked
+    inner = [os.path.join(unpacked, n) for n in os.listdir(unpacked)]
+    inner = [p for p in inner if os.path.isdir(p)]
+    if len(inner) == 1 and os.path.isfile(os.path.join(inner[0], "SlimeWrist.exe")):
+        return inner[0]
+    raise ValueError("в архиве нет SlimeWrist.exe")
+
+
 class Release:
     def __init__(self, data: dict):
         self.tag = data.get("tag_name", "")
@@ -106,6 +117,8 @@ class Updater:
 
     def _download(self):
         try:
+            if not self.release.zip_url.startswith("https://"):
+                raise ValueError("ссылка на архив не https")
             work = tempfile.mkdtemp(prefix="SlimeWrist-update-")
             archive = os.path.join(work, ASSET)
             with _get(self.release.zip_url, timeout=60) as r, open(archive, "wb") as out:
@@ -123,9 +136,7 @@ class Updater:
                     if not target.startswith(os.path.realpath(unpacked) + os.sep):
                         raise ValueError(f"подозрительный путь в архиве: {name}")
                 z.extractall(unpacked)
-            if not os.path.isfile(os.path.join(unpacked, "SlimeWrist.exe")):
-                raise ValueError("в архиве нет SlimeWrist.exe")
-            self.unpacked = unpacked
+            self.unpacked = program_folder(unpacked)
             self.state = "ready"
             self.log(f"Обновление {self.release.tag} скачано: {unpacked}")
         except Exception as e:
@@ -159,25 +170,34 @@ class Updater:
         )
 
 
-# Waits for SlimeWrist to close, moves the old program aside, copies the new one in,
-# keeps the user's files and starts SlimeWrist again. On any error the old copy returns.
+# Waits for SlimeWrist to close and swaps in the new program. Only the names the new
+# version ships (SlimeWrist.exe, _internal, README.md, ...) are replaced; everything else
+# in the folder — settings, log, warm-up state, anything the user keeps there — stays as it
+# is. The replaced items are first moved aside and come back if anything goes wrong.
 SWAP_SCRIPT = r"""
 param([int]$AppPid, [string]$Source, [string]$Target)
 $ErrorActionPreference = 'Stop'
 Wait-Process -Id $AppPid -Timeout 60 -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 500
 $keep = @('config.json', 'slimewrist.log', 'slimewrist-warmup-state.json')
-$old = Join-Path $Target ('_previous-version')
+$old = Join-Path $Target '_previous-version'
 if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
 New-Item -ItemType Directory -Path $old | Out-Null
+$names = @(Get-ChildItem -LiteralPath $Source -Force | Where-Object { $_.Name -notin $keep } | ForEach-Object Name)
+$moved = @()
 try {
-  Get-ChildItem -LiteralPath $Target -Force | Where-Object { $_.Name -notin $keep -and $_.Name -ne '_previous-version' } |
-    ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination $old }
-  Get-ChildItem -LiteralPath $Source -Force | Where-Object { $_.Name -notin $keep } |
-    ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $Target -Recurse -Force }
+  foreach ($n in $names) {
+    $p = Join-Path $Target $n
+    if (Test-Path -LiteralPath $p) { Move-Item -LiteralPath $p -Destination $old; $moved += $n }
+  }
+  foreach ($n in $names) { Copy-Item -LiteralPath (Join-Path $Source $n) -Destination $Target -Recurse -Force }
   Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
 } catch {
-  Get-ChildItem -LiteralPath $old -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $Target -Recurse -Force }
+  foreach ($n in $names) {  # drop whatever of the new version got copied
+    $p = Join-Path $Target $n
+    if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue }
+  }
+  foreach ($n in $moved) { Move-Item -LiteralPath (Join-Path $old $n) -Destination $Target -Force }
 }
 Start-Process -FilePath (Join-Path $Target 'SlimeWrist.exe') -WorkingDirectory $Target
 """

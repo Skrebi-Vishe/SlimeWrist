@@ -71,9 +71,17 @@ if (Test-Path -LiteralPath $internal) { Remove-Item -LiteralPath $internal -Recu
 New-Item -ItemType Directory -Path $portable -Force | Out-Null
 Copy-Item (Join-Path $root "dist\SlimeWrist\*") $portable -Recurse -Force
 Copy-Item (Join-Path $root "README.md") (Join-Path $portable "README.md")
+# The zip holds one folder, SlimeWrist\, with a clean build: «Extract here» never scatters
+# files, and nothing from a run (settings, log, warm-up state) gets into a release.
 $zip = Join-Path $root "release\SlimeWrist-portable.zip"
-$archiveItems = Get-ChildItem -LiteralPath $portable -Force | Where-Object Name -NotIn @("slimewrist.log", "config.json", "slimewrist-warmup-state.json")
-Compress-Archive -Path $archiveItems.FullName -DestinationPath $zip -Force
+$package = Join-Path $root "release\package"
+if (Test-Path -LiteralPath $package) { Remove-Item -LiteralPath $package -Recurse -Force }
+$packageApp = Join-Path $package "SlimeWrist"
+New-Item -ItemType Directory -Path $packageApp -Force | Out-Null
+Copy-Item (Join-Path $root "dist\SlimeWrist\*") $packageApp -Recurse -Force
+Copy-Item (Join-Path $root "README.md") (Join-Path $packageApp "README.md")
+Compress-Archive -Path $packageApp -DestinationPath $zip -Force
+Remove-Item -LiteralPath $package -Recurse -Force
 $rootZip = Join-Path $root "SlimeWrist-portable.zip"
 Copy-Item $zip $rootZip -Force
 

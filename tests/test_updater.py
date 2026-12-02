@@ -116,6 +116,27 @@ class TestDownload(unittest.TestCase):
         self.assertEqual(u.state, "available")
         self.assertIn("подозрительный", u.error)
 
+    def test_archive_with_a_top_folder_is_unpacked(self):
+        u = self._run(["SlimeWrist/SlimeWrist.exe", "SlimeWrist/_internal/a.dll"])
+        self.assertEqual(u.state, "ready")
+        self.assertTrue(u.unpacked.endswith("SlimeWrist"))
+        self.assertTrue(os.path.isfile(os.path.join(u.unpacked, "SlimeWrist.exe")))
+
+    def test_only_https_downloads(self):
+        u = updater.Updater(log=lambda *_: None)
+        data = json.loads(release("v99.0.0"))
+        data["assets"][0]["browser_download_url"] = "file:///C:/evil.zip"
+        u.state, u.release = "available", updater.Release(data)
+        with patch.object(updater, "can_install", return_value=True):
+            self.assertTrue(u.install())
+            wait(u, ("ready", "available"))
+        self.assertEqual(u.state, "available")
+        self.assertIn("https", u.error)
+
+    def test_swap_replaces_only_shipped_names(self):
+        self.assertIn("Get-ChildItem -LiteralPath $Source", updater.SWAP_SCRIPT)
+        self.assertNotIn("Get-ChildItem -LiteralPath $Target", updater.SWAP_SCRIPT)
+
     def test_archive_without_program_is_refused(self):
         u = self._run(["readme.txt"])
         self.assertEqual(u.state, "available")

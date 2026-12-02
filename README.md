@@ -52,7 +52,7 @@ SlimeWrist подключается к SlimeVR Server так же, как его
 ## Установка
 
 1. Скачайте `SlimeWrist-portable.zip` со страницы [Releases](https://github.com/Skrebi-Vishe/SlimeWrist/releases/latest).
-2. Распакуйте в любую папку и запустите `SlimeWrist.exe`. Python не нужен.
+2. Распакуйте архив в любое место — получится папка `SlimeWrist` — и запустите в ней `SlimeWrist.exe`. Python не нужен.
 
 Нужны Windows 10/11, SteamVR и SlimeVR Server (проверено с v21.1.0).
 

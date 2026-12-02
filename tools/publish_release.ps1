@@ -1,4 +1,4 @@
-# Builds SlimeWrist and publishes it as a GitHub release.
+﻿# Builds SlimeWrist and publishes it as a GitHub release.
 # The version comes from slimewrist/__init__.py, the release notes from CHANGELOG.md.
 # Installed copies of SlimeWrist then offer the update to their users (never install it by themselves).
 param([string]$Python = "python")
@@ -53,7 +53,7 @@ if (Test-Path $changelog) {
   if ($m.Success -and $m.Groups[1].Value.Trim()) { $notes = $m.Groups[1].Value.Trim() }
   else { Write-Host "В CHANGELOG.md нет записи для $version — описание будет коротким." -ForegroundColor Yellow }
 }
-$notes += "`n`n**Как установить:** скачайте ``SlimeWrist-portable.zip``, распакуйте и запустите ``SlimeWrist.exe``." +
+$notes += "`n`n**Как установить:** скачайте ``SlimeWrist-portable.zip``, распакуйте и запустите ``SlimeWrist\SlimeWrist.exe``." +
   "`nУже установлен SlimeWrist 1.0.0 или новее — он сам предложит обновиться."
 $notesFile = Join-Path $env:TEMP "slimewrist-release-notes.md"
 [IO.File]::WriteAllText($notesFile, $notes, (New-Object Text.UTF8Encoding($false)))
