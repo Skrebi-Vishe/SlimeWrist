@@ -56,8 +56,11 @@ jobs:
       - name: Install
         run: python -m pip install -r requirements.txt pyinstaller
 
+      # Logic tests only: the build machine has no GPU and no desktop session, and the
+      # tests that drive the native renderer or Windows capture crash there.
       - name: Tests
-        run: python -X faulthandler -u -m unittest discover -s tests -v
+        working-directory: tests
+        run: python -X faulthandler -u -m unittest -v test_all test_demo test_lock_and_usage test_notices test_thermal_adaptation test_updater test_warmup_start test_wrist_panel
         env:
           QT_QPA_PLATFORM: offscreen
           SLIMEWRIST_NO_GPU: "1"
