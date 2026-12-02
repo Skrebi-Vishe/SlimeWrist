@@ -100,13 +100,15 @@ Copy-Item (Join-Path $root "README.md") (Join-Path $app "README.md") -Force
 Write-Host "Приложение обновлено: SlimeWrist-portable\SlimeWrist.exe" -ForegroundColor Green
 
 $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+if (-not $iscc -and (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { $iscc = Get-Command "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+$appVersion = (Select-String -Path (Join-Path $root "slimewrist\__init__.py") -Pattern '__version__\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
 if ($iscc) {
   $iss = Join-Path $root "release\SlimeWrist.iss"
   @"
 [Setup]
 AppId={{A1B3C5D7-E9F1-4A3B-8C5D-7E9F1A3B5C7D}
 AppName=SlimeWrist
-AppVersion=1.0.0
+AppVersion=$appVersion
 DefaultDirName={localappdata}\Programs\SlimeWrist
 DefaultGroupName=SlimeWrist
 OutputDir=$root\release

@@ -8,3 +8,4 @@
 *.dll binary
 *.ttf binary
 *.svg -text
+*.cpp text eol=crlf

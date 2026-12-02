@@ -4,10 +4,7 @@ cd /d "%~dp0"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\publish_release.ps1"
 if errorlevel 1 (
   echo.
-  echo Выпуск не выполнен. Подробности выше.
-  pause
-  exit /b 1
+  echo Выпуск не запущен. Подробности выше.
 )
 echo.
-echo Новая версия опубликована на GitHub.
 pause

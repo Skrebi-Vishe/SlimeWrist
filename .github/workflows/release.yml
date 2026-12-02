@@ -1,0 +1,83 @@
+name: release
+
+# Builds SlimeWrist on a GitHub Windows machine and publishes the release, so nothing
+# large has to be uploaded from a home PC. Runs on a version tag (v1.2.3) or by the
+# «Run workflow» button / «выпустить версию.bat», which take the version from
+# slimewrist/__init__.py. Installed copies then offer the update.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Опубликовать выпуск (выключите для пробной сборки)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  PYTHONUTF8: "1"
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Version
+        id: v
+        run: |
+          $version = (Select-String -Path slimewrist/__init__.py -Pattern '__version__\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Метка $env:GITHUB_REF_NAME не совпадает с версией $version в slimewrist/__init__.py"
+          }
+          if ("${{ inputs.publish }}" -eq "false") { "version=$version" >> $env:GITHUB_OUTPUT; exit 0 }
+          gh release view "v$version" --repo $env:GITHUB_REPOSITORY 2>&1 | Out-Null
+          if ($LASTEXITCODE -eq 0) { throw "Версия v$version уже выпущена. Поднимите __version__." }
+          "version=$version" >> $env:GITHUB_OUTPUT
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Install
+        run: python -m pip install -r requirements.txt pyinstaller
+
+      - name: Tests
+        run: python -m unittest discover -s tests -v
+        env:
+          QT_QPA_PLATFORM: offscreen
+
+      - name: Build
+        run: ./tools/build_release.ps1
+        shell: powershell  # the build script is written for Windows PowerShell
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SlimeWrist-portable
+          path: release/SlimeWrist-portable.zip
+
+      - name: Publish
+        if: github.event_name == 'push' || inputs.publish
+        run: |
+          python tools/release_notes.py ${{ steps.v.outputs.version }} --out notes.md
+          $assets = @("release/SlimeWrist-portable.zip")
+          if (Test-Path release/SlimeWrist-Setup.exe) { $assets += "release/SlimeWrist-Setup.exe" }
+          gh release create "v${{ steps.v.outputs.version }}" @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "SlimeWrist ${{ steps.v.outputs.version }}" --notes-file notes.md --latest
+          if ($LASTEXITCODE -ne 0) { throw "Не удалось создать выпуск" }
+          "Готово: https://github.com/$env:GITHUB_REPOSITORY/releases/tag/v${{ steps.v.outputs.version }}" >> $env:GITHUB_STEP_SUMMARY
+        env:
+          GH_TOKEN: ${{ github.token }}
