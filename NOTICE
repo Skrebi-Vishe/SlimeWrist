@@ -1,0 +1,15 @@
+SlimeWrist
+Copyright (c) 2026 Skrebi (Skrebi-Vishe)
+https://github.com/Skrebi-Vishe/SlimeWrist
+
+Licensed under the MIT License, see LICENSE.
+
+Original work by Skrebi (Skrebi-Vishe). Copies, forks and modified versions keep this notice,
+the LICENSE file and the author's name, and do not present SlimeWrist or a work based on it
+as made by someone else. A modified version can say, for example:
+"based on SlimeWrist by Skrebi (Skrebi-Vishe)".
+
+Third-party parts:
+- SlimeVR body and reset icons — SlimeVR, MIT (slimewrist/icons/LICENSE-SlimeVR-MIT.txt)
+- Lucide interface icons — ISC (slimewrist/icons/UI_ICONS.md)
+- SolarXR protocol code (slimewrist/solarxr.py) — generated from SolarXR-Protocol

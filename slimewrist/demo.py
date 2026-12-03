@@ -1,7 +1,10 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Explicit --demo sandbox. Never connects to SlimeVR, OpenVR or config.json."""
 
 import copy
 import math
+import sys
 import time
 from types import SimpleNamespace
 
@@ -148,10 +151,56 @@ def run():
     window.setWindowTitle('SlimeWrist · DEMO · тестовые данные')
     window.sidebar.name.setText('SlimeWrist · DEMO')
     window.show()
+    if '--fake-update' in sys.argv:  # temporary: see the update notice live (nothing installs)
+        from PySide6.QtCore import QTimer
+
+        QTimer.singleShot(1500, lambda: fake_update(window))
     app.exec()
 
 
-def shots(folder, sizes=((1440, 900), (1920, 1040), (1100, 700))):
+def settle_card(window, app):
+    """Finish the update card's slide at once: a snapshot must show where it ends, not mid-way."""
+    for _ in range(3):
+        app.processEvents()
+    anim = window._card_anim
+    if anim.state() == anim.State.Running:
+        anim.setCurrentTime(anim.duration())
+    for _ in range(3):
+        app.processEvents()
+
+
+def fake_update(window):
+    """Pretend GitHub has 1.0.1: the notice, «Позже», the rail, «Обновить» and a pretend
+    download, all live. Nothing is downloaded or replaced; at 100 % the notice just goes."""
+    from PySide6.QtCore import QTimer
+
+    from .updater import Release
+
+    u = window.updater
+    window.update_timer.stop()
+    u.check = lambda: None  # no real check: it would say «latest» and hide the notice
+    u.release, u.state = Release({'tag_name': 'v1.0.1'}), 'available'
+    window._can_install = True
+    timer = QTimer(window)
+
+    def step():
+        u.progress = min(1.0, u.progress + 0.04)
+        if u.progress >= 1.0:
+            timer.stop()
+            u.state = 'idle'  # a real update would now close, swap the files and reopen
+        window._show_update()
+
+    def install():
+        u.state, u.progress = 'downloading', 0.0
+        timer.timeout.connect(step)
+        timer.start(120)
+        return True
+
+    u.install = install
+    window._show_update()
+
+
+def shots(folder, sizes=((1440, 900), (1920, 1040), (1100, 700), (800, 600), (640, 480))):
     """Save each page of the PC window at several sizes as PNG (demo data, nothing shown)."""
     import os
 
@@ -182,4 +231,43 @@ def shots(folder, sizes=((1440, 900), (1920, 1040), (1100, 700))):
             path = os.path.join(folder, f'{page}_{w}x{h}.png')
             window.grab().save(path)
             print(path)
+        # the overview again with tiles instead of the list
+        window.navigate('trackers')
+        panel.cfg.data['desktop_layout'] = 'tiles'
+        for _ in range(3):
+            app.processEvents()
+            window.refresh()
+        path = os.path.join(folder, f'tiles_{w}x{h}.png')
+        window.grab().save(path)
+        print(path)
+        panel.cfg.data['desktop_layout'] = 'list'
+    # the update notice, as a copy of the previous version sees a new release (no network)
+    if hasattr(window, 'updater'):
+        from .updater import Release
+
+        window.update_timer.stop()
+        window.resize(1440, 900)
+        window.navigate('trackers')
+        window._can_install, window._update_later = True, False
+        window.updater.release = Release({'tag_name': 'v1.0.1'})
+        for name, state, progress in (('update', 'available', 0.0), ('update_download', 'downloading', 0.42)):
+            window.updater.state, window.updater.progress = state, progress
+            window._show_update()
+            settle_card(window, app)
+            path = os.path.join(folder, f'{name}_1440x900.png')
+            window.grab().save(path)
+            print(path)
+        # after «Позже» the update is still in Settings → «Окно на ПК»
+        window.updater.state = 'available'
+        window._update_later = True
+        window._show_update()
+        window.navigate('settings')
+        window.settings.open_tab(2)
+        window.settings.update_version()
+        settle_card(window, app)
+        path = os.path.join(folder, 'update_settings_1440x900.png')
+        window.grab().save(path)
+        print(path)
+        window.updater.state = 'idle'
+        window._show_update()
     window.close()

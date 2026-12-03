@@ -1,28 +1,42 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Overview page: title and commands, the info bar, four summary cards, the trackers
 table and the selected tracker's details. Every gap is ``S``."""
 
+import math
 import time
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QBoxLayout,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QVBoxLayout,
+    QWidget,
+)
 
-from ..looks import Look, alerts_for, minutes_up, warnings_word
+from .. import theme
+from ..looks import PC_KIND, Look, advice, minutes_up, warnings_word
 from ..model import MIN_WARMUP
-from .common import draw_icon, elide, font, qcolor, screen_ratio, ui_pixmap
+from .common import KeyFocus, draw_icon, drop_focus, elide, focus_ring, font, qcolor, screen_ratio, ui_pixmap
 from .style import (
+    CARD,
     FAINT,
     INK,
+    MEDIUM,
     MUTED,
+    RADIUS,
     RADIUS_CONTROL,
     SEMI,
     SOFT,
-    TONE,
     Button,
     ButtonGroup,
-    IconButton,
     Panel,
     S,
+    of_trackers,
     paint_avatar,
     paint_panel,
     pct_text,
@@ -33,18 +47,13 @@ from .style import (
 from .tracker_table import TrackersPanel
 from .trackers import EmptyState
 
-GREEN, AMBER, BLUE, ACCENT, RED = "#6FDCB2", "#F2C27C", "#86BCFF", "#6CC6F0", "#F39497"
+ACCENT, AMBER, RED = theme.ACCENT, theme.AMBER, theme.RED
 
-JOB_DONE = {
-    "Полный сброс": "Полный сброс выполнен",
-    "Сброс поворота": "Поворот сброшен",
-    "Калибровка Body": "Крепление тела откалибровано",
-    "Калибровка Feet": "Крепление ступней откалибровано",
-}
-HINT = {  # second sentence of the info bar for one problem
-    "bad": "Проверьте питание трекера.",
-    "warn": "Зарядите трекер.",
-    "cold": "Перезапустите его в тепле.",
+JOB_BUTTON = {  # which command button counts the seconds of a running job
+    "Полный сброс": "full",
+    "Сброс поворота": "yaw",
+    "Калибровка Body": "mount",
+    "Калибровка Feet": "feet",
 }
 
 
@@ -55,51 +64,267 @@ def label(text, size, color, weight=None):
     return w
 
 
-# ---------------------------------------------------------------- info bar
+# ---------------------------------------------------------------- notices
+
+# the notice looks like the page's cards; only its icon carries the colour
+NOTICE_ICON = {
+    "bad": "#D96B6B",
+    "cold": "#D96B6B",
+    "warn": AMBER,
+    "info": ACCENT,
+    "calm": ACCENT,
+    "ok": ACCENT,
+}
+NOTICE_INK, NOTICE_SOFT = "#E5E7EB", "#8B92A5"
 
 
-class InfoBar(QWidget):
-    """Windows-style info bar: icon, a bold sentence, details, «Показать все», close."""
+class CloseButton(KeyFocus, QAbstractButton):
+    """«×» without a frame; its background fades in on hover."""
 
-    def __init__(self, on_all, on_close):
+    def __init__(self, tip):
         super().__init__()
-        self.tone, self.bold, self.rest = "info", "", ""
-        self.setMinimumHeight(48)
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(S + 16 + 12, s, s, s)
-        lay.setSpacing(s)
-        self.text = QLabel()
-        self.text.setTextFormat(Qt.TextFormat.RichText)
-        self.text.setFont(font(13))
-        lay.addWidget(self.text, 1)
-        self.all = Button("Показать все", kind="ghost")
-        self.all.clicked.connect(on_all)
-        lay.addWidget(self.all)
-        self.close_btn = IconButton("close", "Скрыть до следующего предупреждения")
-        self.close_btn.clicked.connect(on_close)
-        lay.addWidget(self.close_btn)
+        self.setToolTip(tip)
+        self.setAccessibleName(tip)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setFixedSize(28, 28)
+        self.level = 0.0
+        self.anim = QVariantAnimation(self, duration=150)
+        self.anim.valueChanged.connect(self._set_level)
 
-    def set_message(self, tone, bold, rest, more, closable):
-        self.tone = tone
-        self.text.setText(
-            f"<b style='color:{INK}'>{bold}</b>"
-            + (f" <span style='color:{SOFT}'>{rest}</span>" if rest else "")
-        )
-        self.setToolTip(f"{bold} {rest}".strip())
-        self.all.setVisible(more)
-        self.close_btn.setVisible(closable)
+    def _set_level(self, v):
+        self.level = float(v)
         self.update()
+
+    def _fade(self, to):
+        self.anim.stop()
+        self.anim.setStartValue(self.level)
+        self.anim.setEndValue(to)
+        self.anim.start()
+
+    def enterEvent(self, e):
+        self._fade(1.0)
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._fade(0.0)
+        super().leaveEvent(e)
 
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        color = TONE[self.tone]
-        paint_panel(p, self.rect(), qcolor(color, 23), (color, 64))
-        pm = ui_pixmap(
-            "warning" if self.tone in ("bad", "warn", "cold") else "refresh", color, 16, screen_ratio(self)
-        )
-        draw_icon(p, S, (self.height() - 16) / 2, pm)
+        if self.level > 0:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(qcolor("#FFFFFF", int(20 * self.level)))
+            p.drawRoundedRect(QRectF(self.rect()), RADIUS_CONTROL, RADIUS_CONTROL)
+        ink = QColor(NOTICE_INK)
+        ink.setAlphaF(0.6 + 0.4 * self.level)
+        p.setPen(QPen(ink, 1.4))
+        c = QPointF(self.width() / 2, self.height() / 2)
+        p.drawLine(c + QPointF(-4.5, -4.5), c + QPointF(4.5, 4.5))
+        p.drawLine(c + QPointF(4.5, -4.5), c + QPointF(-4.5, 4.5))
+        if self.key_ring():
+            focus_ring(p, QRectF(self.rect()), RADIUS_CONTROL)
         p.end()
+
+
+class NoticeText(QWidget):
+    """The message in one line: the main part in light text, then the hint in muted text.
+    When room runs out the hint is shortened with «…», never cut mid-letter."""
+
+    GAP = 8
+
+    def __init__(self):
+        super().__init__()
+        self.bold, self.rest = "", ""
+        self.f_bold, self.f_rest = font(13, MEDIUM), font(13)
+
+    def set_text(self, bold, rest):
+        if (bold, rest) != (self.bold, self.rest):
+            self.bold, self.rest = bold, rest
+            self.updateGeometry()
+            self.update()
+
+    def _widths(self):
+        wb = text_width(self.bold, self.f_bold)
+        wr = text_width(self.rest, self.f_rest) if self.rest else 0
+        return wb, wr
+
+    def sizeHint(self):
+        wb, wr = self._widths()
+        return QSize(wb + (self.GAP + wr if wr else 0) + 2, 20)
+
+    def minimumSizeHint(self):
+        wb = min(self._widths()[0], 240)
+        return QSize(wb + 2, 20)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        h, w = self.height(), self.width()
+        wb = text_width(self.bold, self.f_bold)
+        p.setFont(self.f_bold)
+        p.setPen(QColor(NOTICE_INK))
+        p.drawText(QRectF(0, 0, w, h), Qt.AlignmentFlag.AlignVCenter, elide(self.bold, self.f_bold, w))
+        room = w - wb - self.GAP
+        if self.rest and room > 24:
+            p.setFont(self.f_rest)
+            p.setPen(QColor(NOTICE_SOFT))
+            p.drawText(
+                QRectF(wb + self.GAP, 0, room, h),
+                Qt.AlignmentFlag.AlignVCenter,
+                elide(self.rest, self.f_rest, room),
+            )
+        p.end()
+
+
+class Notice(QWidget):
+    """One notice: warning icon, the message (and a muted hint), close.
+
+    Dark like the cards, with a faint tint and line of the icon's colour; light text."""
+
+    def __init__(self, on_close):
+        super().__init__()
+        self.tone, self.key, self.index = "bad", "", None
+        self.on_pick = None
+        self.compact, self.closable = False, True
+        lay = QHBoxLayout(self)
+        # 40 px like the page's buttons, so it sits in the commands' row as their equal
+        self.setFixedHeight(40)
+        lay.setContentsMargins(14, 0, 6, 0)
+        lay.setSpacing(10)
+        self.icon = QLabel()
+        self.icon.setFixedSize(16, 16)
+        lay.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.text = NoticeText()
+        lay.addWidget(self.text, 1)
+        self.close_btn = CloseButton("Скрыть")
+        self.close_btn.clicked.connect(lambda: on_close(self.key))
+        lay.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+
+    def set_compact(self, on):
+        """A narrow window: the icon alone in a 40 px square; the message in the tooltip."""
+        self.compact = on
+        self.text.setVisible(not on)
+        self.close_btn.setVisible(not on and self.closable)
+        if on:
+            self.layout().setContentsMargins(12, 0, 12, 0)
+            self.setFixedWidth(40)
+        else:
+            self.layout().setContentsMargins(14, 0, 6, 0)
+            self.setMinimumWidth(0)
+            self.setMaximumWidth(16777215)
+
+    def set_message(self, key, tone, bold, rest, closable, index=None):
+        self.key, self.index, self.closable = key, index, closable
+        if tone != self.tone or self.icon.pixmap().isNull():
+            self.tone = tone
+            pm = ui_pixmap(
+                "help_wifi" if tone == "off" else "warning" if tone in ("bad", "warn", "cold") else "refresh",
+                NOTICE_ICON.get(tone, ACCENT),
+                16,
+                screen_ratio(self),
+            )
+            self.icon.setPixmap(pm)
+        self.text.set_text(bold, rest)
+        self.setAccessibleName(f"{bold} {rest}".strip())
+        self.setToolTip(f"{bold}. {rest}".strip(". ") if rest else bold)  # a long list may not fit
+        self.close_btn.setVisible(closable and not self.compact)
+        self.setCursor(Qt.CursorShape.PointingHandCursor if index is not None else Qt.CursorShape.ArrowCursor)
+        self.update()
+
+    def mousePressEvent(self, e):
+        if self.index is not None and self.on_pick:
+            self.on_pick(self.index)
+        super().mousePressEvent(e)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        # the cards' dark fill with a faint tint of the icon's colour, and a soft line of it
+        tint = QColor(NOTICE_ICON.get(self.tone, ACCENT))
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(CARD))
+        p.drawRoundedRect(rect, RADIUS, RADIUS)
+        tint.setAlpha(22)
+        p.setBrush(tint)
+        tint.setAlpha(80)
+        p.setPen(QPen(tint, 1))
+        p.drawRoundedRect(rect, RADIUS, RADIUS)
+        p.end()
+
+
+class Notices(QWidget):
+    """The notices after the commands, at most 560 px wide, stacked 6 px apart.
+    Hidden when there are none."""
+
+    MAX_W = 560  # room for «Не на связи: <name>» and its hint on one line
+
+    def __init__(self, on_close, on_pick):
+        super().__init__()
+        self.on_close, self.on_pick = on_close, on_pick
+        self.lay = QVBoxLayout(self)
+        self.lay.setContentsMargins(0, 0, 0, 0)
+        self.lay.setSpacing(6)
+        self.setMaximumWidth(self.MAX_W)
+        self.items: list[Notice] = []
+        self.shown = None
+        self.compact = False
+
+    def set_compact(self, on):
+        if on != self.compact:
+            self.compact = on
+            for n in self.items:
+                n.set_compact(on)
+        self.hide()
+
+    def show_messages(self, msgs):
+        """msgs: list of (key, tone, bold, rest, closable, tracker index)."""
+        msgs = list(msgs)
+        if msgs == self.shown:
+            return
+        self.shown = msgs
+        while len(self.items) < len(msgs):
+            n = Notice(self.on_close)
+            n.on_pick = self.on_pick
+            n.set_compact(self.compact)
+            self.items.append(n)
+            self.lay.addWidget(n)
+        for n, m in zip(self.items, msgs):
+            n.set_message(*m)
+        for i, n in enumerate(self.items):
+            if i >= len(msgs):
+                drop_focus(n)  # its «×» was just clicked: no keyboard ring on the next control
+            n.setVisible(i < len(msgs))
+        if not msgs:
+            drop_focus(self)
+        self.setVisible(bool(msgs))
+
+
+def notice_alerts(looks):
+    """Problems for the notices, one per kind, with the tracker names:
+    (key, tone, text, hint, first tracker index)."""
+    out = []
+    kinds = (
+        ("off", "off", lambda lk: lk.kind == "off", "Не на связи", "Проверьте питание", None),
+        ("low", "warn", lambda lk: lk.low_bat, "Низкий заряд", "Зарядите", "bat"),
+        ("cold", "cold", lambda lk: lk.kind == "cold", "Включены холодными", "Перезапустите в тепле", None),
+    )
+    for key, tone, test, title, hint, extra in kinds:
+        hit = [(i, lk) for i, lk in enumerate(looks) if test(lk)]
+        if not hit:
+            continue
+        names = ", ".join(lk.name + (f" {lk.bat} %" if extra else "") for _i, lk in hit)
+        many = len(hit) > 1
+        if key == "off":
+            hint += " трекеров." if many else " трекера."
+        elif key == "low":
+            hint += " трекеры." if many else " трекер."
+        else:
+            hint += "."
+        out.append((f"{key}:{names}", tone, f"{title}: {names}", hint, hit[0][0]))
+    return out
 
 
 # ---------------------------------------------------------------- summary
@@ -127,7 +352,7 @@ class StatCard(QWidget):
         box = QRectF(S, cy - 18, 36, 36)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(qcolor(self.color, 26))
-        p.drawRoundedRect(box, 9, 9)
+        p.drawRoundedRect(box, RADIUS_CONTROL, RADIUS_CONTROL)
         draw_icon(
             p, box.left() + 9, box.top() + 9, ui_pixmap(self.icon_name, self.color, 18, screen_ratio(self))
         )
@@ -157,15 +382,37 @@ class StatCard(QWidget):
 # ---------------------------------------------------------------- details
 
 
+COLD = 15.0  # °C: a tracker switched on colder than this runs without temperature calibration
+
+
+def chart_range(values):
+    """Axis limits that fit the data: steps of 5 °C, at least 10 °C tall.
+
+    A fixed 15–35 °C axis drew 27–29 °C as a flat line; this one shows the trend. The 15 °C
+    line appears only when the data comes near it.
+    """
+    if not values:
+        return 15.0, 35.0
+    lo = math.floor((min(values) - 1) / 5) * 5
+    hi = math.ceil((max(values) + 1) / 5) * 5
+    if hi - lo < 10:
+        hi = lo + 10
+    return float(lo), float(hi)
+
+
 class Chart(QWidget):
-    """Temperature of the selected tracker, 15–35 °C, with axis labels and the 15 °C line."""
+    """Temperature of the selected tracker with an axis that fits the data and the 15 °C line."""
 
     AXIS = 28
 
     def __init__(self):
         super().__init__()
-        self.samples, self.color = (), GREEN
-        self.setMinimumHeight(140)
+        self.samples, self.color = (), ACCENT
+        self.cold_visible = False
+        self.setMinimumHeight(72)  # a 700 px tall window must still fit the whole page
+
+    def sizeHint(self):
+        return QSize(240, 220)  # the height it takes when there is room; shrinks to 72 when not
 
     def set_data(self, samples, color):
         self.samples, self.color = tuple(samples), color
@@ -179,23 +426,27 @@ class Chart(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         left = self.AXIS + s
         area = QRectF(left, 8, self.width() - left, self.height() - 8 - 4 - 18)
-        lo, hi = 15.0, 35.0
+        lo, hi = chart_range([v for _t, v in self.samples])
+        self.cold_visible = lo <= COLD <= hi
         p.setFont(font(12))
-        for frac, val in ((0.0, hi), (0.5, 25.0), (1.0, lo)):
+        for frac, val in ((0.0, hi), (0.5, (lo + hi) / 2), (1.0, lo)):
             y = area.top() + area.height() * frac
             p.setPen(QColor(FAINT))
             p.drawText(
                 QRectF(0, y - 9, self.AXIS, 18),
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                f"{val:.0f}°",
+                f"{val:g}°",
             )
             if frac < 1:
                 p.setPen(QPen(qcolor("#FFFFFF", 15), 1))
                 p.drawLine(QPointF(area.left(), y + 0.5), QPointF(area.right(), y + 0.5))
-        pen = QPen(qcolor(BLUE, 153), 1)
-        pen.setDashPattern([3, 3])
-        p.setPen(pen)
-        p.drawLine(QPointF(area.left(), area.bottom() - 0.5), QPointF(area.right(), area.bottom() - 0.5))
+        if self.cold_visible:
+            y = area.top() + area.height() * (hi - COLD) / (hi - lo)
+            y = min(y, area.bottom() - 1.5)  # on the bottom edge it must not hide in the axis
+            pen = QPen(qcolor(MUTED, 200), 1.5)  # a reference line: grey, not another colour
+            pen.setDashPattern([3, 3])
+            p.setPen(pen)
+            p.drawLine(QPointF(area.left(), y), QPointF(area.right(), y))
         minutes = self.minutes()
         if len(self.samples) > 1:
             t0, t1 = self.samples[0][0], self.samples[-1][0]
@@ -253,14 +504,18 @@ class Chart(QWidget):
 class Legend(QWidget):
     def __init__(self):
         super().__init__()
-        self.color = GREEN
+        self.color = ACCENT
+        self.cold = False  # show the 15 °C entry only when the chart draws that line
         self.setFixedHeight(18)
 
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setFont(font(12))
         x = 0.0
-        for color, text in ((self.color, "температура"), (BLUE, "15 °C, холодный старт")):
+        entries = [(self.color, "температура, °C")]
+        if self.cold:
+            entries.append((MUTED, "15 °C — холодный старт"))
+        for color, text in entries:
             p.fillRect(QRectF(x, 8, 14, 2), QColor(color))
             p.setPen(QColor(MUTED))
             w = text_width(text, font(12))
@@ -354,14 +609,20 @@ class DetailPanel(Panel):
         for i, f in enumerate(self.facts):
             grid.addWidget(f, i // 2, i % 2)
         body.addLayout(grid)
+        # what to do now: the facts say what is, this says what next
+        self.advice = label("", 13, SOFT)
+        self.advice.setWordWrap(True)
+        body.addWidget(self.advice)
         chart = QVBoxLayout()  # title, chart and legend sit closer together: s
         chart.setSpacing(s)
         chart.addWidget(label("Температура за сеанс", 12, MUTED))
         self.chart = Chart()
-        chart.addWidget(self.chart, 1)
+        self.chart.setMaximumHeight(240)  # one line of a few degrees: a tall chart is mostly empty
+        chart.addWidget(self.chart)
         self.legend = Legend()
         chart.addWidget(self.legend)
-        body.addLayout(chart, 1)
+        body.addLayout(chart)
+        body.addStretch(1)  # below the chart: free space, not a stretched empty chart
         lay.addLayout(body, 1)
 
     def set_look(self, look, low):
@@ -371,12 +632,40 @@ class DetailPanel(Panel):
         seen = getattr(look.row, "observed_seconds", 0)
         self.facts[2].set_value("—" if look.kind == "off" else f"{max(1, int(seen // 60))} мин")
         self.facts[3].set_value(pct_text(low))
+        self.advice.setText(advice(look))
+        self._fit_advice()
         self.chart.set_data(getattr(look.row, "history", ()), look.color)
         self.legend.color = look.color
+        self.legend.cold = chart_range([v for _t, v in self.chart.samples])[0] <= COLD
         self.legend.update()
+
+    ADVICE_MIN_H = 560  # below this the advice would squeeze the facts and the chart together
+
+    def _fit_advice(self):
+        self.advice.setVisible(bool(self.advice.text()) and self.height() >= self.ADVICE_MIN_H)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit_advice()
 
 
 # ---------------------------------------------------------------- page
+
+
+TIERS = (1100, 860)  # window widths where the overview steps down: wide → compact → narrow
+TIER_SLACK = 24  # growing back needs this much more, so a width near a step does not flicker
+
+
+def size_tier(w, tier=0):
+    """0 wide, 1 compact (icons, no detail panel), 2 narrow (cards two by two). Shrinking
+    steps down at TIERS; growing steps up only TIER_SLACK px later (hysteresis)."""
+    down = sum(w < t for t in TIERS)
+    up = sum(w < t + TIER_SLACK for t in TIERS)
+    if down > tier:
+        return down
+    if up < tier:
+        return up
+    return tier
 
 
 class Overview(QWidget):
@@ -384,10 +673,11 @@ class Overview(QWidget):
         super().__init__()
         self.window_ = window
         self.picked, self.alert_i = 0, 0
+        self.tier = 0
         self.looks, self.alerts = [], []
         self.toast = ("", "calm", 0.0)  # text, tone, until (monotonic)
         self.job = None  # (label, end time) of the running reset countdown
-        self.dismissed = None  # the alerts the user closed; they stay hidden until they change
+        self.dismissed = set()  # notices the user closed; a changed notice has a new key and shows again
         self.started = time.monotonic()
         self.detail_w = 300
         self._layout_key = None  # (detail shown, detail width): the grid is rebuilt only when it changes
@@ -408,26 +698,35 @@ class Overview(QWidget):
         self.head.addStretch(1)
         cmd = self.cmd = QHBoxLayout()
         cmd.setSpacing(s)
-        self.b_full = Button("Полный сброс", "reset_full", "primary")
+        # the page's main commands: 40 px, like the primary actions in SlimeVR and Windows
+        # (32 px read as small print next to a 22 px title)
+        H = 40
+        self.b_full = Button("Полный сброс", "reset_full", "primary", height=H)
         self.b_full.setToolTip("Полный сброс: встаньте ровно, стопы на ширине плеч, смотрите вперёд")
-        self.b_yaw = Button("Поворот", "reset_yaw")
+        self.b_yaw = Button("Поворот", "reset_yaw", height=H)
         self.b_yaw.setToolTip("Сброс поворота: если ноги или корпус постепенно уехали в сторону")
-        self.b_body = Button("Крепление тела")
+        self.b_body = Button("Тело", "reset_mount", height=H)
         self.b_body.setToolTip("Калибровка крепления тела (Body): поза лыжника, колени чуть согнуты")
-        self.b_feet = Button("Ступни")
+        self.b_feet = Button("Ступни", "feet", height=H)
         self.b_feet.setToolTip("Калибровка крепления ступней (Feet): если есть трекеры на стопах")
-        self.b_pause = Button("Пауза", "pause")
+        self.b_pause = Button("Пауза", "pause", height=H)
         self.b_pause.setToolTip("Пауза трекинга: SlimeVR перестаёт передавать движения")
-        self.group = ButtonGroup([self.b_yaw, self.b_body, self.b_feet])
+        self.group = ButtonGroup([self.b_yaw, self.b_body, self.b_feet], H)
         self.sep = QWidget()
-        self.sep.setFixedSize(1, 20)
+        self.sep.setFixedSize(1, 24)
         self.sep.setStyleSheet("background: rgba(255,255,255,26);")
         cmd.addWidget(self.b_full)
         cmd.addWidget(self.group)
         cmd.addWidget(self.sep)
         cmd.addWidget(self.b_pause)
-        self.head.addLayout(cmd)
+        # notices follow the commands on their line: that line is always there and the notice
+        # is as tall as the buttons, so one coming or going moves nothing (as wide as its text)
+        cmd.addSpacing(S)
+        self.notices = Notices(self.dismiss, self.pick)
+        cmd.addWidget(self.notices, 0, Qt.AlignmentFlag.AlignVCenter)
+        cmd.addStretch(1)
         lay.addLayout(self.head)
+        lay.addLayout(cmd)
         self.commands = {
             "full": self.b_full,
             "yaw": self.b_yaw,
@@ -439,9 +738,6 @@ class Overview(QWidget):
             b.setAccessibleName(b.toolTip().split(":")[0])
             b.clicked.connect(lambda _c=False, k=key: window.do_action(k))
 
-        self.info = InfoBar(self.show_all_alerts, self.dismiss)
-        lay.addWidget(self.info)
-
         self.empty = EmptyState(window.retry_connection)
         lay.addWidget(self.empty, 1)
 
@@ -452,15 +748,16 @@ class Overview(QWidget):
         grid.setHorizontalSpacing(S)
         grid.setVerticalSpacing(S)
         self.cards = [
-            StatCard("help_check", GREEN, "Готовы к игре"),
+            # one colour for every icon: colour is kept for meaning (the red number of a problem)
+            StatCard("help_check", ACCENT, "Готовы к игре"),
             StatCard("help_wifi", ACCENT, "На связи"),
-            StatCard("help_thermo", AMBER, "Прогрев"),
-            StatCard("power", RED, "Низкий заряд"),
+            StatCard("help_thermo", ACCENT, "Прогрев"),
+            StatCard("power", ACCENT, "Низкий заряд"),
         ]
         for i, c in enumerate(self.cards):
             grid.addWidget(c, 0, i)
         self.trackers = TrackersPanel(
-            self.pick, window.set_tracker_layout, window.panel.cfg.get("desktop_layout", "list")
+            self.pick, window.set_tracker_layout, window.panel.cfg.get("desktop_layout", "tiles")
         )
         self.detail = DetailPanel()
         grid.addWidget(self.trackers, 1, 0, 1, 3)
@@ -476,31 +773,37 @@ class Overview(QWidget):
     def say(self, text, tone, seconds=3.0):
         self.toast = (text, tone, time.monotonic() + seconds)
 
-    def dismiss(self):
-        self.dismissed = tuple(a[0] for a in self.alerts)
+    def dismiss(self, key):
+        self.dismissed.add(key)
         self.window_.refresh(data=False)
-
-    def show_all_alerts(self):
-        menu = QMenu(self)
-        for text, index, _tone in self.alerts:
-            act = menu.addAction(text)
-            if index is not None:
-                act.triggered.connect(lambda _c=False, i=index: self.pick(i))
-        menu.exec(self.info.all.mapToGlobal(self.info.all.rect().bottomLeft()))
 
     # layout for the window size
     def _apply_size(self, w, with_detail):
-        page_w = w - (72 if w < 1200 else 240)  # the sidebar takes the rest
-        narrow = page_w < 900  # the commands no longer fit beside the title
+        tier = self.tier
+        narrow = tier == 2
         self.head.setDirection(
             QBoxLayout.Direction.TopToBottom if narrow else QBoxLayout.Direction.LeftToRight
         )
-        self.b_body.set_content("Тело" if page_w < 1100 else "Крепление тела")
-        key = (with_detail, 340 if w >= 1700 else 300)
+        # a narrow window keeps every command. Only two steps, so shrinking the window does
+        # not jump again and again: below 1100 px the detail panel goes and the buttons keep
+        # their icons (names in tooltips); below 860 px the notice keeps its icon and the
+        # summary cards go two by two
+        for b in self.commands.values():
+            b.set_compact(tier >= 1)
+        self.notices.set_compact(narrow)
+        two_rows = narrow
+        key = (with_detail, 340 if w >= 1700 else 300, two_rows)
         if key == self._layout_key:
             return
         self._layout_key = key
         grid = self.grid
+        for c in self.cards:
+            grid.removeWidget(c)
+        for i, c in enumerate(self.cards):
+            grid.addWidget(c, i // 2 if two_rows else 0, i % 2 if two_rows else i)
+        row = 2 if two_rows else 1
+        grid.setRowStretch(1, 0 if two_rows else 1)
+        grid.setRowStretch(2, 1 if two_rows else 0)
         grid.removeWidget(self.trackers)
         grid.removeWidget(self.detail)
         if with_detail:
@@ -510,45 +813,53 @@ class Overview(QWidget):
             for c in range(3):
                 grid.setColumnStretch(c, 1)
             grid.setColumnStretch(3, 0)
-            grid.addWidget(self.trackers, 1, 0, 1, 3)
-            grid.addWidget(self.detail, 1, 3)
+            grid.addWidget(self.trackers, row, 0, 1, 3)
+            grid.addWidget(self.detail, row, 3)
         else:
             self.cards[3].setMinimumWidth(0)
             self.cards[3].setMaximumWidth(16777215)
             for c in range(4):
-                grid.setColumnStretch(c, 1)
-            grid.addWidget(self.trackers, 1, 0, 1, 4)
+                grid.setColumnStretch(c, 1 if not two_rows or c < 2 else 0)
+            grid.addWidget(self.trackers, row, 0, 1, 2 if two_rows else 4)
         self.detail.setVisible(with_detail)
 
     # data
     def update_view(self, rows, paused, reset, now, size, link):
-        panel = self.window_.panel
-        cfg = panel.cfg
+        """One refresh: header, commands, info bar, then the empty state or the data."""
+        cfg = self.window_.panel.cfg
         low = int(cfg.get("low_battery", 20))
         live = link == "ok"
-        looks = self.looks = [Look(r, live, low) for r in rows]
-        n = len(looks)
-        self.picked = min(self.picked, max(0, n - 1))
-        ready = sum(lk.kind == "ready" for lk in looks)
-        online = sum(lk.kind != "off" for lk in looks) if live else 0
-        low_n = sum(bool(lk.low_bat) for lk in looks)
-        warm_left = 0.0
-        for lk in looks:
-            if lk.kind == "warm":
-                warm_left = max(warm_left, MIN_WARMUP - getattr(lk.row, "observed_seconds", 0))
-            elif lk.kind == "hold":
-                warm_left = max(warm_left, MIN_WARMUP)
-
+        looks = self.looks = [Look(r, live, low, PC_KIND) for r in rows]
+        self.picked = min(self.picked, max(0, len(looks) - 1))
         w = size.w  # the window width decides the layout, like the design
-        with_detail = live and bool(looks) and w >= 1100
+        self.tier = size_tier(w, self.tier)
+        with_detail = live and bool(looks) and self.tier == 0
         self._apply_size(w, with_detail)
+        ready = sum(lk.kind == "ready" for lk in looks)
+        self._subtitle(link, paused, ready, len(looks))
+        self._commands(live, paused, reset, now)
+        self._info(link, looks, live, now)
 
-        # subtitle
+        # empty state or data
+        self.empty.setVisible(not live)
+        self.body.setVisible(live)
+        if not live:
+            self.empty.show_state(
+                link, f"{cfg.get('slimevr_host', '127.0.0.1')}:{cfg.get('slimevr_port', 21110)}"
+            )
+            return
+        self._cards(looks, ready, low)
+        mode = cfg.get("desktop_layout", "tiles")
+        self.trackers.update_view(looks, self.picked, mode, size, w >= 1600)
+        if with_detail:
+            self.detail.set_look(looks[self.picked], low)
+
+    def _subtitle(self, link, paused, ready, n):
         minutes = int((time.monotonic() - self.started) // 60)
         session = (
-            f"сеанс {minutes // 60} ч {minutes % 60:02d} мин" if minutes >= 60 else f"сеанс {minutes} мин"
+            f"сеанс {minutes // 60} ч {minutes % 60:02d} мин" if minutes >= 60 else f"сеанс {minutes} мин"
         )
-        if not live:
+        if link != "ok":
             self.subtitle.setText(
                 {
                     "connecting": "Подключение к SlimeVR…",
@@ -559,71 +870,89 @@ class Overview(QWidget):
         elif paused:
             self.subtitle.setText(f"Трекинг на паузе · {session}")
         else:
-            self.subtitle.setText(f"{ready} из {n} трекеров готовы к игре · {session}")
+            self.subtitle.setText(f"{ready} {of_trackers(n)} готовы к игре · {session}")
 
-        # commands
+    def _commands(self, live, paused, reset, now):
+        """Reset buttons show the countdown; while it runs only «Пауза» stays enabled."""
         if not live:
             self.job = None
-        self._update_job(reset if live else None, now, panel)
+        self._update_job(reset if live else None, now, self.window_.panel)
         counting = self.job is not None
         left = max(1, round(self.job[1] - now)) if self.job else 0
-        self.b_full.set_content(
-            f"Сброс через {left}" if counting and self.job[0] == "Полный сброс" else "Полный сброс",
-            "reset_full",
-        )
+        # the seconds show on the pressed button, as in VR, not as a notice
+        which = JOB_BUTTON.get(self.job[0]) if counting else None
+        for key, b in self.commands.items():
+            b.set_count(left if key == which else None)
         self.b_pause.set_content("Продолжить" if paused else "Пауза", "play" if paused else "pause")
         for key, b in self.commands.items():
-            b.setEnabled(
-                bool(live and (not counting or key == "pause") and (key != "pause" or paused is not None))
-            )
+            on = bool(live and (not counting or key == "pause") and (key != "pause" or paused is not None))
+            if not on:
+                # Qt hands the focus of a disabled button to the next one as if by Tab,
+                # and «Пауза» would light up its keyboard ring after a mouse click
+                drop_focus(b)
+            b.setEnabled(on)
 
-        # info bar: countdown, a short message, the link state, then problems
-        alerts = self.alerts = alerts_for(looks) if live else []
+    def _info(self, link, looks, live, now):
+        """Notices: a short message, the link state, then problems (one per kind)."""
+        alerts = self.alerts = notice_alerts(looks) if live else []
         toast_text, toast_tone, toast_until = self.toast
-        if self.job:
-            msg = ("info", f"{self.job[0]} через {left} с.", "Примите позу и не двигайтесь.", False, False)
-        elif time.monotonic() < toast_until:
-            msg = (toast_tone if toast_tone in TONE else "info", toast_text + ".", "", False, False)
-        elif link == "noserver":
-            msg = ("bad", "Нет связи с SlimeVR Server.", "Проверьте, что SlimeVR запущен.", False, False)
-        elif alerts and tuple(a[0] for a in alerts) != self.dismissed:
-            text, _index, tone = alerts[0]
-            more = len(alerts) - 1
-            rest = (
-                HINT.get(tone, "")
-                if not text.startswith(("Нет связи ·", "Низкий заряд ·", "Включены"))
-                else ""
+        msgs = []
+        if time.monotonic() < toast_until:
+            msgs.append(
+                ("toast", toast_tone if toast_tone in NOTICE_ICON else "info", toast_text, "", False, None)
             )
-            if more:
-                rest = (rest + " " if rest else "") + f"Ещё {more} {warnings_word(more)}."
-            msg = (tone, text + ".", rest, more > 0, True)
-        else:
-            msg = None
-        self.info.setVisible(msg is not None)
-        if msg:
-            self.info.set_message(*msg)
+        if link == "noserver":
+            msgs.append(
+                (
+                    "noserver",
+                    "bad",
+                    "Нет связи с SlimeVR Server",
+                    "Проверьте, что SlimeVR запущен.",
+                    False,
+                    None,
+                )
+            )
+        keys = {a[0] for a in alerts}
+        self.dismissed &= keys  # a problem that went away and came back shows again
+        for key, tone, text, hint, index in alerts:
+            if key not in self.dismissed:
+                msgs.append((key, tone, text, hint, True, index))
+        tip = "\n".join(f"{m[2]}. {m[3]}".rstrip(". ") for m in msgs)  # every notice, in full
+        if len(msgs) > 1:
+            # one notice in the commands' row: a stack would make the row taller and push
+            # the page down; the rest is counted in the hint and listed in the tooltip
+            key, tone, text, hint, closable, index = msgs[0]
+            n = len(msgs) - 1
+            # the count matters more than the advice (that is in the tooltip and on the tile)
+            hint = f"ещё {n} {warnings_word(n)}"
+            msgs = [(key, tone, text, hint, closable, index)]
+        self.notices.show_messages(msgs)
+        if msgs:
+            self.notices.items[0].setToolTip(tip)
         self.window_.sidebar.items["trackers"].set_badge(len(alerts))
 
-        # empty state or data
-        self.empty.setVisible(not live)
-        self.body.setVisible(live)
-        if not live:
-            self.empty.show_state(
-                link, f"{cfg.get('slimevr_host', '127.0.0.1')}:{cfg.get('slimevr_port', 21110)}"
-            )
-            return
-        self.cards[0].set_value(str(ready), f"из {n}", GREEN if n and ready == n else INK)
-        self.cards[1].set_value(str(online), f"из {n}", RED if online < n else INK)
+    def _cards(self, looks, ready, low):
+        """The four numbers under the header."""
+        n = len(looks)
+        online = sum(lk.kind != "off" for lk in looks)
+        low_n = sum(bool(lk.low_bat) for lk in looks)
+        warm_left = 0.0
+        for lk in looks:
+            if lk.kind == "warm":
+                warm_left = max(warm_left, MIN_WARMUP - getattr(lk.row, "observed_seconds", 0))
+            elif lk.kind == "hold":
+                warm_left = max(warm_left, MIN_WARMUP)
+        self.cards[0].set_value(str(ready), f"из {n}", ACCENT if n and ready == n else INK)
+        self.cards[1].set_value(str(online), f"из {n}", PC_KIND["off"][0] if online < n else INK)
         if warm_left > 0:
-            self.cards[2].set_value(f"≈ {minutes_up(warm_left)} мин", "до готовности")
+            # number big, words small — like «3 из 8» in the next card
+            self.cards[2].set_value(f"≈\u202f{minutes_up(warm_left)}", "мин")
         else:
             self.cards[2].set_value("Готово", "все прогреты" if n and ready == n else "")
-        self.cards[3].set_value(str(low_n), f"ниже {low} %", RED if low_n else INK)
-
-        mode = cfg.get("desktop_layout", "list")
-        self.trackers.update_view(looks, self.picked, mode, size, w >= 1600)
-        if with_detail:
-            self.detail.set_look(looks[self.picked], low)
+        if low_n:
+            self.cards[3].set_value(str(low_n), f"ниже {low} %", RED)
+        else:  # «0 ниже 5 %» read like a measurement: say there is none and what the limit is
+            self.cards[3].set_value("нет", f"порог {low} %")
 
     def _update_job(self, reset, now, panel):
         rtype, rend = reset or (None, 0)
@@ -633,6 +962,5 @@ class Overview(QWidget):
             else:
                 name = {1: "Полный сброс", 0: "Сброс поворота"}.get(rtype, "Сброс")
             self.job = (name, rend)
-        elif self.job:
-            self.say(JOB_DONE.get(self.job[0], "Сброс выполнен"), "ok")
+        else:  # done: the button gets its icon back, no message (as in VR)
             self.job = None

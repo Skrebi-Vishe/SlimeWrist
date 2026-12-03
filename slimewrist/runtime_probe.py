@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Cheap native process detection on a worker, never on the GUI thread."""
 
 import ctypes as C

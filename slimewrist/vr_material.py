@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Opaque, independently updated VR material. Samples a ring AROUND the panel.
 
 The public mirror is already composited: pixels hidden by an opaque overlay
@@ -10,6 +12,7 @@ import time
 
 import openvr
 
+from . import log
 from . import mathx as M
 from .ambient_field import COLS, ROWS, field_from_samples, smooth
 from .gpu_material import GPU
@@ -256,14 +259,14 @@ class VRAmbient:
         if self.mirror is not None:
             try:
                 self.release_mirror(self.mirror)
-            except Exception:
-                pass
+            except Exception as e:
+                log.once("Освобождение зеркала SteamVR", e)
             self.mirror = None
         if self.handle is not None:
             try:
                 self.ov.destroyOverlay(self.handle)
-            except Exception:
-                pass
+            except Exception as e:  # best effort while closing
+                log.once("Закрытие фона панели", e)
             self.handle = None
         if self.gpu:
             self.gpu.close()

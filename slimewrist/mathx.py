@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """A little linear algebra for OpenVR 3×4 matrices (no numpy)."""
 
 from __future__ import annotations
@@ -20,9 +22,9 @@ def from_pose(pos: Sequence[float], rot_deg: Sequence[float]) -> Mat:
         math.cos(rz),
         math.sin(rz),
     )
-    X = [[1, 0, 0], [0, cx, -sx], [0, sx, cx]]
-    Y = [[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]
-    Z = [[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]
+    X: list[list[float]] = [[1, 0, 0], [0, cx, -sx], [0, sx, cx]]
+    Y: list[list[float]] = [[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]
+    Z: list[list[float]] = [[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]
     R = mul3(Z, mul3(Y, X))
     return [R[0] + [pos[0]], R[1] + [pos[1]], R[2] + [pos[2]]]
 

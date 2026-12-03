@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """The wrist panel in SteamVR (an OpenVR overlay).
 
 The panel is attached to the chosen hand's controller, on the back of the wrist like
@@ -22,8 +24,8 @@ import time
 
 import openvr
 
+from . import log, notices
 from . import mathx as M
-from . import notices
 from .config import offset_key
 from .notices import Notices
 
@@ -146,8 +148,8 @@ class WristOverlay:
             )
             try:
                 self.ov.setOverlayFlag(h, openvr.VROverlayFlags_MakeOverlaysInteractiveIfVisible, laser)
-            except Exception:
-                pass
+            except Exception as e:
+                log.once("Флаг интерактивного оверлея", e)
         self.attached_to = None  # re-attach with the new offset
         self.hl_placed.clear()
         if self.grab is None:
@@ -540,8 +542,8 @@ class WristOverlay:
             )
             if ok:
                 return max(0.0, min(0.06, 1.0 / hz - since + v2p))
-        except Exception:
-            pass
+        except Exception as e:
+            log.once("Время кадра SteamVR", e)
         return 0.02
 
     def update(self):
@@ -713,8 +715,8 @@ class WristOverlay:
             rm = openvr.VRRenderModels()
             try:
                 rm.loadRenderModel_Async(name)  # components may be missing until the model is loaded
-            except Exception:
-                pass  # «still loading» — try again in a second
+            except Exception as e:
+                log.once("Загрузка модели контроллера", e)  # «still loading» — try again in a second
             for comp in ("tip", "handgrip"):
                 found, cs = rm.getComponentState(name, comp, st, openvr.RenderModel_ControllerMode_State_t())
                 if found:
@@ -821,7 +823,8 @@ class WristOverlay:
             if not ok:
                 return False
             return bool((st.ulButtonPressed >> TRIGGER_BIT) & 1) or st.rAxis[1].x > 0.75
-        except Exception:
+        except Exception as e:  # a controller turning off mid-read: no press, logged once
+            log.once("Состояние курка контроллера", e)
             return False
 
     def _laser_press(self):
@@ -887,8 +890,8 @@ class WristOverlay:
     def _haptic(self, dev):
         try:
             self.sys.triggerHapticPulse(dev, 0, 1500)
-        except Exception:
-            pass
+        except Exception as e:
+            log.once("Вибрация контроллера", e)
 
     def tick(self):
         """A faint vibration of the pointing controller when hovering a button."""
@@ -896,8 +899,8 @@ class WristOverlay:
         if other != openvr.k_unTrackedDeviceIndexInvalid:
             try:
                 self.sys.triggerHapticPulse(other, 0, 350)
-            except Exception:
-                pass
+            except Exception as e:
+                log.once("Вибрация контроллера", e)
 
     def hide_by_user(self):
         self.user_hidden = True
@@ -918,8 +921,8 @@ class WristOverlay:
                 if h is not None:
                     try:
                         self.ov.destroyOverlay(h)
-                    except Exception:
-                        pass
+                    except Exception as e:  # closing: keep going with the rest
+                        log.once("Закрытие оверлея", e)
         finally:
             openvr.shutdown()
             import shutil

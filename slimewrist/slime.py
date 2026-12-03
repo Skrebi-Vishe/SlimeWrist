@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Connection to SlimeVR Server over SolarXR (the same channel the SlimeVR window uses).
 
 Runs on its own thread: connects to ws://127.0.0.1:21110, subscribes to tracker data

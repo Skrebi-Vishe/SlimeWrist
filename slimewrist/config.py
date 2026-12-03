@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Settings stored in config.json next to the program; edits are picked up on the fly."""
 
 from __future__ import annotations
@@ -6,9 +8,10 @@ import copy
 import json
 import math
 import os
+from typing import Any
 
-DEFAULTS = {
-    "_help": "Описание каждой настройки — в файле README.md, раздел «Настройки».",
+DEFAULTS: dict[str, Any] = {
+    "_help": "Эти настройки удобнее менять в SlimeWrist: окно на ПК → «Настройки» или кнопка на VR-панели.",
     "hand": "left",
     "show_mode": "wrist",
     "button": "menu",
@@ -34,11 +37,12 @@ DEFAULTS = {
     "vr_compact": False,
     "vr_panel": "collapsed",  # "expanded" keeps all trackers open on the wrist
     "order": "body",
-    "desktop_layout": "list",
+    "desktop_layout": "tiles",
     "vr_background": "solid",
     "desktop_background": "soft",
     "desktop_sampling": "balanced",
     "pc_scale": 100,  # size of the PC window, %
+    "pc_window": None,  # where the PC window was closed: monitor, place, size, maximized
     "check_updates": True,  # ask GitHub for a newer release (installing always needs a click)
     "low_battery": 20,
     "notify": True,  # short notices in front of the headset

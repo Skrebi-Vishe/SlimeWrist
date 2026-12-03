@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Small typed C ABI for D3D11. No OpenVR init or capture on module import."""
 
 import ctypes as C

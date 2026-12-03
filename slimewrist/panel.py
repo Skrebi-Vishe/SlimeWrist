@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Shared drawing helpers for the wrist panel and VR notices (Pillow).
 
 Everything is drawn at K× size and scaled down, so circles and rounded corners
@@ -39,7 +41,7 @@ COL = {
     "pressed": theme.rgba(theme.HOVER),
 }
 
-_FONT_CACHE = {}
+_FONT_CACHE: dict = {}
 _FONT_FILES = {
     "regular": ["segoeui.ttf", "arial.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"],
     "numeric": ["consola.ttf", "DejaVuSansMono.ttf", "LiberationMono-Regular.ttf"],
@@ -234,11 +236,11 @@ class Canvas:
         return lines
 
     def final(self):
-        return self.img.resize((self.w, self.h), Image.LANCZOS)
+        return self.img.resize((self.w, self.h), Image.Resampling.LANCZOS)
 
 
 _ICON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")
-_ICON_CACHE = {}
+_ICON_CACHE: dict = {}
 
 
 def icon_img(name: str, size: float, color: Color) -> Image.Image | None:
@@ -255,7 +257,9 @@ def icon_img(name: str, size: float, color: Color) -> Image.Image | None:
             src = src.crop(bbox)
         px = int(size * K)
         sc = px / max(src.size)
-        src = src.resize((max(1, round(src.width * sc)), max(1, round(src.height * sc))), Image.LANCZOS)
+        src = src.resize(
+            (max(1, round(src.width * sc)), max(1, round(src.height * sc))), Image.Resampling.LANCZOS
+        )
         a = src.getchannel("A")
         if len(color) == 4 and color[3] < 255:
             a = a.point(lambda v: v * color[3] // 255)
@@ -274,7 +278,9 @@ def paste_ui(cv: Canvas, name: str, cx: float, cy: float, size: float, color: Co
         path = os.path.join(_ICON_DIR, "ui_" + name + ".png")
         if not os.path.exists(path):
             return False
-        src = Image.open(path).convert("RGBA").resize((int(size * K), int(size * K)), Image.LANCZOS)
+        src = (
+            Image.open(path).convert("RGBA").resize((int(size * K), int(size * K)), Image.Resampling.LANCZOS)
+        )
         a = src.getchannel("A")
         if len(color) == 4 and color[3] < 255:
             a = a.point(lambda v: v * color[3] // 255)
@@ -328,7 +334,7 @@ def with_alpha(c: Color, a: int) -> Color:
     return (c[0], c[1], c[2], a)
 
 
-_BG_CACHE = {}
+_BG_CACHE: dict = {}
 
 
 def background_alpha(cfg) -> int:
@@ -387,4 +393,4 @@ def highlight(img: Image.Image, box: Box, kind: str) -> None:
     if w <= 2 or h <= 2:
         return
     lay = highlight_image(w, h, kind)
-    img.alpha_composite(lay.resize((w, h), Image.LANCZOS), (x0, y0))
+    img.alpha_composite(lay.resize((w, h), Image.Resampling.LANCZOS), (x0, y0))

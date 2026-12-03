@@ -1,9 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Opaque cached material: no scaled colour tiles or work in paintEvent."""
 
+import itertools
 import time
 import weakref
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt, Signal, Slot
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QFrame
 
@@ -13,8 +16,38 @@ from .material_raster import Rasterizer
 from .theme import BACKGROUND_HEIGHT, BACKGROUND_STOPS, BORDER
 
 
-class RasterBridge(QObject):
-    ready = Signal(object)
+class _RasterDispatch(QObject):
+    """Carries «a raster is ready» from the worker thread to the GUI thread.
+
+    One object for the whole app that is never deleted. The worker must not emit on an
+    object owned by a window: if the window is being destroyed at that moment, Qt touches
+    freed memory and the app crashes at random later on.
+    """
+
+    ready = Signal(int)
+
+
+_dispatch = None
+_frames: dict[int, weakref.ref] = {}
+_tokens = itertools.count(1)
+
+
+def _dispatcher():
+    global _dispatch
+    if _dispatch is None:
+        _dispatch = _RasterDispatch()
+        _dispatch.ready.connect(_deliver, Qt.ConnectionType.QueuedConnection)
+    return _dispatch
+
+
+def _deliver(token):
+    ref = _frames.get(token)
+    frame = ref() if ref is not None else None
+    if frame is not None:
+        try:
+            frame._apply_raster()
+        except RuntimeError:  # the Qt side of the frame is already gone
+            _frames.pop(token, None)
 
 
 class GradientFrame(QFrame):
@@ -29,20 +62,15 @@ class GradientFrame(QFrame):
         for position, color in BACKGROUND_STOPS:
             self.gradient.setColorAt(position, QColor(color))
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
-        self._bridge = RasterBridge(self)
-        self._bridge.ready.connect(self._apply_raster, Qt.ConnectionType.QueuedConnection)
-        bridge = weakref.ref(self._bridge)
+        dispatch, token = _dispatcher(), next(_tokens)
+        _frames[token] = weakref.ref(self)
+        self._renderer = renderer = Rasterizer(lambda _result: dispatch.ready.emit(token))
 
-        def notify(result):
-            target = bridge()
-            if target is not None:
-                try:
-                    target.ready.emit(result)
-                except RuntimeError:
-                    pass
+        def forget(*_):
+            renderer.close()
+            _frames.pop(token, None)
 
-        self._renderer = Rasterizer(notify)
-        self.destroyed.connect(self._renderer.close)
+        self.destroyed.connect(forget)
         self.set_tint(None)
 
     def _request(self):
@@ -61,8 +89,7 @@ class GradientFrame(QFrame):
             self._request()
         return changed
 
-    @Slot(object)
-    def _apply_raster(self, _payload=None):
+    def _apply_raster(self):
         raster = self._renderer.take()
         if raster is None or self._renderer.closed:
             return

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """The trackers panel: a table (default) or tiles, with the panel's own header row."""
 
 import time
@@ -6,7 +8,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QStackedWidget, QVBoxLayout, QWidget
 
-from .common import elide, font, qcolor
+from .common import KeyFocus, draw_problem_icon, elide, font, qcolor
 from .style import (
     ACCENT,
     INK,
@@ -29,9 +31,9 @@ ROW_H, HEAD_H, BAR_H = 48, 36, 56
 
 # columns: (title, min width, share of the free room, alignment); fixed ones have share 0
 COLUMNS = (
-    ("Трекер", 150, 1.2, "left"),
-    ("Состояние", 200, 1.7, "left"),
-    ("Прогрев", 110, 1.0, "left"),
+    ("Трекер", 130, 1.2, "left"),
+    ("Состояние", 160, 1.7, "left"),
+    ("Прогрев", 80, 1.0, "left"),  # minimums fit a 1100 px window without cutting «Заряд»
     ("Температура", 88, 0, "right"),
     ("Заряд", 76, 0, "right"),
     ("Данные", 92, 0, "right"),
@@ -106,7 +108,7 @@ class ColumnHeader(QWidget):
         p.end()
 
 
-class Rows(QWidget):
+class Rows(KeyFocus, QWidget):
     """The table body. Click or arrow keys pick a tracker."""
 
     picked = Signal(int)
@@ -132,8 +134,8 @@ class Rows(QWidget):
         if i != self.hover:
             self.hover = i
             self.setCursor(Qt.CursorShape.PointingHandCursor if i >= 0 else Qt.CursorShape.ArrowCursor)
-            if i >= 0:
-                self.setToolTip(self.looks[i].state)
+            if i >= 0:  # the full name and state: in a narrow window both are cut with «…»
+                self.setToolTip(f"{self.looks[i].name} — {self.looks[i].state}")
             self.update()
 
     def leaveEvent(self, _e):
@@ -148,6 +150,7 @@ class Rows(QWidget):
     def keyPressEvent(self, e):
         step = {Qt.Key.Key_Up: -1, Qt.Key.Key_Down: 1}.get(e.key())
         if step and self.looks:
+            self._key_focus = True
             self.picked.emit(max(0, min(len(self.looks) - 1, self.current + step)))
         else:
             super().keyPressEvent(e)
@@ -163,13 +166,13 @@ class Rows(QWidget):
             cy = top + ROW_H / 2
             if i == self.current:
                 p.fillRect(row, qcolor(ACCENT, 18))
-            elif problem(look):
+            elif problem(look) and look.kind != "off":  # an offline row is grey, not alarmed
                 p.fillRect(row, qcolor(RED, 15))
             if i == self.hover and i != self.current:
                 p.fillRect(row, qcolor("#FFFFFF", 8))
             if i == self.current:
                 p.fillRect(QRectF(0, top, 3, ROW_H), QColor(ACCENT))
-                if self.hasFocus():
+                if self.key_ring():
                     p.setPen(QPen(QColor(ACCENT), 1))
                     p.setBrush(Qt.BrushStyle.NoBrush)
                     p.drawRect(row.adjusted(0.5, 0.5, -0.5, -1.5))
@@ -193,23 +196,35 @@ class Rows(QWidget):
         label, detail = split_state(look)
         pw = paint_pill(p, sx, cy, label, look.color)
         if detail:
+            iw = draw_problem_icon(p, sx + pw + s, cy, look)  # what the problem is, at a glance
             f = font(13)
             p.setFont(f)
-            p.setPen(QColor(MUTED))
-            room = sw - pw - s
+            p.setPen(QColor(look.state_color if iw else MUTED))
+            room = sw - pw - s - iw
             p.drawText(
-                QRectF(sx + pw + s, cy - 10, room, 20), Qt.AlignmentFlag.AlignVCenter, elide(detail, f, room)
+                QRectF(sx + pw + s + iw, cy - 10, room, 20),
+                Qt.AlignmentFlag.AlignVCenter,
+                elide(detail, f, room),
             )
         # warm-up bar and what is left
+        # (a bar only while it still says something: a ready tracker shows «готов», no full bar)
         small = left_text(look)
         bar_w = gw - (44 + 10)
-        track = QRectF(gx, cy - 2, bar_w, 4)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(qcolor("#FFFFFF", 20))
-        p.drawRoundedRect(track, 2, 2)
-        if look.kind != "off" and look.p > 0:
-            p.setBrush(QColor(look.color))
-            p.drawRoundedRect(QRectF(gx, cy - 2, max(4.0, bar_w * min(1.0, look.p)), 4), 2, 2)
+        if look.kind in ("ready", "off"):
+            p.setFont(font(13))
+            p.setPen(QColor(look.color if look.kind == "ready" else MUTED))
+            p.drawText(
+                QRectF(gx, cy - 10, gw, 20),
+                Qt.AlignmentFlag.AlignVCenter,
+                "готов" if look.kind == "ready" else "—",
+            )
+        else:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(qcolor("#FFFFFF", 20))
+            p.drawRoundedRect(QRectF(gx, cy - 2, bar_w, 4), 2, 2)
+            if look.p > 0:
+                p.setBrush(QColor(look.color))
+                p.drawRoundedRect(QRectF(gx, cy - 2, max(4.0, bar_w * min(1.0, look.p)), 4), 2, 2)
         if small:
             p.setFont(font(12))
             p.setPen(QColor(MUTED))

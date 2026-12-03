@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Native Windows 10/11 sizing, caption drag, Aero Snap and snap layouts.
 
 Custom client painting follows Microsoft's custom-frame guidance:

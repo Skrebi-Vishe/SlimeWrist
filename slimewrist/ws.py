@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """A minimal WebSocket client (RFC 6455) using only the standard library.
 
 Used to talk to SlimeVR Server (ws://127.0.0.1:21110). Supports binary messages,

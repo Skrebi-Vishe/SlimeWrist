@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """New versions from GitHub Releases: check in the background, install only on request.
 
 The app never updates itself on its own. It asks GitHub which release is the

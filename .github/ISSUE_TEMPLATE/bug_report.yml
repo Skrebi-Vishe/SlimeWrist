@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: Версия SlimeWrist
-      description: Видна в окне ПК → Настройки.
+      description: «Настройки» → «Окно на ПК» → «Версия SlimeWrist».
       placeholder: 1.0.0
     validations:
       required: true

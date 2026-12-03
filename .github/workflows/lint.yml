@@ -11,3 +11,28 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/ruff-action@v3
       - run: ruff format --check .
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install mypy pillow
+      - run: mypy slimewrist main.py
+
+  # Logic and window tests on every push, so a broken button never waits for a release.
+  # (GPU and Windows capture tests are left out: the GitHub machine has no GPU.)
+  tests:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen
+      SLIMEWRIST_NO_GPU: "1"
+    defaults:
+      run:
+        working-directory: tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install -r ../requirements.txt
+      - run: python -X faulthandler -u -m unittest -v test_all test_demo test_lock_and_usage test_notices test_pc_ui test_thermal_adaptation test_updater test_warmup_start test_window_state test_wrist_panel

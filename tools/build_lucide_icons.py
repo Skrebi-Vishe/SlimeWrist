@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Render exact pinned Lucide SVG sources; preserves the official 2px strokes."""
 
 import os

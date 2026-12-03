@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Tracker model: body order, warm-up, «switched on cold» and the warnings."""
 
 from __future__ import annotations
@@ -82,7 +84,7 @@ def valid_battery(value) -> float | None:
         return None
     if not math.isfinite(value) or value < 0 or value > 100:
         return None
-    return max(0, min(100, int(round(value))))
+    return max(0, min(100, round(value)))
 
 
 class Warmup:
@@ -312,6 +314,41 @@ class Model:
         """
         now = time.time() if now is None else now
         link_up = connected is not False
+        self._follow_link(link_up, trackers, now)
+        low = self.cfg.get("low_battery", 20)
+        items = [t for t in trackers if not t.is_hmd and t.is_imu]
+        self._count_session(any(t.status in ONLINE for t in items), now)
+        items.sort(key=self._sort_key())
+
+        rows, warns, offline = [], [], []
+        for t in items:
+            # Some firmware/server combinations expose unknown battery as 255.
+            # Normalize once on the detached snapshot so every renderer agrees.
+            t.battery = valid_battery(getattr(t, 'battery', None))
+            name = self.display_name(t)
+            online = t.status in ONLINE
+            w = self.warm.get(t.key)
+            if w is None:
+                w = self.warm[t.key] = Warmup()
+                # Appeared after the first tracker list — the panel saw it missing.
+                w.saw_absent = link_up and not self._baseline_pending
+            upd = getattr(t, "updated", None)
+            if link_up and (not online or upd != w.last_upd):  # new data arrived — take it into account
+                w.feed(t, online, t.temp, now)
+                w.last_upd = upd
+            if not online:
+                rows.append(Row(t, name, "нет связи", "red", ""))
+                offline.append(name)
+                continue
+            rows.append(self._online_row(t, name, w, now, low, warns))
+        warns[:0] = offline_warnings(offline, len(items))
+        if link_up and trackers:
+            self._baseline_pending = False
+        self._save_state(now)
+        return rows, warns
+
+    def _follow_link(self, link_up, trackers, now):
+        """Track the SlimeVR link: a dropout must not look like trackers restarting."""
         if not link_up and self._link_up:
             self._link_down_at = now
         if link_up and not self._link_up:
@@ -329,132 +366,92 @@ class Model:
                 self._link_empty = True
             elif self._link_empty and now - self._link_since >= BASELINE_WAIT:
                 self._baseline_pending = False
-        low = self.cfg.get("low_battery", 20)
-        items = [t for t in trackers if not t.is_hmd and t.is_imu]
-        active = {
-            t.key
-            for t in items
-            if t.status in (S.TrackerStatus.OK, S.TrackerStatus.BUSY, S.TrackerStatus.OCCLUDED)
-        }
-        # Wall-clock session time: overlapping trackers count once, regardless
-        # of tracker count. No time accrues across an all-offline observation.
+
+    def _count_session(self, any_online, now):
+        """Wall-clock session time: overlapping trackers count once, regardless of
+        tracker count. No time accrues across an all-offline observation."""
         previous = self._session_last
-        if previous is not None and self._session_online and active:
+        if previous is not None and self._session_online and any_online:
             self.total_online_seconds += max(0.0, now - previous)
         self._session_last = now if previous is None else max(previous, now)
-        self._session_online = bool(active)
+        self._session_online = any_online
+
+    def _sort_key(self):
         if self.cfg.get("order", "body") == "body":
-
-            def key(t):
-                bp = t.body_part
-                return (BODY_ORDER.index(bp) if bp in BODY_ORDER else 100, self.display_name(t))
-        else:
-
-            def key(t):
-                return (self.display_name(t).lower(),)
-
-        items.sort(key=key)
-
-        rows, warns, offline = [], [], []
-        for t in items:
-            # Some firmware/server combinations expose unknown battery as 255.
-            # Normalize once on the detached snapshot so every renderer agrees.
-            t.battery = valid_battery(getattr(t, 'battery', None))
-            name = self.display_name(t)
-            online = t.status in (S.TrackerStatus.OK, S.TrackerStatus.BUSY, S.TrackerStatus.OCCLUDED)
-            w = self.warm.get(t.key)
-            if w is None:
-                w = self.warm[t.key] = Warmup()
-                # Appeared after the first tracker list — the panel saw it missing.
-                w.saw_absent = link_up and not self._baseline_pending
-            upd = getattr(t, "updated", None)
-            if link_up and (not online or upd != w.last_upd):  # new data arrived — take it into account
-                w.feed(t, online, t.temp, now)
-                w.last_upd = upd
-            bmi160 = t.imu_type == S.ImuType.BMI160
-            temp_txt = "" if t.temp is None else f"{t.temp:.1f}°"
-            if not online:
-                rows.append(Row(t, name, "нет связи", "red", ""))
-                offline.append(name)
-                continue
-            # Report a cold start only if the panel saw the tracker switch on.
-            cold_start = bmi160 and w.observed_start and w.first_temp is not None and w.first_temp < COLD_C
-            if cold_start:
-                warns.append(("red", f"{name}: включён холодным. Выключите и включите, когда согреется"))
-            startup_left = w.startup_left(now) if w.observed_start else 0.0
-            if startup_left > 0:
-                seconds = max(1, math.ceil(startup_left))
-                state, color = f"не трогать {seconds} с", "amber"
-            elif cold_start:
-                state, color = "вкл. холодным", "red"
-            elif t.temp is not None and t.temp < COLD_C:
-                state, color = "холодный", "blue"
-            elif t.temp is None:
-                state, color = "ждём температуру", "muted"
-            elif not w.hist or now - w.hist[-1][0] > MAX_TEMP_GAP:
-                state, color = "нет свежей температуры", "muted"
-            elif w.ready:
-                state, color = f"стабильно · {w.minutes(now)} мин", "green"
-            else:
-                minutes = w.minutes(now)
-                state = (
-                    f"греется {minutes}/{int(MIN_WARMUP // 60)} мин"
-                    if minutes < MIN_WARMUP // 60
-                    else "температура меняется"
-                    if w.has_been_stable
-                    else "ждём стабильности"
-                )
-                color = "amber"
-            if t.battery is not None and t.battery <= low:
-                warns.append(("amber", f"{name}: заряд {t.battery} %"))
-            ready = (
-                w.ready
-                and not cold_start
-                and t.temp is not None
-                and startup_left == 0
-                and bool(w.hist)
-                and now - w.hist[-1][0] <= MAX_TEMP_GAP
+            return lambda t: (
+                BODY_ORDER.index(t.body_part) if t.body_part in BODY_ORDER else 100,
+                self.display_name(t),
             )
-            w.has_been_stable |= ready
-            phase = (
-                "stable"
-                if ready
-                else "initial"
-                if w.minutes(now) < MIN_WARMUP // 60
-                else "adjusting"
-                if w.has_been_stable
-                else "settling"
-            )
-            if color == "muted":
-                phase = "no_data"
-            rows.append(
-                Row(
-                    t,
-                    name,
-                    state,
-                    color,
-                    temp_txt,
-                    w.minutes(now),
-                    ready,
-                    w.hist,
-                    max(0.0, now - w.first_seen) if w.first_seen is not None else 0.0,
-                    phase,
-                )
-            )
-        if offline:
-            if len(offline) <= 2:
-                for n in offline:
-                    warns.insert(0, ("red", f"{n}: нет связи"))
-            elif len(offline) == len(items):
-                warns.insert(
-                    0, ("red", "Ни один трекер не на связи. Включены ли трекеры и та же ли у них Wi‑Fi сеть?")
-                )
-            else:
-                warns.insert(0, ("red", f"Нет связи: {len(offline)} трекеров — " + ", ".join(offline)))
-        if link_up and trackers:
-            self._baseline_pending = False
-        self._save_state(now)
-        return rows, warns
+        return lambda t: (self.display_name(t).lower(),)
+
+    def _online_row(self, t, name, w, now, low, warns):
+        """The row of a tracker on the link: state text, colour, readiness and warnings."""
+        bmi160 = t.imu_type == S.ImuType.BMI160
+        temp_txt = "" if t.temp is None else f"{t.temp:.1f}°"
+        # Report a cold start only if the panel saw the tracker switch on.
+        cold_start = bmi160 and w.observed_start and w.first_temp is not None and w.first_temp < COLD_C
+        if cold_start:
+            warns.append(("red", f"{name}: включён холодным. Выключите и включите, когда согреется"))
+        startup_left = w.startup_left(now) if w.observed_start else 0.0
+        state, color = tracker_state(t, w, now, startup_left, cold_start)
+        if t.battery is not None and t.battery <= low:
+            warns.append(("amber", f"{name}: заряд {t.battery} %"))
+        ready = (
+            w.ready
+            and not cold_start
+            and t.temp is not None
+            and startup_left == 0
+            and bool(w.hist)
+            and now - w.hist[-1][0] <= MAX_TEMP_GAP
+        )
+        w.has_been_stable |= ready
+        phase = (
+            "stable"
+            if ready
+            else "initial"
+            if w.minutes(now) < MIN_WARMUP // 60
+            else "adjusting"
+            if w.has_been_stable
+            else "settling"
+        )
+        if color == "muted":
+            phase = "no_data"
+        observed = max(0.0, now - w.first_seen) if w.first_seen is not None else 0.0
+        return Row(t, name, state, color, temp_txt, w.minutes(now), ready, w.hist, observed, phase)
+
+
+ONLINE = (S.TrackerStatus.OK, S.TrackerStatus.BUSY, S.TrackerStatus.OCCLUDED)
+
+
+def tracker_state(t, w, now, startup_left, cold_start):
+    """(state text, colour name) of a tracker on the link."""
+    if startup_left > 0:
+        return f"не трогать {max(1, math.ceil(startup_left))} с", "amber"
+    if cold_start:
+        return "вкл. холодным", "red"
+    if t.temp is not None and t.temp < COLD_C:
+        return "холодный", "blue"
+    if t.temp is None:
+        return "ждём температуру", "muted"
+    if not w.hist or now - w.hist[-1][0] > MAX_TEMP_GAP:
+        return "нет свежей температуры", "muted"
+    if w.ready:
+        return f"стабильно · {w.minutes(now)} мин", "green"
+    minutes = w.minutes(now)
+    if minutes < MIN_WARMUP // 60:
+        return f"греется {minutes}/{int(MIN_WARMUP // 60)} мин", "amber"
+    return ("температура меняется" if w.has_been_stable else "ждём стабильности"), "amber"
+
+
+def offline_warnings(offline, total):
+    """Warnings for trackers without a link: by name for one or two, grouped for more."""
+    if not offline:
+        return []
+    if len(offline) <= 2:
+        return [("red", f"{n}: нет связи") for n in reversed(offline)]
+    if len(offline) == total:
+        return [("red", "Ни один трекер не на связи. Включены ли трекеры и та же ли у них Wi‑Fi сеть?")]
+    return [("red", f"Нет связи: {len(offline)} трекеров — " + ", ".join(offline))]
 
 
 def duration_text(seconds: float) -> str:

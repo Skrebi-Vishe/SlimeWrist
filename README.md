@@ -1,8 +1,9 @@
 <div align="center">
 
-<img src="slimewrist/assets/logo.png" width="96" alt="SlimeWrist">
-
-# SlimeWrist
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-name-dark.png">
+  <img src="docs/brand/logo-name-light.png" width="220" alt="SlimeWrist">
+</picture>
 
 **Панель трекеров SlimeVR на запястье в SteamVR**<br>
 <sub>A SlimeVR tracker panel on your wrist in SteamVR: warm-up, battery, connection and resets without taking off the headset.</sub>
@@ -36,7 +37,8 @@
 - **Прогрев трекеров.** Сначала «не трогать 30 с», затем наблюдение за температурой. Трекер считается
   готовым, когда температура перестала меняться (20 минут наблюдения, разброс за 5 минут меньше 0,5 °C).
   Если трекер включили холоднее 15 °C, панель предупредит: у BMI160 тогда нет температурной калибровки.
-- **Заряд и связь.** Низкий заряд и потеря связи сразу видны на панели и приходят уведомлением в поле зрения.
+- **Заряд и связь.** Низкий заряд и потеря связи сразу видны на панели и приходят уведомлением в поле зрения
+  (место и размер уведомления настраиваются, их можно выключить).
 - **Сбросы из VR.** Полный сброс, сброс поворота, крепление тела (Body) и ступней (Feet), пауза трекинга.
 - **Панель там, где удобно.** Левая или правая рука, «как часы» или на ладони, размер и сдвиг;
   можно просто взять панель другим контроллером и переставить.
@@ -51,8 +53,14 @@ SlimeWrist подключается к SlimeVR Server так же, как его
 
 ## Установка
 
-1. Скачайте `SlimeWrist-portable.zip` со страницы [Releases](https://github.com/Skrebi-Vishe/SlimeWrist/releases/latest).
-2. Распакуйте архив в любое место — получится папка `SlimeWrist` — и запустите в ней `SlimeWrist.exe`. Python не нужен.
+На странице [Releases](https://github.com/Skrebi-Vishe/SlimeWrist/releases/latest) два варианта — выберите любой:
+
+- **Установщик** `SlimeWrist-Setup.exe` — проще всего: запустите и нажимайте «Далее». Появятся ярлыки
+  в меню «Пуск» и на рабочем столе, удалить можно через «Параметры → Приложения».
+- **Без установки** `SlimeWrist-portable.zip` — распакуйте в любое место (получится папка `SlimeWrist`)
+  и запустите в ней `SlimeWrist.exe`.
+
+Python не нужен.
 
 Нужны Windows 10/11, SteamVR и SlimeVR Server (проверено с v21.1.0).
 
@@ -113,8 +121,14 @@ python main.py --demo      # демо-данные: без сети и без co
 Как прислать изменения — в [CONTRIBUTING.md](CONTRIBUTING.md), история версий — в [CHANGELOG.md](CHANGELOG.md).
 Устройство проекта и правила для ИИ-помощников (Codex, Claude) — в [AGENTS.md](AGENTS.md).
 
+## Автор
+
+SlimeWrist придумал и разработал **Skrebi** (Skrebi-Vishe) — [github.com/Skrebi-Vishe](https://github.com/Skrebi-Vishe).
+Копии и переделки сохраняют имя автора и текст лицензии, см. [AUTHORS](AUTHORS) и [NOTICE](NOTICE).
+
 ## Лицензия
 
-[MIT](LICENSE) — код можно свободно использовать и менять с указанием автора.
+[MIT](LICENSE) — открытый код: его можно свободно использовать, менять и распространять.
+Условие одно: сохранить имя автора — Skrebi (Skrebi-Vishe) — и текст лицензии.
 
 SlimeWrist — независимый проект сообщества, не связанный с командой SlimeVR.

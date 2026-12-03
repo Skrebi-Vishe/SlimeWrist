@@ -2,7 +2,7 @@
 
 The interface icons are the same ones used in the SlimeWrist design: [Lucide](https://lucide.dev) icons
 (refresh, lock, eye-off, sliders, chevrons, move, monitor, warning, power, rotate, external link,
-check, pen, plus, thermometer, clock, arrow, wifi, plug, pause, play), drawn white at 96 × 96 px on a
+check, pen, plus, thermometer, clock, arrow, wifi, plug, pause, play, download, eye), drawn white at 96 × 96 px on a
 24-unit grid, so they can be tinted with any colour.
 
 Lucide is licensed under the ISC License:

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """The SlimeWrist window on the PC (PySide6), built after the «PcNew» design in Claude Design.
 
 Layout: a title bar (logo, navigation, SlimeVR chip, window buttons) and one of three

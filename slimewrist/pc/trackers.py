@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Tracker tiles (the «Плитки» view) and the empty states of the overview page."""
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -10,7 +12,6 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QFrame,
     QLabel,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -20,12 +21,12 @@ from .common import (
     BOLD,
     INK,
     MUTED,
-    ON_ACCENT,
     SEMI,
     SOFT,
     Size,
     css,
     draw_badge,
+    draw_problem_icon,
     draw_ring,
     elide,
     font,
@@ -33,6 +34,7 @@ from .common import (
     text_label,
     ui_pixmap,
 )
+from .style import RADIUS_CONTROL, Button, pct_text, temp_text
 
 # ---------------------------------------------------------------- overview widgets
 
@@ -61,12 +63,11 @@ class TrackerGrid(QWidget):
         self._fit()
         self.update()
 
+    TILE = 196  # the smallest side of a square tile; tiles grow up to the next column
+
     def columns(self):
-        """Up to four columns, at least two from 820 px wide (as the design's grid)."""
-        s = self.size_
-        cell = 236 + self.GAP
-        fit = int((self.width() + self.GAP) // cell)
-        return max(2 if s.narrow else 1, min(4, fit))
+        """As many square tiles in a row as fit at ``TILE`` px or more."""
+        return max(1, int((self.width() + self.GAP) // (self.TILE + self.GAP)))
 
     def _boxes(self):
         n, w = len(self.looks), self.width()
@@ -76,9 +77,11 @@ class TrackerGrid(QWidget):
             )  # rows share the height
             return [QRectF(0, i * (h + 6), w, h) for i in range(n)]
         cols = self.columns()
-        tw = (w - self.GAP * (cols - 1)) / cols
-        th = 112.0  # compact tiles at every size: a desktop window, not a wall display
-        return [QRectF((i % cols) * (tw + self.GAP), (i // cols) * (th + self.GAP), tw, th) for i in range(n)]
+        side = min(260.0, (w - self.GAP * (cols - 1)) / cols)  # square: as tall as it is wide
+        return [
+            QRectF((i % cols) * (side + self.GAP), (i // cols) * (side + self.GAP), side, side)
+            for i in range(n)
+        ]
 
     def _fit(self):
         boxes = self._boxes()
@@ -117,7 +120,7 @@ class TrackerGrid(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         for i, (box, look) in enumerate(zip(self._boxes(), self.looks)):
-            radius = 16 if self.mode == "list" else 20
+            radius = RADIUS_CONTROL  # tiles sit inside a panel: 4 px, not rounder than it
             if i == self.picked:
                 p.setPen(QPen(qcolor(look.color, 140), 1))
                 p.setBrush(qcolor(look.color, 26))
@@ -136,7 +139,7 @@ class TrackerGrid(QWidget):
         f = font(15, SEMI, mono=True)
         p.setFont(f)
         p.setPen(QColor(look.bat_color()))
-        text = look.bat_short()
+        text = pct_text(look.bat)
         w = QFontMetrics(f).horizontalAdvance(text)
         p.drawText(QRectF(right - w, cy - 10, w, 20), Qt.AlignmentFlag.AlignVCenter, text)
         if with_icon and look.bat is not None:
@@ -154,29 +157,37 @@ class TrackerGrid(QWidget):
             )
 
     def _tile_flat(self, p, box, look):
-        ring = 56
-        c = QPointF(box.left() + 14 + ring / 2, box.center().y())
-        draw_ring(p, QRectF(c.x() - 25, c.y() - 25, 50, 50), look.p, look.color, 4)
+        """A square tile, read top to bottom: the body part with its warm-up ring, the name,
+        the state in its colour, and at the foot the temperature and the charge."""
+        pad = 16.0
+        ring = 52.0
+        c = QPointF(box.left() + pad + ring / 2, box.top() + pad + ring / 2)
+        draw_ring(
+            p, QRectF(c.x() - ring / 2 + 2, c.y() - ring / 2 + 2, ring - 4, ring - 4), look.p, look.color, 4
+        )
         draw_badge(p, c, ring * 0.36, look, int(ring * 0.36))
-        x0, x1 = box.left() + 14 + ring + 14, box.right() - 14
-        name_f, state_f = font(15, BOLD), font(13)
-        cy = box.center().y()
+        x0, x1 = box.left() + pad, box.right() - pad
+        w = x1 - x0
+        name_f, state_f = font(16, BOLD), font(13)
+        y = box.top() + pad + ring + 14
         p.setFont(name_f)
         p.setPen(QColor(INK))
-        p.drawText(
-            QRectF(x0, cy - 34, x1 - x0, 20), Qt.AlignmentFlag.AlignVCenter, elide(look.name, name_f, x1 - x0)
-        )
+        p.drawText(QRectF(x0, y, w, 22), Qt.AlignmentFlag.AlignVCenter, elide(look.name, name_f, w))
+        iw = draw_problem_icon(p, x0, y + 33, look)
         p.setFont(state_f)
         p.setPen(QColor(look.state_color))
         p.drawText(
-            QRectF(x0, cy - 11, x1 - x0, 18),
+            QRectF(x0 + iw, y + 24, w - iw, 18),
             Qt.AlignmentFlag.AlignVCenter,
-            elide(look.short, state_f, x1 - x0),
+            elide(look.short, state_f, w - iw),
         )
+        foot = box.bottom() - pad - 20
+        p.setPen(QPen(qcolor("#FFFFFF", 16), 1))
+        p.drawLine(QPointF(x0, foot - 10.5), QPointF(x1, foot - 10.5))
         p.setFont(font(15, SEMI, mono=True))
         p.setPen(QColor(INK))
-        p.drawText(QRectF(x0, cy + 10, x1 - x0, 20), Qt.AlignmentFlag.AlignVCenter, look.temp_short())
-        self._battery(p, x1, cy + 20, look, self.size_.w >= 1700)
+        p.drawText(QRectF(x0, foot, w, 20), Qt.AlignmentFlag.AlignVCenter, temp_text(look.temp))
+        self._battery(p, x1, foot + 10, look, box.width() >= 210)
 
     def _row(self, p, box, look):
         cy = box.center().y()
@@ -198,14 +209,14 @@ class TrackerGrid(QWidget):
         p.drawText(
             QRectF(right - 56, box.top(), 56, box.height()),
             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
-            look.bat_short(),
+            pct_text(look.bat),
         )
         right -= 56 + 16
         p.setPen(QColor(INK))
         p.drawText(
             QRectF(right - 72, box.top(), 72, box.height()),
             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
-            look.temp_short(),
+            temp_text(look.temp),
         )
         right -= 72 + 16
         if self.size_.roomy:
@@ -232,11 +243,11 @@ EMPTY = {
         "SlimeVR Server не запущен",
         "Окно подключится само, как только сервер заработает.",
         ["1. Запустите SlimeVR Server", "2. Дождитесь, пока он откроется", "3. Или нажмите «Повторить»"],
-        "#F49598",
+        theme.RED,
         "warning",
         "Повторить",
     ),
-    "connecting": ("Подключение…", "Ищу SlimeVR Server на {host}.", [], "#71C8F2", "spinner", ""),
+    "connecting": ("Подключение…", "Ищу SlimeVR Server на {host}.", [], theme.ACCENT, "spinner", ""),
     "notrackers": (
         "Включите трекеры",
         "SlimeVR подключён, но трекеров пока нет.",
@@ -245,7 +256,7 @@ EMPTY = {
             "2. Сразу положите неподвижно на 30 секунд",
             "3. Дальше 20 минут прогрева",
         ],
-        "#F0C17A",
+        theme.AMBER,
         "power",
         "",
     ),
@@ -257,34 +268,29 @@ class EmptyState(QFrame):
 
     def __init__(self, on_action):
         super().__init__()
+        # the window's v3 look: a card with radius 10, a 20 px title, 14 px text, a 32 px button
         self.setObjectName("empty")
         self.setStyleSheet(
-            f"#empty{{background:{css(theme.SURFACE, 158)}; border:1px solid {theme.BORDER};"
-            f" border-radius:28px;}}"
+            f"#empty{{background:{theme.PC_CARD}; border:1px solid {css('#FFFFFF', 17)}; border-radius:8px;}}"
         )
         outer = QVBoxLayout(self)
         outer.addStretch(1)
         holder = QWidget()
-        holder.setMaximumWidth(520)
+        holder.setMaximumWidth(460)
         box = QVBoxLayout(holder)
-        box.setSpacing(16)
+        box.setSpacing(12)
         self.icon = QLabel()
-        self.icon.setFixedSize(88, 88)
+        self.icon.setFixedSize(56, 56)
         self.icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.title = text_label("", 28, INK, BOLD)
-        self.text = text_label("", 17, MUTED, wrap=True)
-        self.steps = text_label("", 15, SOFT, wrap=True)
-        for w in (self.title, self.text, self.steps):
+        self.title = text_label("", 20, INK, SEMI)
+        self.text = text_label("", 14, MUTED, wrap=True)
+        self.steps = text_label("", 14, SOFT, wrap=True)
+        for w in (self.title, self.text):
             w.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.button = QPushButton()
-        self.button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.button.setFixedHeight(56)
-        self.button.setStyleSheet(
-            f"QPushButton{{background:{theme.ACCENT}; color:{ON_ACCENT}; border:none;"
-            f" border-radius:28px; padding:0 32px; font-size:17px; font-weight:700;}}"
-            f"QPushButton:hover{{background:{theme.ACCENT_HOVER};}}"
+        self.steps.setStyleSheet(
+            f"color:{SOFT}; background:{css('#000000', 56)}; border-radius:4px; padding:12px 16px;"
         )
+        self.button = Button("", "refresh", "primary")
         self.button.clicked.connect(on_action)
         box.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignHCenter)
         box.addWidget(self.title)
@@ -301,7 +307,7 @@ class EmptyState(QFrame):
         self.text.setText(text.format(host=host))
         self.steps.setText("\n".join(steps))
         self.steps.setVisible(bool(steps))
-        self.icon.setPixmap(ui_pixmap(glyph, color, 38))
-        self.icon.setStyleSheet(f"background:{css(color, 36)}; border-radius:44px;")
-        self.button.setText(button)
+        self.icon.setPixmap(ui_pixmap(glyph, color, 26))
+        self.icon.setStyleSheet(f"background:{css(color, 36)}; border-radius:28px;")
+        self.button.set_content(button, "refresh")
         self.button.setVisible(bool(button))

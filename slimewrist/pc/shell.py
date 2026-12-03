@@ -1,27 +1,38 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """The window frame: the sidebar (brand, pages, SlimeVR link) and the strip with the
 window buttons. Both the brand row and the strip drag the window."""
 
 import os
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from .common import HERE, draw_icon, elide, font, qcolor, screen_ratio, ui_pixmap
+from .common import (
+    HERE,
+    KeyFocus,
+    draw_icon,
+    drop_focus,
+    elide,
+    focus_ring,
+    font,
+    qcolor,
+    screen_ratio,
+    ui_pixmap,
+)
 from .style import (
     ACCENT,
+    CARD,
     INK,
-    LINE,
     MEDIUM,
     MUTED,
+    ON_ACCENT,
     RADIUS,
-    RADIUS_CONTROL,
     RED,
     SEMI,
-    SIDE,
     SOFT,
     TOP,
-    S,
     s,
     text_width,
 )
@@ -94,19 +105,43 @@ class CaptionButton(QPushButton):
         p.restore()
 
 
-class NavItem(QAbstractButton):
-    """One page in the sidebar: icon, name and an optional red counter."""
+RAIL_ITEM = 80  # a rail block: a 72 × 72 square with 4 px above and below
+
+
+def rail_box(r):
+    """The square of a rail block, centred in the 88 px rail."""
+    side = 72.0
+    return QRectF((r.width() - side) / 2, (r.height() - side) / 2, side, side)
+
+
+def rail_label(p, box, text, ink, bold):
+    f = font(12, SEMI if bold else MEDIUM)
+    p.setFont(f)
+    p.setPen(QColor(ink))
+    w = box.width() - 4
+    # icon 22 + gap 8 + text 16 = 46 px, centred in the 72 px square: 13 px above and below
+    p.drawText(QRectF(box.left() + 2, box.top() + 43, w, 16), Qt.AlignmentFlag.AlignCenter, elide(text, f, w))
+
+
+class NavItem(KeyFocus, QAbstractButton):
+    """One page in the sidebar, in Steam's form: icon and name in a 40 px row.
+
+    The open page is a lighter band across the whole sidebar, edge to edge and square, with
+    white text; hovering shows a fainter band. No accent bar, no rounded pill.
+    """
 
     def __init__(self, key, icon, text):
         super().__init__()
         self.key, self.icon_name, self.badge = key, icon, 0
+        self.accent = False  # an action rather than a page («Обновить»): drawn in the accent colour
         self.setText(text)
         self.setToolTip(text)
         self.setAccessibleName(text)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(36)
-        self.compact = False
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)  # a click must not leave a focus ring
+        self.setFixedHeight(RAIL_ITEM)
+        self.compact = True
 
     def set_badge(self, n):
         if n != self.badge:
@@ -122,55 +157,34 @@ class NavItem(QAbstractButton):
         super().leaveEvent(e)
 
     def paintEvent(self, _e):
+        """Rail form, as in SlimeVR: the icon above, the name under it, both centred; the open
+        page is a light rounded square behind them."""
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect())
         on = self.isChecked()
+        box = rail_box(r)
         if on or self.underMouse():
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(qcolor("#FFFFFF", 15 if on else 8))
-            p.drawRoundedRect(r, RADIUS_CONTROL, RADIUS_CONTROL)
-        if on:
-            p.setBrush(QColor(ACCENT))
-            p.drawRoundedRect(QRectF(0, 11, 3, r.height() - 22), 1.5, 1.5)
-        if self.hasFocus():
-            p.setPen(QPen(QColor(ACCENT), 2))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), RADIUS_CONTROL - 1, RADIUS_CONTROL - 1)
-        icon_x = (r.width() - 16) / 2 if self.compact else 12
-        pm = ui_pixmap(self.icon_name, INK if on else MUTED, 16, screen_ratio(self))
-        draw_icon(p, icon_x, (r.height() - 16) / 2, pm)
-        if self.badge and self.compact:  # a dot in the corner when there is no room for the number
+            p.setBrush(qcolor("#FFFFFF", 24 if on else 10))
+            p.drawRoundedRect(box, 8, 8)
+        if self.key_ring():
+            focus_ring(p, box, 8)
+        ink = ACCENT if self.accent else INK if on else SOFT
+        icon_x = (r.width() - 22) / 2
+        draw_icon(p, icon_x, box.top() + 13, ui_pixmap(self.icon_name, ink, 22, screen_ratio(self)))
+        rail_label(p, box, self.text(), ink, on)
+        if self.badge:  # problems on this page: a red count on the icon's corner
+            text = str(self.badge)
+            bf = font(11, SEMI)
+            bw = max(16.0, text_width(text, bf) + 8.0)
+            badge = QRectF(icon_x + 22 - bw / 2 + 2, box.top() + 5, bw, 16)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(RED))
-            p.drawEllipse(QPointF(icon_x + 16, 10), 3.5, 3.5)
-        if self.compact:
-            p.end()
-            return
-        f = font(14, MEDIUM if on else QFont.Weight.Normal)
-        p.setFont(f)
-        p.setPen(QColor(INK if on else SOFT))
-        right = r.width() - 12
-        if self.badge:
-            text = str(self.badge)
-            bf = font(12, SEMI)
+            p.drawRoundedRect(badge, 8, 8)
             p.setFont(bf)
-            bw = max(20.0, text_width(text, bf) + 12.0)
-            box = QRectF(right - bw, (r.height() - 18) / 2, bw, 18)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(qcolor(RED, 41))
-            p.drawRoundedRect(box, 9, 9)
-            p.setPen(QColor(RED))
-            p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
-            right = box.left() - s
-            p.setFont(f)
-            p.setPen(QColor(INK if on else SOFT))
-        x = icon_x + 16 + 12
-        p.drawText(
-            QRectF(x, 0, right - x, r.height()),
-            Qt.AlignmentFlag.AlignVCenter,
-            elide(self.text(), f, right - x),
-        )
+            p.setPen(QColor("#FFFFFF"))
+            p.drawText(badge, Qt.AlignmentFlag.AlignCenter, text)
         p.end()
 
 
@@ -180,7 +194,7 @@ class StatusCard(QAbstractButton):
     def __init__(self):
         super().__init__()
         self.title, self.detail, self.color = "SlimeVR", "", MUTED
-        self.setFixedHeight(64)
+        self.setFixedHeight(RAIL_ITEM)
         self.setCursor(Qt.CursorShape.ArrowCursor)
 
     def set_state(self, title, detail, color, clickable):
@@ -192,49 +206,71 @@ class StatusCard(QAbstractButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor if clickable else Qt.CursorShape.ArrowCursor)
 
     def paintEvent(self, _e):
+        """The same square block as a page in the rail: the dot where an icon would be,
+        «SlimeVR» where a name would be; the full state is the tooltip."""
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setPen(QPen(qcolor(*LINE), 1))
-        p.setBrush(qcolor("#FFFFFF", 9))
-        p.drawRoundedRect(r, RADIUS, RADIUS)
+        r = QRectF(self.rect())
+        box = rail_box(r)
+        if self.underMouse() and self.cursor().shape() == Qt.CursorShape.PointingHandCursor:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(qcolor("#FFFFFF", 10))
+            p.drawRoundedRect(box, 8, 8)
+        centre = QPointF(r.width() / 2, box.top() + 24)  # where an icon's middle is
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(qcolor(self.color, 38))
-        p.drawEllipse(QPointF(16, 24), 7, 7)
+        p.setBrush(qcolor(self.color, 50))
+        p.drawEllipse(centre, 9, 9)
         p.setBrush(QColor(self.color))
-        p.drawEllipse(QPointF(16, 24), 4, 4)
-        x, w = 30, r.width() - 30 - 12
-        f = font(13, SEMI)
-        p.setFont(f)
-        p.setPen(QColor(INK))
-        p.drawText(QRectF(x, 13, w, 20), Qt.AlignmentFlag.AlignVCenter, elide(self.title, f, w))
-        f2 = font(12)
-        p.setFont(f2)
-        p.setPen(QColor(MUTED))
-        p.drawText(QRectF(x, 32, w, 18), Qt.AlignmentFlag.AlignVCenter, elide(self.detail, f2, w))
+        p.drawEllipse(centre, 5, 5)
+        rail_label(p, box, "SlimeVR", SOFT, False)
         p.end()
+
+    def enterEvent(self, e):
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self.update()
+        super().leaveEvent(e)
 
 
 class UpdateCard(QWidget):
-    """«Доступна версия 1.1.0» with «Обновить» and «Позже» — above the SlimeVR card.
+    """«Доступна версия 1.1.0» with «Обновить» and «Позже», floating in the window's corner.
 
-    Nothing installs by itself: «Обновить» downloads the release, then SlimeWrist
-    closes, swaps its files and opens again. «Позже» hides the card until next start.
+    Laid out like the app's other cards: a round accent badge with the update icon, the title
+    and a line under it, the buttons below; the download shows as a bar in the same place.
+    Nothing installs by itself: «Обновить» downloads the release, then SlimeWrist closes,
+    swaps its files and opens again. «Позже» hides the card; the update stays in Settings.
     """
 
     def __init__(self, on_update, on_later):
         super().__init__()
+        from PySide6.QtWidgets import QGraphicsDropShadowEffect
+
         from .style import Button
 
-        self.title, self.detail, self.progress = "", "", None
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 12, 12, 12)
-        lay.setSpacing(s)
-        self.text = QLabel()
-        self.text.setWordWrap(True)
-        self.text.setTextFormat(Qt.TextFormat.RichText)
-        self.text.setStyleSheet("background:transparent;")
-        lay.addWidget(self.text)
+        self.progress = None
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(16, 16, 16, 16)
+        lay.setSpacing(14)
+        self.badge = QLabel()
+        self.badge.setFixedSize(36, 36)
+        self.badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.badge.setPixmap(ui_pixmap("download", ON_ACCENT, 18))
+        self.badge.setStyleSheet(f"background:{ACCENT}; border-radius:18px;")
+        lay.addWidget(self.badge, 0, Qt.AlignmentFlag.AlignTop)
+        body = QVBoxLayout()
+        body.setSpacing(2)
+        self.title = QLabel()
+        self.title.setFont(font(14, SEMI))
+        self.title.setStyleSheet(f"color:{INK}; background:transparent;")
+        self.detail = QLabel()
+        self.detail.setFont(font(13))
+        self.detail.setWordWrap(True)
+        self.detail.setStyleSheet(f"color:{MUTED}; background:transparent;")
+        body.addWidget(self.title)
+        body.addWidget(self.detail)
+        body.addSpacing(12)
         row = QHBoxLayout()
         row.setSpacing(s)
         self.update_btn = Button("Обновить", None, "primary")
@@ -244,15 +280,22 @@ class UpdateCard(QWidget):
         row.addWidget(self.update_btn)
         row.addWidget(self.later_btn)
         row.addStretch(1)
-        lay.addLayout(row)
+        body.addLayout(row)
+        lay.addLayout(body, 1)
+        # it floats over the page: a soft shadow lifts it off, as Windows notifications do
+        shadow = QGraphicsDropShadowEffect(self)
+        shadow.setBlurRadius(28)
+        shadow.setOffset(0, 6)
+        shadow.setColor(qcolor("#000000", 110))
+        self.setGraphicsEffect(shadow)
         self.hide()
 
     def set_state(self, title, detail, buttons, progress=None):
-        self.text.setText(
-            f"<div style='color:{INK}; font-size:13px; font-weight:600'>{title}</div>"
-            f"<div style='color:{MUTED}; font-size:12px'>{detail}</div>"
-        )
+        self.title.setText(title)
+        self.detail.setText(detail)
         self.progress = progress
+        if not buttons:
+            drop_focus(self)  # the clicked button goes: no keyboard ring on the next control
         self.update_btn.setVisible(buttons)
         self.later_btn.setVisible(buttons)
         self.update()
@@ -261,11 +304,12 @@ class UpdateCard(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setPen(QPen(qcolor(ACCENT, 70), 1))
-        p.setBrush(qcolor(ACCENT, 18))
+        p.setPen(QPen(qcolor("#FFFFFF", 22), 1))
+        p.setBrush(QColor(CARD))  # opaque, like the page's cards
         p.drawRoundedRect(r, RADIUS, RADIUS)
         if self.progress is not None:
-            track = QRectF(12, self.height() - 12 - 4, self.width() - 24, 4)
+            x = self.detail.mapTo(self, self.detail.rect().bottomLeft()).x()
+            track = QRectF(x, self.height() - 16 - 4, self.width() - 16 - x, 4)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(qcolor("#FFFFFF", 20))
             p.drawRoundedRect(track, 2, 2)
@@ -277,26 +321,49 @@ class UpdateCard(QWidget):
 
 
 class Sidebar(QWidget):
-    """One continuous column from the top edge to the bottom, inset ``S`` on all sides."""
+    """A narrow rail, as in SlimeVR: the logo on top, the pages as icon-over-name buttons,
+    the SlimeVR link at the foot. The update notice floats over the page (see the window)."""
 
     navigate = Signal(str)
-    WIDE, NARROW = 240, 72
+    WIDE = NARROW = 88
 
     def __init__(self):
         super().__init__()
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(S, 0, S, S)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         self.brand = QWidget()
-        self.brand.setFixedHeight(TOP)
+        self.brand.setFixedHeight(72)  # room for the logo at a size that reads
         self.brand.setProperty("systemTitleBar", True)  # WindowsFrame: drag the window from here
         bl = QHBoxLayout(self.brand)
-        bl.setContentsMargins(12, 0, 0, 0)
+        bl.setContentsMargins(22, 0, 0, 0)
         bl.setSpacing(10)
+        bl.addStretch(0)  # grows only in the compact sidebar, to centre the logo
         self.logo = QLabel()
-        self.logo.setFixedSize(20, 20)
-        self.logo.setPixmap(QPixmap(os.path.join(HERE, "assets", "logo.png")))
-        self.logo.setScaledContents(True)
+        self.logo.setFixedSize(44, 36)  # the app's mark, readable at a glance
+        # scaled once, smoothly, for the screen's pixel ratio (setScaledContents is jagged)
+        # logo.png has wide transparent margins: crop to the mark itself, then fit 44 × 36
+        ratio = screen_ratio()
+        path = os.path.join(HERE, "assets", "logo.png")
+        pm = QPixmap(path)
+        try:
+            from PIL import Image
+
+            with Image.open(path) as im:
+                box = im.getchannel("A").getbbox() if "A" in im.getbands() else None
+            if box:
+                pm = pm.copy(box[0], box[1], box[2] - box[0], box[3] - box[1])
+        except (OSError, ValueError):
+            pass  # the whole picture, margins and all
+        pm = pm.scaled(
+            round(44 * ratio),
+            round(36 * ratio),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        pm.setDevicePixelRatio(ratio)
+        self.logo.setPixmap(pm)
+        self.logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         bl.addWidget(self.logo)
         self.name = QLabel("SlimeWrist")
         self.name.setFont(font(14, SEMI))
@@ -313,13 +380,17 @@ class Sidebar(QWidget):
             item = NavItem(key, icon, text)
             item.clicked.connect(lambda _c=False, k=key: self.navigate.emit(k))
             lay.addWidget(item)
-            lay.addSpacing(4)
             self.items[key] = item
         lay.addStretch(1)
+        # after «Позже» on the update notice: a standing reminder above the SlimeVR link;
+        # clicking it starts the update (it never starts on its own)
+        self.update_item = NavItem("update", "download", "Обновить")
+        self.update_item.setCheckable(False)
+        self.update_item.accent = True
+        self.update_item.setToolTip("Доступна новая версия SlimeWrist — нажмите, чтобы обновить")
+        self.update_item.hide()
+        lay.addWidget(self.update_item)
         self.update_card = None  # set by the window when update checks are on
-        self.update_slot = QVBoxLayout()
-        self.update_slot.setContentsMargins(0, 0, 0, 0)
-        lay.addLayout(self.update_slot)
         self.status = StatusCard()
         lay.addWidget(self.status)
         self.set_compact(False)
@@ -328,24 +399,22 @@ class Sidebar(QWidget):
         for k, item in self.items.items():
             item.setChecked(k == key)
 
-    def set_compact(self, compact):
-        self.setFixedWidth(self.NARROW if compact else self.WIDE)
-        self.compact = compact
-        self.name.setVisible(not compact)
-        self.status.setVisible(not compact)
-        self.brand.layout().setContentsMargins(0 if compact else 12, 0, 0, 0)
-        self.brand.layout().setAlignment(
-            Qt.AlignmentFlag.AlignCenter if compact else Qt.AlignmentFlag.AlignLeft
-        )
+    def set_compact(self, _compact=True):
+        """Always the rail: the logo alone, centred; pages and the link in rail form."""
+        self.setFixedWidth(self.WIDE)
+        self.compact = True
+        self.name.setVisible(False)
+        brand = self.brand.layout()
+        brand.setContentsMargins(0, 0, 0, 0)
+        brand.setStretch(0, 1)
+        brand.setStretch(brand.count() - 1, 1)
         for item in self.items.values():
-            item.compact = compact
+            item.compact = True
             item.update()
 
     def paintEvent(self, _e):
         p = QPainter(self)
-        p.fillRect(self.rect(), qcolor(SIDE, 200))
-        p.setPen(QPen(qcolor(*LINE), 1))
-        p.drawLine(QPointF(self.width() - 0.5, 0), QPointF(self.width() - 0.5, self.height()))
+        p.fillRect(self.rect(), QColor(CARD))  # a lighter column than the page, like Steam's
         p.end()
 
 

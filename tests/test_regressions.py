@@ -256,6 +256,9 @@ class TestDesktop(unittest.TestCase):
             self.assertEqual(os.environ["QT_SCALE_FACTOR"], "1.5")
 
     def test_tile_and_list_choice_is_saved(self):
+        from slimewrist.config import DEFAULTS
+
+        self.assertEqual(DEFAULTS["desktop_layout"], "tiles")  # a fresh install opens on tiles
         win, _ = self.create_window(8)
         try:
             win.set_tracker_layout("list")

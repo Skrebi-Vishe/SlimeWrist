@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Shared pieces of the PC window: colours, fonts, sizes and basic controls."""
 
 import os
@@ -9,7 +11,6 @@ from PySide6.QtGui import (
     QFont,
     QFontMetrics,
     QGuiApplication,
-    QIcon,
     QImage,
     QPainter,
     QPen,
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QSpinBox,
 )
@@ -30,7 +32,7 @@ GUIDE_URL = "https://skrebi-vishe.github.io/Skrebi-Vishe/Slime-VR-setup/"
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the slimewrist folder
 ICON_DIR = os.path.join(HERE, "icons")
 
-INK, MUTED, SOFT, FAINT = theme.TEXT, theme.MUTED, theme.SECONDARY, "#7F8DA2"
+INK, MUTED, SOFT, FAINT = theme.TEXT, theme.MUTED, theme.SECONDARY, theme.PC_FAINT
 ON_ACCENT = "#0E1621"
 BOLD, SEMI, MEDIUM = QFont.Weight.Bold, QFont.Weight.DemiBold, QFont.Weight.Medium
 
@@ -54,11 +56,6 @@ def css(color, alpha=255):
     """Stylesheet colour with an integer alpha (Qt reads 0–255, not 0–1)."""
     c = QColor(color)
     return f"rgba({c.red()},{c.green()},{c.blue()},{int(alpha)})"
-
-
-def argb(color, alpha):
-    """«#AARRGGBB» for QColor from «#RRGGBB» and an alpha 0–255."""
-    return f"#{int(alpha):02X}{color.lstrip('#')}"
 
 
 def qcolor(color, alpha=255):
@@ -116,12 +113,7 @@ def elide(text, f, width):
     return QFontMetrics(f).elidedText(text, Qt.TextElideMode.ElideRight, int(max(0, width)))
 
 
-def lighter_css(color):
-    c = QColor(color)
-    return QColor(min(255, c.red() + 24), min(255, c.green() + 24), min(255, c.blue() + 24)).name()
-
-
-_icon_cache = {}
+_icon_cache: dict = {}
 
 
 def screen_ratio(device=None) -> float:
@@ -187,6 +179,39 @@ def draw_ring(p, rect, value, color, width):
         p.drawArc(rect, 90 * 16, -int(360 * 16 * min(1.0, value)))
 
 
+def drop_focus(widget):
+    """Before hiding ``widget``: if the keyboard focus is inside it, give it to the window.
+
+    Otherwise Qt moves the focus on to the next control as if Tab had been pressed, and that
+    control shows its keyboard ring after a plain mouse click («Позже», «×»)."""
+    from PySide6.QtWidgets import QApplication
+
+    focused = QApplication.focusWidget()
+    if focused is not None and (focused is widget or widget.isAncestorOf(focused)):
+        widget.window().setFocus(Qt.FocusReason.OtherFocusReason)
+
+
+def draw_problem_icon(p, x, cy, look, size=14):
+    """The small icon saying what the problem is (no connection, cold, low charge), drawn
+    from ``x`` and centred on ``cy`` in the state's colour. Returns the width used (0 if none)."""
+    name = getattr(look, "problem_icon", None)
+    if not name:
+        return 0
+    color = look.state_color
+    if name == "battery":  # a small battery outline with a sliver of charge
+        body = QRectF(x + 0.75, cy - size * 0.32 + 0.75, size - 2.5, size * 0.64 - 1.5)
+        p.setPen(QPen(QColor(color), 1.4))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(body, 2, 2)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(color))
+        p.drawRect(QRectF(body.right() + 0.7, cy - size * 0.13, 1.4, size * 0.26))
+        p.drawRoundedRect(QRectF(body.left() + 2, body.top() + 2, 2.5, body.height() - 4), 0.8, 0.8)
+    else:
+        draw_icon(p, x, cy - size / 2, ui_pixmap(name, color, size, screen_ratio(p.device())))
+    return size + 6
+
+
 def draw_badge(p, center, radius, look, icon_size):
     """Tinted circle with the light body icon inside."""
     p.setPen(QPen(qcolor(look.color, 97), 1))
@@ -215,7 +240,41 @@ class Size:
 # ---------------------------------------------------------------- basic controls
 
 
-class Clickable(QAbstractButton):
+KEY_REASONS = (
+    Qt.FocusReason.TabFocusReason,
+    Qt.FocusReason.BacktabFocusReason,
+    Qt.FocusReason.ShortcutFocusReason,
+)
+
+
+class KeyFocus:
+    """Mixin: the focus ring shows only when focus came from the keyboard (Tab), as in Windows 11.
+
+    A window gets focus on its first control when it opens; a ring there after a mouse click
+    looks like a selection, not like keyboard focus.
+    """
+
+    _key_focus = False
+
+    def focusInEvent(self, e):
+        self._key_focus = e.reason() in KEY_REASONS
+        super().focusInEvent(e)  # type: ignore[misc]
+
+    def focusOutEvent(self, e):
+        self._key_focus = False
+        super().focusOutEvent(e)  # type: ignore[misc]
+
+    def key_ring(self):
+        return self._key_focus and self.hasFocus()  # type: ignore[attr-defined]
+
+
+def focus_ring(p, rect, radius):
+    p.setPen(QPen(QColor(theme.ACCENT), 2))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRoundedRect(rect.adjusted(1, 1, -1, -1), max(0, radius - 1), max(0, radius - 1))
+
+
+class Clickable(KeyFocus, QAbstractButton):
     """Painted button: subclasses draw themselves; hover repaints."""
 
     def __init__(self):
@@ -292,11 +351,6 @@ class Segmented(QFrame):
             self.value = value
             self.restyle()
 
-    def set_pad(self, pad):
-        if pad != self.pad:
-            self.pad = pad
-            self.restyle()
-
     def choose(self, key):
         if key != self.value:
             self.set_value(key)
@@ -304,12 +358,15 @@ class Segmented(QFrame):
 
 
 class Toggle(Clickable):
-    """60 × 34 switch from the design."""
+    """A 40 × 22 switch, the size of the other 32 px controls' content (Windows 11 proportions)."""
+
+    W, H = 40, 22
 
     def __init__(self, on, on_change):
         super().__init__()
         self.on, self.on_change = bool(on), on_change
-        self.setFixedSize(60, 34)
+        self.setFixedSize(self.W, self.H)
+        self.setAccessibleName("Переключатель")
         self.clicked.connect(self.flip)
 
     def flip(self):
@@ -322,30 +379,49 @@ class Toggle(Clickable):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(theme.ACCENT if self.on else "#3A4558"))
-        p.drawRoundedRect(QRectF(0, 0, 60, 34), 17, 17)
-        p.setBrush(QColor(theme.WHITE))
-        p.drawEllipse(QRectF(30 if self.on else 4, 4, 26, 26))
+        p.drawRoundedRect(QRectF(0, 0, self.W, self.H), self.H / 2, self.H / 2)
+        p.setBrush(QColor(theme.ON_ACCENT if self.on else theme.WHITE))
+        knob = self.H - 8
+        p.drawEllipse(QRectF(self.W - knob - 4 if self.on else 4, 4, knob, knob))
+        if self.key_ring():
+            focus_ring(p, QRectF(self.rect()), self.H / 2)
         p.end()
 
 
-def round_button(text, size=44):
-    b = QPushButton(text)
-    b.setFixedSize(size, size)
-    b.setCursor(Qt.CursorShape.PointingHandCursor)
-    b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-    b.setStyleSheet(
-        f"QPushButton{{background:{theme.CONTROL}; color:{INK}; border:1px solid {theme.LINE};"
-        f" border-radius:{size // 2}px; font-size:22px; font-weight:600;}}"
-        f"QPushButton:hover{{background:{theme.CONTROL_HOVER};}}"
+class RoundButton(KeyFocus, QPushButton):
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if self.key_ring():
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            focus_ring(p, QRectF(self.rect()), 6)
+            p.end()
+
+
+def text_field(text, width=200, height=36):
+    """A text field in the settings' control well: the same height, fill and corners as the
+    switches and the steppers next to it."""
+    w = QLineEdit(str(text))
+    w.setFixedSize(width, height)
+    w.setFont(font(14, mono=True))
+    w.setStyleSheet(
+        f"QLineEdit{{background:#222C3A; color:{INK};"
+        f" border:1px solid {css('#FFFFFF', 18)}; border-radius:4px; padding:0 12px; font-size:14px;}}"
+        f"QLineEdit:hover{{border-color:{css('#FFFFFF', 34)};}}"
+        f"QLineEdit:focus{{border-color:{theme.ACCENT};}}"
     )
-    return b
+    return w
 
 
 def info_pill(text="", color=INK):
+    """A read-only value in the control well (the connection state)."""
     w = QLabel(text)
-    w.setFixedHeight(44)
-    w.setFont(font(15, mono=True))
-    w.setStyleSheet(f"background:{css('#000000', 61)}; color:{color}; border-radius:22px; padding:0 18px;")
+    w.setFixedHeight(36)  # the height of the controls in the rows next to it
+    w.setFont(font(14, QFont.Weight.Medium))
+    w.setStyleSheet(
+        f"background:#222C3A; color:{color}; border:1px solid {css('#FFFFFF', 18)};"
+        f" border-radius:4px; padding:0 14px;"
+    )
     return w
 
 
@@ -355,10 +431,6 @@ def ui_pixmap(name, color, size, ratio=None) -> QPixmap:
     ``size`` is the whole 24-unit icon box in pixels, exactly like the SVG size in the design.
     """
     return tinted_pixmap(os.path.join(ICON_DIR, f"ui_{name}.png"), color, size, ratio)
-
-
-def ui_icon(name, color, size):
-    return QIcon(ui_pixmap(name, color, size))
 
 
 def open_guide():

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Small drawings for the help page: the height row and the foot tracker floor check.
 
 They repeat the pictures from the setup guide, so the help and the guide show the same thing.
@@ -10,7 +12,7 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 from .. import theme
 from .common import BOLD, INK, MUTED, font, qcolor
 
-RADIUS = 10
+RADIUS = 4  # pictures inside a card: the control radius (see style.py)
 INSET = theme.BG  # a step darker than the card
 LEFT = Qt.AlignmentFlag.AlignLeft
 RIGHT = Qt.AlignmentFlag.AlignRight
@@ -64,7 +66,7 @@ class HeightRow(QWidget):
         tick = QPainterPath(QPointF(14, top))
         tick.lineTo(18, top + 4)
         tick.lineTo(26, top - 4)
-        p.setPen(_pen(theme.GREEN))
+        p.setPen(_pen(theme.ACCENT))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(tick)
         _text(
@@ -106,8 +108,8 @@ class FloorCheck(QWidget):
 
     def _case(self, p, box, label, where):
         good = where == 0
-        color = theme.GREEN if good else theme.RED
-        _panel(p, box, theme.GREEN if good else theme.BORDER)
+        color = theme.ACCENT if good else theme.RED
+        _panel(p, box, theme.ACCENT if good else theme.BORDER)
         art = QRectF(box.left() + 8, box.top() + 8, box.width() - 16, box.height() - 16 - self.LABEL)
         floor_y = art.top() + art.height() * 0.62
         p.setPen(Qt.PenStyle.NoPen)

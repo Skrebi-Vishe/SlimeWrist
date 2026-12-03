@@ -78,5 +78,19 @@ class TestWristPanel(unittest.TestCase):
             self.assertNotIn("full", ids(regions))
 
 
+class TestTypedSettings(unittest.TestCase):
+    """Numbers typed into the PC window's steppers, in the units the window shows."""
+
+    def test_units_words_and_limits(self):
+        from slimewrist.settings_page import typed
+
+        self.assertEqual(typed("width_m", "15 см"), 0.15)
+        self.assertEqual(typed("width_m", "99"), 0.20)  # clamped to the largest panel
+        self.assertEqual(typed("shift_cm", "3 к локтю"), -3)
+        self.assertEqual(typed("ray_pitch", "10° вниз"), -10)
+        self.assertEqual(typed("low_battery", "12,6 %"), 13)
+        self.assertIsNone(typed("tilt_deg", "много"))
+
+
 if __name__ == "__main__":
     unittest.main()

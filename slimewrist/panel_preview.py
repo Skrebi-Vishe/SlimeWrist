@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """The wrist panel in an ordinary window: try every page and the notices without SteamVR.
 
 The mouse plays the controller ray: pointing is hovering, a click is the trigger.

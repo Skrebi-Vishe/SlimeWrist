@@ -1,10 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Main loop: SlimeVR data → wrist panel image → SteamVR overlay and the PC window."""
 
 import os
 import sys
 import time
 
-from . import settings_page, wrist_panel
+from . import log, settings_page, wrist_panel
 from .config import Config
 from .model import Model
 from .panel import highlight
@@ -54,6 +56,24 @@ class Panel:
         rows, warns = self.model.build(trackers, now, connected=connected)
         self.last_rows, self.last_warns = tuple(rows), tuple(warns)
         locked = bool(getattr(self, "vr_locked", False))
+        ckey = self._content_key(rows, warns, connected, paused, reset, now, locked)
+        # new tracker data redraws at most once a second (temperature changes all the time);
+        # after a button press — at once
+        due = force or self.urgent or self.base is None or now - self.base_time >= self.data_interval
+        if ckey != self.content_key and due:
+            self._render((rows, connected, paused, locked, warns, reset, self.ui), now)
+            self.content_key = ckey
+            self.base_time, self.urgent = now, False
+            self.last_key = None
+        elif force and self.base is not None:
+            self.last_key = None
+        return self._compose(hover_xy, force, compose)
+
+    def _content_key(self, rows, warns, connected, paused, reset, now, locked):
+        """Everything the picture depends on, except hover and flash (laid over it later).
+
+        On the main page a config error is added to ``warns`` here, before drawing.
+        """
         if self.page in SUBPAGES:
             ckey = (
                 self.page,
@@ -103,28 +123,26 @@ class Panel:
         )
         if self.page == 'main':
             ckey += (int(self.model.total_online_seconds // 60), tuple(r.online_min for r in rows))
-        # new tracker data redraws at most once a second (temperature changes all the time);
-        # after a button press — at once
-        due = force or self.urgent or self.base is None or now - self.base_time >= self.data_interval
-        if ckey != self.content_key and due:
-            state = (rows, connected, paused, locked, warns, reset, self.ui)
-            if self.page == "settings":
-                self.base, self.regions = settings_page.render_settings(
-                    self.cfg, now=now, tab=self.settings_tab, state=state
-                )
-            elif self.page == "move":
-                self.base, self.regions = settings_page.render_move(self.cfg, now=now, state=state)
-            elif self.page == "notify":
-                self.base, self.regions = settings_page.render_notify(self.cfg, now=now, state=state)
-            else:
-                self.base, self.regions = wrist_panel.render(
-                    rows, warns, connected, paused, reset, self.cfg, ui=self.ui, now=now, locked=locked
-                )
-            self.content_key = ckey
-            self.base_time, self.urgent = now, False
-            self.last_key = None
-        elif force and self.base is not None:
-            self.last_key = None
+        return ckey
+
+    def _render(self, state, now):
+        """Draw the current page into ``self.base`` and its button ``self.regions``."""
+        rows, connected, paused, locked, warns, reset, _ui = state
+        if self.page == "settings":
+            self.base, self.regions = settings_page.render_settings(
+                self.cfg, now=now, tab=self.settings_tab, state=state
+            )
+        elif self.page == "move":
+            self.base, self.regions = settings_page.render_move(self.cfg, now=now, state=state)
+        elif self.page == "notify":
+            self.base, self.regions = settings_page.render_notify(self.cfg, now=now, state=state)
+        else:
+            self.base, self.regions = wrist_panel.render(
+                rows, warns, connected, paused, reset, self.cfg, ui=self.ui, now=now, locked=locked
+            )
+
+    def _compose(self, hover_xy, force, compose):
+        """The finished picture, or None when nothing changed since the last one."""
         ckey = self.content_key
         if not compose:  # VR: a separate overlay draws the highlight
             if ckey == self.last_key and not force:
@@ -276,156 +294,179 @@ def desktop_module():
     return window
 
 
-def run_vr():
-    from .overlay import WristOverlay
+class VrLoop:
+    """The SteamVR side of the app, ticked by the PC window's timer.
 
-    desktop = desktop_module()
-    cfg = Config(os.path.join(base_dir(), "config.json"))
-    log = print
-    lower_priority()
-    panel = Panel(cfg, log)
-    panel.data_interval = 1.0  # visible VR panel: fresh telemetry about once a second
-    state = {
-        "ov": None,
-        "attempts": 0,
-        "next_try": 0.0,
-        "errors": 0,
-        "last_hover": None,
-        "next_draw": 0.0,
-        "fine": False,
-    }
+    Connects the wrist overlay when SteamVR is up, passes presses to the panel, redraws it
+    when due and keeps hover and flash highlights; a broken overlay is closed and retried
+    without stopping the PC window.
+    """
 
-    monitor = ProcessMonitor(_steamvr_has_headset)
-    monitor.start()
+    def __init__(self, panel, cfg, log, monitor):
+        self.panel, self.cfg, self.log, self.monitor = panel, cfg, log, monitor
+        self.ov = None
+        self.attempts = 0
+        self.next_try = 0.0
+        self.errors = 0
+        self.last_hover = None
+        self.next_draw = 0.0
+        self.fine = False
 
-    def set_active(root, active):
-        if state["fine"] != active:
+    # ------------------------------------------------------------ connection
+
+    def set_active(self, root, active):
+        if self.fine != active:
             fine_timer(active)
-            state["fine"] = active
+            self.fine = active
         if hasattr(root, "set_vr_active"):
             root.set_vr_active(active)
 
-    def disconnect(root, delay=2.0):
-        old, state["ov"] = state["ov"], None
+    def disconnect(self, root, delay=2.0):
+        old, self.ov = self.ov, None
         if old is not None:
             try:
                 old.close()
             except Exception as exc:
-                log(f"Не удалось полностью закрыть оверлей: {exc}")
-        state["last_hover"] = None
-        state["next_try"] = time.monotonic() + delay
-        set_active(root, False)
+                self.log(f"Не удалось полностью закрыть оверлей: {exc}")
+        self.last_hover = None
+        self.next_try = time.monotonic() + delay
+        self.set_active(root, False)
 
-    def upload(img):
-        ov = state["ov"]
-        if ov is None:
+    def upload(self, img):
+        if self.ov is not None:
+            self.ov.set_image(img, regions=self.panel.regions)
+
+    def on_config(self):
+        if self.ov is not None:
+            self.ov.apply_config(self.cfg)
+        self.panel.last_key = self.panel.content_key = None
+        self.panel.urgent = True
+        self.log("Настройки обновлены")
+
+    def _wait(self, now, text):
+        self.attempts += 1
+        self.next_try = now + 1.0
+        if self.attempts == 1 or self.attempts % 5 == 0:
+            self.log(text)
+
+    def _connect(self, root, now):
+        from .overlay import WristOverlay
+
+        self.set_active(root, False)
+        if now < self.next_try:
             return
-        ov.set_image(img, regions=panel.regions)
-
-    def on_config():
-        ov = state["ov"]
-        if ov is not None:
-            ov.apply_config(cfg)
-        panel.last_key = panel.content_key = None
-        panel.urgent = True
-        log("Настройки обновлены")
-
-    def on_vr_tick(root):
-        now = time.monotonic()
-        ov = state["ov"]
-        if ov is None:
-            set_active(root, False)
-            if now < state["next_try"]:
-                return
-            if not monitor.ready:
-                state["attempts"] += 1
-                state["next_try"] = now + 1.0
-                if state["attempts"] == 1 or state["attempts"] % 5 == 0:
-                    log("Жду подключения PICO 4 и запуска SteamVR…")
-                return
-            try:
-                ov = WristOverlay(cfg, log)
-                state["ov"] = ov
-                set_active(root, True)
-                state["attempts"] = 0
-                log("Панель подключена к SteamVR. Окно SlimeWrist остаётся доступным на компьютере.")
-                upload(panel.draw(force=True, compose=False))
-            except KeyboardInterrupt:
-                raise
-            except Exception as e:
-                state["attempts"] += 1
-                state["next_try"] = now + 1.0
-                if state["attempts"] == 1 or state["attempts"] % 5 == 0:
-                    log(f"SteamVR пока недоступен ({e}). Ожидаю запуск SteamVR…")
+        if not self.monitor.ready:
+            self._wait(now, "Жду подключения шлема и запуска SteamVR…")
             return
-
         try:
-            ov.move_mode = panel.page == "move" and not getattr(panel, 'vr_locked', False)
-            if hasattr(ov, 'set_input_lock'):
-                unlock = next(
-                    (box for box, bid in getattr(ov, "presented_regions", panel.regions) if bid == 'lock'),
-                    None,
-                )
-                ov.set_input_lock(getattr(panel, 'vr_locked', False), unlock)
-            press, quit_now = ov.update()
-            if quit_now:
-                log("SteamVR закрыт. Окно SlimeWrist продолжает работу.")
-                disconnect(root)
-                return
-            if press:
-                panel.press(press, hide_cb=ov.hide_by_user, regions=getattr(ov, "presented_regions", None))
-            recover_frame = bool(getattr(ov, 'needs_frame', lambda: False)())
-            if panel.urgent or recover_frame or now >= state["next_draw"]:
-                # A hidden panel updates less often; once shown, state and temperature
-                # stay responsive. The OpenVR queue keeps only the latest frame.
-                panel.data_interval = 1.0 if ov.visible else 3.0
-                image = panel.draw(force=recover_frame, compose=False)
-                if image is not None:
-                    upload(image)
-                state["next_draw"] = now + (0.7 if ov.visible else 3.0)
-            if hasattr(ov, 'update_notifications'):
-                ov.update_notifications(getattr(panel, 'last_rows', ()))
-            if getattr(panel, 'test_notice', False) and hasattr(ov, 'show_notice'):
-                from .notices import sample
-
-                ov.show_notice(sample(), seconds=4.0)
-                panel.test_notice = False
-            if panel.flash and time.time() > panel.flash_until:
-                panel.flash = None
-            hov = panel.hit(ov.hover_xy(), regions=getattr(ov, "presented_regions", None))
-            if hov and hov != state["last_hover"]:
-                ov.tick()
-            state["last_hover"] = hov
-            hl = panel.flash or hov
-            box = (
-                next((b for b, bid in getattr(ov, "presented_regions", panel.regions) if bid == hl), None)
-                if hl
-                else None
-            )
-            ov.set_highlight(box, "flash" if panel.flash else ("hover" if hov else None))
-            state["errors"] = 0
+            self.ov = WristOverlay(self.cfg, self.log)
+            self.set_active(root, True)
+            self.attempts = 0
+            self.log("Панель подключена к SteamVR. Окно SlimeWrist остаётся доступным на компьютере.")
+            self.upload(self.panel.draw(force=True, compose=False))
         except KeyboardInterrupt:
             raise
         except Exception as e:
-            state["errors"] += 1
-            if state["errors"] <= 3 or state["errors"] % 100 == 0:
-                log(f"Ошибка в цикле SteamVR ({state['errors']}): {e}. Продолжаю работу.")
-            if state["errors"] >= 10:
-                log("Связь с оверлеем потеряна. Повторю подключение без остановки окна ПК.")
-                disconnect(root)
-                state["errors"] = 0
+            self._wait(now, f"SteamVR пока недоступен ({e}). Ожидаю запуск SteamVR…")
 
+    # ------------------------------------------------------------ one tick
+
+    def tick(self, root):
+        now = time.monotonic()
+        if self.ov is None:
+            self._connect(root, now)
+            return
+        try:
+            self._step(root, now, self.ov)
+            self.errors = 0
+        except KeyboardInterrupt:
+            raise
+        except Exception as e:
+            self.errors += 1
+            if self.errors <= 3 or self.errors % 100 == 0:
+                self.log(f"Ошибка в цикле SteamVR ({self.errors}): {e}. Продолжаю работу.")
+            if self.errors >= 10:
+                self.log("Связь с оверлеем потеряна. Повторю подключение без остановки окна ПК.")
+                self.disconnect(root)
+                self.errors = 0
+
+    def _regions(self, ov):
+        return getattr(ov, "presented_regions", self.panel.regions)
+
+    def _step(self, root, now, ov):
+        panel = self.panel
+        self._sync_lock(ov)
+        press, quit_now = ov.update()
+        if quit_now:
+            self.log("SteamVR закрыт. Окно SlimeWrist продолжает работу.")
+            self.disconnect(root)
+            return
+        if press:
+            panel.press(press, hide_cb=ov.hide_by_user, regions=getattr(ov, "presented_regions", None))
+        self._draw_if_due(now, ov)
+        if hasattr(ov, "update_notifications"):
+            ov.update_notifications(getattr(panel, "last_rows", ()))
+        if getattr(panel, "test_notice", False) and hasattr(ov, "show_notice"):
+            from .notices import sample
+
+            ov.show_notice(sample(), seconds=4.0)
+            panel.test_notice = False
+        self._highlight(ov)
+
+    def _sync_lock(self, ov):
+        """Move mode and the input lock follow the panel; the lock keeps its own unlock button live."""
+        locked = getattr(self.panel, "vr_locked", False)
+        ov.move_mode = self.panel.page == "move" and not locked
+        if hasattr(ov, "set_input_lock"):
+            unlock = next((box for box, bid in self._regions(ov) if bid == "lock"), None)
+            ov.set_input_lock(locked, unlock)
+
+    def _draw_if_due(self, now, ov):
+        panel = self.panel
+        recover_frame = bool(getattr(ov, "needs_frame", lambda: False)())
+        if panel.urgent or recover_frame or now >= self.next_draw:
+            # A hidden panel updates less often; once shown, state and temperature
+            # stay responsive. The OpenVR queue keeps only the latest frame.
+            panel.data_interval = 1.0 if ov.visible else 3.0
+            image = panel.draw(force=recover_frame, compose=False)
+            if image is not None:
+                self.upload(image)
+            self.next_draw = now + (0.7 if ov.visible else 3.0)
+
+    def _highlight(self, ov):
+        """Hover under the ray (with a haptic tick on a new target) and the press flash."""
+        panel = self.panel
+        if panel.flash and time.time() > panel.flash_until:
+            panel.flash = None
+        hov = panel.hit(ov.hover_xy(), regions=getattr(ov, "presented_regions", None))
+        if hov and hov != self.last_hover:
+            ov.tick()
+        self.last_hover = hov
+        hl = panel.flash or hov
+        box = next((b for b, bid in self._regions(ov) if bid == hl), None) if hl else None
+        ov.set_highlight(box, "flash" if panel.flash else ("hover" if hov else None))
+
+
+def run_vr():
+    desktop = desktop_module()
+    cfg = Config(os.path.join(base_dir(), "config.json"))
+    say = print  # the journal line printer (the module ``log`` holds the journal helpers)
+    lower_priority()
+    panel = Panel(cfg, say)
+    panel.data_interval = 1.0  # visible VR panel: fresh telemetry about once a second
+    monitor = ProcessMonitor(_steamvr_has_headset)
+    monitor.start()
+    vr = VrLoop(panel, cfg, say, monitor)
     try:
-        desktop.run(panel, cfg.reload, on_image=upload, on_vr_tick=on_vr_tick, on_config=on_config)
+        desktop.run(panel, cfg.reload, on_image=vr.upload, on_vr_tick=vr.tick, on_config=vr.on_config)
     except KeyboardInterrupt:
         pass
     finally:
         monitor.stop()
         fine_timer(False)
         panel.client.stop()
-        ov = state["ov"]
-        if ov is not None:
-            ov.close()
+        if vr.ov is not None:
+            vr.ov.close()
 
 
 def fine_timer(on):
@@ -436,10 +477,10 @@ def fine_timer(on):
     try:
         import ctypes
 
-        winmm = ctypes.windll.winmm
-        (winmm.timeBeginPeriod if on else winmm.timeEndPeriod)(1)
-    except Exception:
-        pass
+        winmm = ctypes.WinDLL("winmm")
+        (winmm.timeBeginPeriod if on else winmm.timeEndPeriod)(ctypes.c_uint(1))
+    except Exception as e:
+        log.once("Точный таймер Windows", e)
 
 
 def lower_priority():
@@ -448,12 +489,18 @@ def lower_priority():
         return
     try:
         import ctypes
+        from ctypes import wintypes as W
 
         BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
-        k = ctypes.windll.kernel32
-        k.SetPriorityClass(k.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS)
-    except Exception:
-        pass
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        # Typed: GetCurrentProcess returns a 64-bit pseudo-handle that a plain int would truncate.
+        k.GetCurrentProcess.restype = W.HANDLE
+        k.SetPriorityClass.argtypes = [W.HANDLE, W.DWORD]
+        k.SetPriorityClass.restype = W.BOOL
+        if not k.SetPriorityClass(k.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS):
+            raise ctypes.WinError(ctypes.get_last_error())
+    except Exception as e:
+        log.once("Пониженный приоритет процесса", e)
 
 
 def run_desktop():

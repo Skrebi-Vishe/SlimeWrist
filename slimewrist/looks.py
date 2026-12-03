@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """How a tracker is presented: one shared vocabulary for the wrist panel and the PC window.
 
 The model describes trackers in its own terms (``row.state``, ``row.color``, ``row.ready``).
@@ -9,6 +11,7 @@ from __future__ import annotations
 
 import math
 
+from . import theme
 from .model import MIN_WARMUP
 from .panel import body_icon_name
 
@@ -17,23 +20,34 @@ WARM_MIN = int(MIN_WARMUP // 60)
 
 # kind -> (main colour, light colour for icons and the top of pillar fills)
 KIND = {
-    "ready": ("#71DDB4", "#D6F7EA"),
-    "warm": ("#F0C17A", "#FFEBCB"),
-    "hold": ("#B7A6FF", "#E8E1FF"),
-    "cold": ("#82BBFF", "#DCEBFF"),
-    "off": ("#F49598", "#FFDADB"),
+    "ready": (theme.GREEN, "#D6F7EA"),
+    "warm": (theme.AMBER, "#FFEBCB"),
+    "hold": (theme.PURPLE, "#E8E1FF"),
+    "cold": (theme.BLUE, "#DCEBFF"),
+    "off": (theme.RED, "#FFDADB"),
     "none": ("#4A5568", "#6B778A"),
 }
-MUTED, SOFT, FAINT, RED = "#A1AFC2", "#C6D1E2", "#7F8DA2", "#F49598"
+# The PC window keeps one palette: the app's blue for «ready», amber for «wait»,
+# red for «problem» (a cold start needs a restart, so it is a problem), grey for «not connected».
+# Colour says how serious; the problem icon (``problem_icon``) says what. The VR panel keeps KIND.
+PC_KIND = {
+    "ready": (theme.ACCENT, "#D8EFFB"),
+    "warm": (theme.AMBER, "#FFEBCB"),
+    "hold": (theme.AMBER, "#FFEBCB"),
+    "cold": (theme.RED, "#FFDADB"),
+    "off": ("#8B95A5", "#C3CBD6"),  # not connected: grey, as «offline» everywhere (Steam, Discord)
+    "none": KIND["none"],
+}
+MUTED, SOFT, FAINT, RED = theme.MUTED, theme.SECONDARY, theme.PC_FAINT, theme.RED
 
 # alert line tones: background + alpha, border + alpha, text, dot
 TONE = {
-    "bad": ("#401E28", 230, "#F49598", 102, "#FBDADC", "#F49598"),
-    "warn": ("#3C2E1A", 230, "#F0C17A", 107, "#FBE9CC", "#F0C17A"),
-    "cold": ("#1A2840", 230, "#82BBFF", 102, "#DCEBFF", "#82BBFF"),
-    "ok": ("#16342E", 230, "#71DDB4", 102, "#D6F7EA", "#71DDB4"),
-    "info": ("#182C3E", 230, "#71C8F2", 107, "#D8EFFB", "#71C8F2"),
-    "calm": ("#000000", 0, "#000000", 0, MUTED, "#71DDB4"),
+    "bad": ("#401E28", 230, theme.RED, 102, "#FBDADC", theme.RED),
+    "warn": ("#3C2E1A", 230, theme.AMBER, 107, "#FBE9CC", theme.AMBER),
+    "cold": ("#1A2840", 230, theme.BLUE, 102, "#DCEBFF", theme.BLUE),
+    "ok": ("#16342E", 230, theme.GREEN, 102, "#D6F7EA", theme.GREEN),
+    "info": ("#182C3E", 230, theme.ACCENT, 107, "#D8EFFB", theme.ACCENT),
+    "calm": ("#000000", 0, "#000000", 0, MUTED, theme.GREEN),
 }
 
 ABBR = {
@@ -78,6 +92,23 @@ SHORT_NAME = {
 }
 
 
+ADVICE = {
+    "off": "Включите трекер и проверьте заряд. Он появится здесь сам, как только выйдет на связь.",
+    "cold": "Включён холодным. Выключите, подержите 10–15 минут в тепле и включите снова.",
+    "hold": "Не трогайте трекер, пока идёт отсчёт неподвижности.",
+    "warm": "Пусть лежит неподвижно: прогрев закончится сам, приложение покажет, когда готов.",
+    "ready": "Готов к игре. Перед входом в игру сделайте полный сброс.",
+    "ready_low": "Готов, но заряд низкий. Поставьте трекер на зарядку после игры.",
+}
+
+
+def advice(look) -> str:
+    """What to do with this tracker now, in one sentence (the «Подробно» panel)."""
+    if look.kind == "ready" and look.low_bat:
+        return ADVICE["ready_low"]
+    return ADVICE.get(look.kind, "")
+
+
 def minutes_up(seconds: float) -> int:
     return max(1, math.ceil(seconds / 60))
 
@@ -85,7 +116,7 @@ def minutes_up(seconds: float) -> int:
 class Look:
     """Kind, colours and the design's texts for one tracker row."""
 
-    def __init__(self, row, live, low):
+    def __init__(self, row, live, low, colors=KIND):
         self.row = row
         t = row.t
         self.name = row.name or "Трекер"
@@ -114,7 +145,7 @@ class Look:
         else:
             kind = "warm"
         self.kind = kind
-        self.color, self.light = KIND[kind]
+        self.color, self.light = colors[kind]
         seen = getattr(row, "observed_seconds", row.online_min * 60)
         self.seen = seen
         if kind == "ready":
@@ -128,7 +159,7 @@ class Look:
             left = max(0.0, MIN_WARMUP - seen)
             done = int(min(seen, MIN_WARMUP) // 60)
             self.state = "Температура меняется" if adjusting else f"Прогрев · осталось {minutes_up(left)} мин"
-            self.short = "Стабилизация" if adjusting else f"Прогрев · {minutes_up(left)} мин"
+            self.short = "Прогрев · стабилизация" if adjusting else f"Прогрев · {minutes_up(left)} мин"
             self.value = f"{done}/{WARM_MIN} мин"
             self.p = max(min(1.0, seen / MIN_WARMUP), 0.04)
             self.progress = f"{done} / {WARM_MIN} мин"
@@ -157,11 +188,28 @@ class Look:
             self.state, self.short, self.value = text, text, "—"
             self.p, self.progress = 0.0, "нет данных" if not live else "—"
         self.state_color = (
-            FAINT if not live else MUTED if kind == "ready" and not self.low_bat else self.color
+            FAINT
+            if not live
+            else MUTED
+            if kind == "ready" and not self.low_bat
+            # the PC window: a low charge needs charging, a problem, so red like its percent
+            else RED
+            if kind == "ready" and colors is PC_KIND
+            else self.color
+        )
+        # what the problem is, as an icon next to the state (PC window): shape, not only colour
+        self.problem_icon = (
+            "help_wifi"
+            if kind == "off"
+            else "help_thermo"
+            if kind == "cold"
+            else "battery"
+            if kind == "ready" and self.low_bat
+            else None
         )
         self.value_color = (
             RED
-            if (self.low_bat and kind == "ready") or kind == "off"
+            if (self.low_bat and kind == "ready") or (kind == "off" and colors is not PC_KIND)
             else SOFT
             if kind == "ready"
             else self.color
@@ -169,9 +217,6 @@ class Look:
 
     def temp_short(self):
         return "—" if self.temp is None else f"{self.temp:.1f}°"
-
-    def temp_long(self):
-        return "—" if self.temp is None else f"{self.temp:.1f} °C"
 
     def bat_short(self):
         return "—" if self.bat is None else f"{self.bat}%"

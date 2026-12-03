@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Small immutable spatial colour field shared by desktop and VR materials."""
 
 from dataclasses import dataclass

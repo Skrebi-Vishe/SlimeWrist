@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Print the release notes for the version in slimewrist/__init__.py (or the one given).
 
 Takes the section «## [X.Y.Z]» from CHANGELOG.md and adds a short install note.
@@ -22,8 +24,8 @@ def notes(version: str) -> str:
     body = m.group(1).strip() if m else f"SlimeWrist {version}"
     return (
         body
-        + "\n\n**Как установить:** скачайте `SlimeWrist-portable.zip`, распакуйте и запустите "
-        + "`SlimeWrist\\SlimeWrist.exe`.\n"
+        + "\n\n**Как установить:** скачайте `SlimeWrist-Setup.exe` и запустите — или без установки: "
+        + "скачайте `SlimeWrist-portable.zip`, распакуйте и запустите `SlimeWrist\\SlimeWrist.exe`.\n"
         + "Если Windows покажет «Windows защитил ваш компьютер», нажмите «Подробнее» → «Выполнить в любом случае».\n"
         + "Уже установлен SlimeWrist 1.0.0 или новее — он сам предложит обновиться.\n"
     )

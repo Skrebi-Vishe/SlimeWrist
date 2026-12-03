@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Convert the approved transparent logo into PNG/Windows ICO sizes.
 
 Rasterize the code-native smooth silhouette with original owner RGB colors.

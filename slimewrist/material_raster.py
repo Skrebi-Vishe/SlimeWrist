@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Full-resolution opaque material, computed off the GUI thread; latest job only."""
 
 import ctypes as C
@@ -90,7 +92,7 @@ class Rasterizer:
                     self.job = None
                 if job is None:
                     break
-                field, size, dpr, key = job
+                field, size, dpr, _key = job
                 start = time.monotonic()
                 cpu = time.thread_time()
                 try:

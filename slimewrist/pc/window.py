@@ -1,10 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """The main window: sidebar, window strip, the three pages, size handling and data refresh."""
 
 import os
 import sys
 import time
 
-from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
+from PySide6.QtCore import QEasingCurve, QEvent, Qt, QTimer, QUrl, QVariantAnimation
 from PySide6.QtGui import (
     QDesktopServices,
     QFont,
@@ -23,8 +25,8 @@ from .. import theme
 from ..backdrop_color import BackdropSampler
 from ..desktop_surface import GradientFrame
 from ..windows_frame import WindowsFrame
-from . import common
-from .common import HERE, INK, Size, css, text_font
+from . import common, window_state
+from .common import HERE, INK, Size, css, drop_focus, text_font
 from .help import HelpPage
 from .overview import Overview
 from .settings import SettingsPage
@@ -150,7 +152,6 @@ class Window(QMainWindow):
         self.refresh(data=False)
 
     def do_action(self, bid):
-        was_paused = self._last[2]
         try:
             self.panel.do_command(bid, hide_cb=lambda: None)
             self.panel.urgent = True
@@ -158,14 +159,8 @@ class Window(QMainWindow):
             self.overview.say(f"Команда не выполнена. {exc}", "bad", 5)
             self.refresh(data=False)
             return
-        if bid == "pause":
-            self.overview.say(
-                "Трекинг продолжен" if was_paused else "Трекинг на паузе", "ok" if was_paused else "warn", 2
-            )
+        # no notice for a pressed button: the button itself shows the countdown or new state
         self.refresh()
-        if bid == "yaw" and self.overview.job is None:  # SlimeVR may turn without a countdown
-            self.overview.say("Поворот сброшен", "ok", 2)
-            self.refresh(data=False)
 
     def toggle_maximized(self):
         self.showNormal() if self.isMaximized() else self.showMaximized()
@@ -185,6 +180,12 @@ class Window(QMainWindow):
         if hasattr(self, "overview"):
             self.apply_size()
             self.refresh(data=False)
+            # settle the new layout now, before this frame is drawn: otherwise the page shows
+            # one frame of the old layout squeezed into the new size, then jumps
+            self.centralWidget().layout().activate()
+            card = getattr(self.sidebar, "update_card", None)
+            if card is not None and card.isVisible():
+                self._move_update_card()  # stays in the corner while the window is resized
 
     def changeEvent(self, e):
         super().changeEvent(e)
@@ -226,7 +227,7 @@ class Window(QMainWindow):
         s = self.size_info()
         self.overview.update_view(rows, paused, reset, now, s, self.link)
         title, detail, dot = {
-            "ok": ("SlimeVR подключён", "обновлено только что", theme.GREEN),
+            "ok": ("SlimeVR подключён", "обновлено только что", theme.ACCENT),
             "notrackers": ("SlimeVR подключён", "трекеров пока нет", theme.ACCENT),
             "connecting": ("Подключение…", "ищу SlimeVR Server", theme.ACCENT),
             "noserver": ("Нет связи с SlimeVR", "нажмите, чтобы повторить", theme.RED),
@@ -283,10 +284,21 @@ class Window(QMainWindow):
         self.updater = Updater(log=print)
         self._update_later = False
         self._can_install = can_install()
+        # the rail is too narrow for it: the notice floats in the window's bottom-right corner
         card = UpdateCard(self._update_clicked, self._update_later_clicked)
-        self.sidebar.update_slot.addWidget(card)
-        self.sidebar.update_slot.addSpacing(S)
+        card.setParent(self.centralWidget())
+        card.setFixedWidth(380)
+        card.hide()
         self.sidebar.update_card = card
+        # the notice slides in from below the window's edge and back out (0 = out, 1 = in);
+        # its place is worked out from the window's size on every frame, so moving, resizing
+        # or maximising the window mid-slide keeps it in the corner
+        self._card_in = 0.0
+        self._card_anim = QVariantAnimation(self, duration=280)
+        self._card_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._card_anim.valueChanged.connect(self._card_step)
+        self._card_anim.finished.connect(self._card_done)
+        self.sidebar.update_item.clicked.connect(self._update_again)
         self.update_timer = QTimer(self)
         self.update_timer.timeout.connect(self._check_updates)
         self.update_timer.start(6 * 3600 * 1000)
@@ -303,6 +315,12 @@ class Window(QMainWindow):
             QDesktopServices.openUrl(QUrl(self.updater.release.page if self.updater.release else ""))
         self._show_update()
 
+    def _update_again(self):
+        """The rail's «Обновить»: a click there is the decision, so the update starts at once
+        (as in Discord); the notice slides in with the download progress."""
+        self._update_later = False
+        self._update_clicked()
+
     def _update_later_clicked(self):
         self._update_later = True
         self._show_update()
@@ -310,7 +328,9 @@ class Window(QMainWindow):
     def _show_update(self):
         u, card = self.updater, self.sidebar.update_card
         version = u.release.version if u.release else ""
-        show = not getattr(self.sidebar, "compact", False) and self.panel.cfg.get("check_updates", True)
+        show = self.panel.cfg.get("check_updates", True)
+        # the rail keeps the update in sight once the notice was put off with «Позже»
+        self.sidebar.update_item.setVisible(u.state == "available" and self._update_later and show)
         if u.state == "available" and not self._update_later and show:
             detail = (
                 "Что нового — на странице релиза"
@@ -321,21 +341,90 @@ class Window(QMainWindow):
                 detail = "Не удалось скачать. Попробуйте ещё раз"
             card.set_state(f"Доступна версия {version}", detail, True)
             card.update_btn.set_content("Обновить" if self._can_install else "Открыть")
-            card.show()
+            self._place_update_card()
         elif u.state == "downloading" and show:
             card.set_state(f"Скачиваю версию {version}", f"{round(u.progress * 100)} %", False, u.progress)
-            card.show()
+            self._place_update_card()
         elif u.state == "ready":
             card.set_state(f"Устанавливаю версию {version}", "SlimeWrist перезапустится сам", False, 1.0)
-            card.show()
+            self._place_update_card()
             u.state = "installing"
             u.restart_into_update()
             QTimer.singleShot(300, self.close)
         else:
-            card.hide()
+            self._slide_update_card(False)
+
+    def _place_update_card(self):
+        """Show the notice (sliding in if it was not there) and keep it in the corner."""
+        card = getattr(self.sidebar, "update_card", None)
+        if card is None:
+            return
+        root = self.centralWidget()
+        card.setFixedWidth(min(380, root.width() - 2 * S))  # a small window: no wider than it
+        card.adjustSize()
+        self._slide_update_card(True)
+        self._move_update_card()
+
+    def _slide_update_card(self, show):
+        card = getattr(self.sidebar, "update_card", None)
+        if card is None:
+            return
+        target = 1.0 if show else 0.0
+        anim = self._card_anim
+        going = anim.state() == QVariantAnimation.State.Running
+        if (going and anim.endValue() == target) or (not going and self._card_in == target):
+            return  # already there or on its way: called on every refresh, so no restart
+        if not show and not card.isVisible():
+            return
+        if show:
+            card.show()
+            card.raise_()
+        else:
+            drop_focus(card)  # a hidden button must not hand a keyboard ring to the next one
+        anim.stop()
+        anim.setStartValue(self._card_in)
+        anim.setEndValue(target)
+        anim.start()
+
+    def _card_step(self, v):
+        self._card_in = float(v)
+        self._move_update_card()
+
+    def _card_done(self):
+        if self._card_in <= 0.0:
+            self.sidebar.update_card.hide()
+
+    def _move_update_card(self):
+        card = self.sidebar.update_card
+        root = self.centralWidget()
+        if card.width() != min(380, root.width() - 2 * S):
+            card.setFixedWidth(min(380, root.width() - 2 * S))
+            card.adjustSize()
+        rest = root.height() - card.height() - S  # its place in the corner
+        out = root.height() + 8  # just below the window's edge, clipped away
+        card.move(root.width() - card.width() - S, round(out + (rest - out) * self._card_in))
 
     # window lifetime
+    def save_place(self):
+        """Remember the monitor, place, size and maximized state for the next start."""
+        cfg = self.panel.cfg
+        state = window_state.snapshot(self, int(cfg.get("pc_scale", 100)))
+        if cfg.data.get("pc_window") != state:
+            cfg.data["pc_window"] = state
+            try:
+                cfg.save()
+            except OSError as e:
+                print(f"Не удалось запомнить положение окна: {e}")
+
+    def show_in_last_place(self):
+        cfg = self.panel.cfg
+        if window_state.place(self, cfg.get("pc_window"), int(cfg.get("pc_scale", 100))):
+            self.showMaximized()
+        else:
+            self.show()
+
     def closeEvent(self, e):
+        self.save_place()
         self.backdrop_timer.stop()
         self.background_surface.close_renderer()
         if self._backdrop_sampler is not None:
@@ -384,5 +473,6 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
     app.setFont(base)
     app.setQuitOnLastWindowClosed(True)
     window = Window(panel, cfg_reload, on_image, on_vr_tick, on_config)
-    window.show()
+    app.aboutToQuit.connect(window.save_place)  # also when the app quits without closing the window
+    window.show_in_last_place()
     app.exec()

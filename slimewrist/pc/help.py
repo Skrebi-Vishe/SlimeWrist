@@ -1,11 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Help page: tips from the setup guide and a link to the full guide."""
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
@@ -13,27 +14,28 @@ from PySide6.QtWidgets import (
 
 from .. import theme
 from .common import (
-    BOLD,
     INK,
     MUTED,
-    ON_ACCENT,
     SOFT,
     css,
     font,
-    lighter_css,
     open_guide,
+    text_field,
     text_label,
-    ui_icon,
     ui_pixmap,
 )
 from .help_visuals import FloorCheck, HeightRow
+from .style import CARD, SECTION_PANEL_W, SEMI, Button, S
 
 # ---------------------------------------------------------------- help page
 
+BODY = "#D6DEE8"  # body text: a touch softer than headings, far brighter than hints
+
+# every card in the app's one colour: the icons tell the topics apart
 HELP = (
     (
         "Перед каждой игрой",
-        "#71DDB4",
+        theme.ACCENT,
         "help_check",
         True,
         (
@@ -49,7 +51,7 @@ HELP = (
     ),
     (
         "Нужна калибровка трекеров?",
-        "#B7A6FF",
+        theme.ACCENT,
         "help_pen",
         True,
         (
@@ -62,20 +64,20 @@ HELP = (
     ),
     (
         "Сбросы",
-        "#71C8F2",
+        theme.ACCENT,
         "help_reset",
         False,
         (
             ("Полный сброс — ", "встаньте ровно, стопы на ширине плеч, спина прямая, смотрите вперёд."),
-            ("Body — ", "поза лыжника: колени чуть согнуты, наклон вперёд."),
-            ("Feet — ", "если есть трекеры на стопах."),
+            ("Тело (Body) — ", "поза лыжника: колени чуть согнуты, наклон вперёд."),
+            ("Ступни (Feet) — ", "если есть трекеры на стопах."),
             ("Поворот — ", "если ноги или корпус постепенно уехали в сторону во время игры."),
         ),
         "",
     ),
     (
         "Надевание",
-        "#B7A6FF",
+        theme.ACCENT,
         "help_plus",
         False,
         (
@@ -90,7 +92,7 @@ HELP = (
     ),
     (
         "Прогрев и дрейф",
-        "#F0C17A",
+        theme.ACCENT,
         "help_thermo",
         False,
         (
@@ -108,7 +110,7 @@ HELP = (
     ),
     (
         "Как считает SlimeWrist",
-        "#71DDB4",
+        theme.ACCENT,
         "help_clock",
         False,
         (
@@ -116,21 +118,26 @@ HELP = (
                 "30 секунд неподвижности ",
                 "сразу после включения, потом минимум 20 минут наблюдения температуры.",
             ),
-            ("Зелёный ", "— готов, янтарный — ещё греется, синий — включён холодным."),
+            (
+                "Голубой ",
+                "— готов, жёлтый — подождите, красный — нужно действие: включён холодным или нет связи.",
+            ),
             ("15–30 минут из гайда ", "— отдельная подготовка перед игрой, это не таймер приложения."),
         ),
         "",
     ),
     (
         "Рост, ноги и аватар",
-        "#F49598",
+        theme.ACCENT,
         "help_up",
         False,
         (
             (
                 "Сверьте рост — ",
-                "в SlimeVR: Настройки → Утилиты → VRChat Config Warnings."
-                " Рост в SlimeVR и VRChat должен совпадать, разница не больше 1 см.",
+                (
+                    "в SlimeVR: Настройки → Утилиты → VRChat Config Warnings."
+                    " Рост в SlimeVR и VRChat должен совпадать, разница не больше 1 см."
+                ),
             ),
             (
                 "Проверьте ноги в VRChat — ",
@@ -138,18 +145,23 @@ HELP = (
             ),
             (
                 "Стопы уходят в пол или висят — ",
-                "заново настройте пропорции в SlimeVR («Пропорции тела»: рост автоматически"
-                " или вручную), затем снова измерьте рост в VRChat.",
+                (
+                    "заново настройте пропорции в SlimeVR («Пропорции тела»: рост автоматически"
+                    " или вручную), затем снова измерьте рост в VRChat."
+                ),
             ),
             ("Ноги скользят — ", "откалибруйте пол в шлеме и сделайте полный сброс."),
             ("Аватар парит — ", "перенастройте пол в шлеме и проверьте рост."),
-            ("Скелет крутится не туда — ", "проверьте место трекера и поворот IMU, затем сделайте Body."),
+            (
+                "Скелет крутится не туда — ",
+                "проверьте место трекера и поворот IMU, затем сделайте сброс «Тело».",
+            ),
         ),
         "",
     ),
     (
         "Wi‑Fi",
-        "#82BBFF",
+        theme.ACCENT,
         "help_wifi",
         False,
         (
@@ -157,15 +169,17 @@ HELP = (
             ("Сменили роутер или пароль — ", "задайте Wi‑Fi заново по USB."),
             (
                 "В сети, но SlimeVR не видит — ",
-                "разрешите SlimeVR в брандмауэре (firewall.bat от администратора)"
-                " и включите сетевое обнаружение.",
+                (
+                    "разрешите SlimeVR в брандмауэре (firewall.bat от администратора)"
+                    " и включите сетевое обнаружение."
+                ),
             ),
         ),
         "",
     ),
     (
         "Подключение",
-        "#A1AFC2",
+        theme.MUTED,
         "help_plug",
         False,
         (
@@ -186,165 +200,263 @@ HELP = (
 VISUALS = {"Рост, ноги и аватар": {0: HeightRow, 1: FloorCheck}}
 
 
-class HelpPage(QScrollArea):
+# Topics grouped the way people come to help: getting ready, playing, something is wrong.
+# Each group gets a short header, like the groups in Windows 11 Settings.
+GROUPS = (
+    ("Подготовка", ("Перед каждой игрой", "Надевание", "Прогрев и дрейф", "Нужна калибровка трекеров?")),
+    ("В игре", ("Сбросы", "Рост, ноги и аватар", "Как считает SlimeWrist")),
+    ("Если что-то не работает", ("Wi\u2011Fi", "Подключение")),
+)
+# one line under each topic's name: what is inside, so the right one is found without opening
+ABOUT = {
+    "Перед каждой игрой": "Тепло, неподвижность, ремешки, полный сброс",
+    "Надевание": "Где носить трекеры и как указать это в SlimeVR",
+    "Прогрев и дрейф": "Что портит калибровку и как проверить дрейф",
+    "Нужна калибровка трекеров?": "Когда калибровать и где пошаговая инструкция",
+    "Сбросы": "Полный, «Тело», «Ступни» и «Поворот» — когда какой",
+    "Рост, ноги и аватар": "Рост в SlimeVR и VRChat, ноги на уровне пола",
+    "Как считает SlimeWrist": "Отсчёт неподвижности, прогрев и цвета состояний",
+    "Wi\u2011Fi": "Какая сеть нужна и что делать, если трекер не в сети",
+    "Подключение": "Кабель, драйвер, SteamVR и трекер после удара",
+}
+
+
+def tips_view(title, items, link):
+    """A topic's tips: paragraphs with a grey dot, its pictures inline, its guide link."""
+    w = QWidget()
+    body = QVBoxLayout(w)
+    body.setContentsMargins(0, 0, 0, 0)
+    body.setSpacing(16)
+    pictures = VISUALS.get(title, {})
+    for index, (bold, rest) in enumerate(items):
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        dot = QFrame()
+        dot.setFixedSize(5, 5)
+        dot.setStyleSheet(f"background:{SOFT}; border-radius:2px;")
+        dot_box = QVBoxLayout()
+        dot_box.setContentsMargins(0, 10, 0, 0)
+        dot_box.addWidget(dot)
+        dot_box.addStretch(1)
+        row.addLayout(dot_box)
+        line = QLabel(
+            f"<p style='line-height:140%'><span style='color:{INK}; font-weight:700'>{bold}</span>{rest}</p>"
+        )
+        line.setWordWrap(True)
+        line.setFont(font(15))
+        line.setStyleSheet(f"color:{BODY}; background:transparent;")
+        row.addWidget(line, 1)
+        body.addLayout(row)
+        if index in pictures:
+            picture = QHBoxLayout()
+            picture.setContentsMargins(17, 0, 0, 0)
+            pic = pictures[index]()
+            pic.setMaximumWidth(520)
+            picture.addWidget(pic)
+            picture.addStretch(1)
+            body.addLayout(picture)
+    if link:
+        b = Button(link, "arrow_ne")
+        b.clicked.connect(open_guide)
+        body.addSpacing(4)
+        body.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
+    return w
+
+
+class HelpPage(QWidget):
+    """Help in the same layout as «Настройки» (and SlimeVR's own settings), in the app's colours.
+
+    On the left, a panel with the title, a search field, the topics in groups and the link to
+    the full guide; on the right, the topics of the open group, each a card with a round icon,
+    its name and what it holds, then its tips. Clicking a topic opens its group and scrolls to
+    it; typing in the search looks through every topic and keeps only the matching ones.
+    """
+
+    NAV_W = SECTION_PANEL_W  # the same as in «Настройки»; fits «Нужна калибровка трекеров?»
+
     def __init__(self):
         super().__init__()
-        self.setWidgetResizable(True)
-        self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setStyleSheet(
+        from .settings import SectionButton
+
+        self.by_title = {h[0]: h for h in HELP}
+        self.order = [t for _g, ts in GROUPS for t in ts]
+        self.topic = 0
+        self.pinned = None
+        self.query, self.hits = "", []  # the search text and which topics match it
+        root = QHBoxLayout(self)
+        root.setContentsMargins(S + 8, 0, S, S)
+        root.setSpacing(S)
+
+        self.nav = QFrame()
+        self.nav.setObjectName("hnav")
+        self.nav.setStyleSheet(
+            f"#hnav{{background:{CARD}; border:1px solid {css('#FFFFFF', 12)}; border-radius:8px;}}"
+        )
+        self.nav.setFixedWidth(self.NAV_W)
+        nav = QVBoxLayout(self.nav)
+        nav.setContentsMargins(12, 20, 12, 16)
+        nav.setSpacing(2)
+        title = text_label("Справка", 22, INK, SEMI)
+        title.setContentsMargins(8, 0, 0, 10)
+        nav.addWidget(title)
+        self.search = text_field("", self.NAV_W - 24)
+        self.search.setPlaceholderText("Поиск по справке")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self.filter)
+        nav.addWidget(self.search)
+        self.topics = []
+        self.heads = []
+        for group, titles in GROUPS:
+            head = text_label(group, 14, INK, SEMI)
+            head.setContentsMargins(8, 14, 0, 6)
+            nav.addWidget(head)
+            members = []
+            for t in titles:
+                i = self.order.index(t)
+                b = SectionButton(
+                    t, ABOUT.get(t, ""), self.by_title[t][2], lambda _c=False, n=i: self.open_topic(n)
+                )
+                nav.addWidget(b)
+                self.topics.append(b)
+                members.append(b)
+            self.heads.append((head, members))
+        nav.addStretch(1)
+        guide = Button("Полный гайд", "external")
+        guide.setToolTip("Открыть гайд по SlimeVR в браузере")
+        guide.clicked.connect(open_guide)
+        nav.addWidget(guide, 0, Qt.AlignmentFlag.AlignLeft)
+        root.addWidget(self.nav)
+
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.setStyleSheet(
             "QScrollArea{background:transparent;} QScrollArea > QWidget > QWidget{background:transparent;}"
         )
-        self.cols = 0
-        self.cards = [self._card(*h) for h in HELP]
         holder = QWidget()
-        self.lay = QVBoxLayout(holder)
-        self.lay.setSpacing(20)
-        head = QHBoxLayout()
-        head.setContentsMargins(6, 4, 6, 0)
-        head.setSpacing(16)
-        words = QVBoxLayout()
-        words.setSpacing(6)
-        words.addWidget(text_label("Справка", 28, INK, BOLD))
-        words.addWidget(
-            text_label(
-                "Коротко о главном из гайда по SlimeVR на BMI160 и прошивке v0.5.4", 15, MUTED, wrap=True
-            )
+        outer = QVBoxLayout(holder)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(S)
+        self.cards = [self._card(t) for t in self.order]
+        for c in self.cards:
+            outer.addWidget(c)
+        self.empty = text_label(
+            "Ничего не нашлось. Попробуйте другое слово или откройте полный гайд.", 14, MUTED
         )
-        head.addLayout(words, 1)
-        guide = QPushButton("Полный гайд")
-        guide.setIcon(ui_icon("external", theme.ACCENT, 18))
-        guide.setIconSize(QSize(18, 18))
-        guide.setCursor(Qt.CursorShape.PointingHandCursor)
-        guide.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        guide.setFixedHeight(48)
-        guide.setStyleSheet(
-            f"QPushButton{{background:{css(theme.ACCENT, 36)}; color:#BFE6FA;"
-            f" border:1px solid {css(theme.ACCENT, 115)}; border-radius:24px; padding:0 22px;"
-            f" font-size:15px; font-weight:600;}}QPushButton:hover{{background:{css(theme.ACCENT, 56)};}}"
-        )
-        guide.clicked.connect(open_guide)
-        head.addWidget(guide, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.lay.addLayout(head)
-        self.columns = QHBoxLayout()
-        self.columns.setSpacing(16)
-        self.lay.addLayout(self.columns)
-        self.lay.addStretch(1)
-        self.setWidget(holder)
+        self.empty.hide()
+        outer.addWidget(self.empty)
+        outer.addStretch(1)
+        self.scroll.setWidget(holder)
+        self.scroll.verticalScrollBar().valueChanged.connect(self._spy)
+        root.addWidget(self.scroll, 1)
+        self.hits = [True] * len(self.cards)
+        self._show_group(0)
+        self._mark(0)
 
-    def _card(self, title, color, glyph, highlight, items, link):
-        f = QFrame()
-        f.setObjectName("help")
-        f.setStyleSheet(
-            f"#help{{background:{css(color, 18) if highlight else css(theme.SURFACE, 220)};"
-            f" border:1px solid {css(color, 90) if highlight else theme.BORDER}; border-radius:24px;}}"
+    def _card(self, title):
+        """A topic card: round icon, name and summary, then the tips on a darker sheet."""
+        _t, _color, glyph, _hl, items, link = self.by_title[title]
+        card = QFrame()
+        card.setObjectName("hcard")
+        card.setStyleSheet(
+            f"#hcard{{background:{CARD}; border:1px solid {css('#FFFFFF', 12)}; border-radius:8px;}}"
         )
-        lay = QVBoxLayout(f)
-        lay.setContentsMargins(24, 22, 24, 22)
-        lay.setSpacing(12)
+        card.words = (title + " " + " ".join(b + r for b, r in items)).lower()
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(24, 22, 24, 24)
+        lay.setSpacing(0)
         head = QHBoxLayout()
-        head.setSpacing(12)
+        head.setSpacing(14)
         badge = QLabel()
-        badge.setPixmap(ui_pixmap(glyph, color, 18))
-        badge.setFixedSize(36, 36)
+        badge.setFixedSize(40, 40)
         badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        badge.setStyleSheet(
-            f"background:{css(color, 41)}; border:1px solid {css(color, 102)}; border-radius:18px;"
-        )
-        head.addWidget(badge)
-        head.addWidget(text_label(title, 17, INK, BOLD), 1)
+        badge.setPixmap(ui_pixmap(glyph, theme.ON_ACCENT, 20))
+        badge.setStyleSheet(f"background:{theme.ACCENT}; border-radius:20px;")
+        head.addWidget(badge, 0, Qt.AlignmentFlag.AlignTop)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        words.addWidget(text_label(title, 22, INK, SEMI))
+        words.addWidget(text_label(ABOUT.get(title, ""), 13, MUTED))
+        head.addLayout(words, 1)
         lay.addLayout(head)
-        items_box = QVBoxLayout()
-        items_box.setSpacing(9)
-        pictures = VISUALS.get(title, {})
-        for index, (bold, rest) in enumerate(items):
-            row = QHBoxLayout()
-            row.setSpacing(10)
-            dot = QFrame()
-            dot.setFixedSize(5, 5)
-            dot.setStyleSheet(f"background:{color}; border-radius:2px;")
-            dot_box = QVBoxLayout()
-            dot_box.setContentsMargins(0, 9, 0, 0)
-            dot_box.addWidget(dot)
-            dot_box.addStretch(1)
-            row.addLayout(dot_box)
-            line = QLabel(f"<span style='color:{INK}; font-weight:600'>{bold}</span>{rest}")
-            line.setWordWrap(True)
-            line.setFont(font(15))
-            line.setStyleSheet(f"color:{SOFT}; background:transparent;")
-            row.addWidget(line, 1)
-            items_box.addLayout(row)
-            if index in pictures:
-                picture = QHBoxLayout()
-                picture.setContentsMargins(15, 2, 0, 4)  # in line with the tip text
-                picture.addWidget(pictures[index]())
-                items_box.addLayout(picture)
-        lay.addLayout(items_box)
-        if link:
-            b = QPushButton(link)
-            b.setIcon(ui_icon("arrow_ne", ON_ACCENT, 16))
-            b.setIconSize(QSize(16, 16))
-            b.setLayoutDirection(Qt.LayoutDirection.RightToLeft)  # arrow after the text
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-            b.setFixedHeight(44)
-            b.setStyleSheet(
-                f"QPushButton{{background:{color}; color:{ON_ACCENT}; border:none; border-radius:22px;"
-                f" padding:0 18px; font-size:15px; font-weight:700;}}"
-                f"QPushButton:hover{{background:{lighter_css(color)};}}"
-            )
-            b.clicked.connect(open_guide)
-            lay.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
-        return f
+        lay.addSpacing(16)
+        sheet = QFrame()
+        sheet.setObjectName("hsheet")
+        # the tips lie on the card, under a hairline: no dark sheet drawing the eye
+        sheet.setStyleSheet(
+            "#hsheet{background:transparent; border:none; border-top:1px solid rgba(255,255,255,0.07);}"
+        )
+        sl = QVBoxLayout(sheet)
+        sl.setContentsMargins(0, 18, 0, 0)
+        tips = tips_view(title, items, link)
+        tips.setMaximumWidth(980)  # lines stay readable on a wide monitor
+        sl.addWidget(tips)
+        lay.addWidget(sheet)
+        return card
 
     def apply_size(self, s):
-        self.widget().layout().setContentsMargins(s.pad_x, s.pad_y, s.pad_x, s.pad_b)
-        cols = 4 if s.wide else 3 if s.roomy else 2 if s.narrow else 1
-        if cols != self.cols:
-            self.cols = cols
-            self._place()
-        self._relayout()
+        self.nav.setVisible(s.w >= 1000)
+        self._show_group(self.topic)
 
-    def showEvent(self, e):
-        super().showEvent(e)
-        # The window may have been resized while this page was hidden: lay the cards out again
-        # for the current width, otherwise they keep the old column widths and stick out.
-        self._relayout()
+    def _show_group(self, n):
+        """Only the topics of the group holding topic ``n`` («Подготовка», «В игре», «Если
+        что-то не работает»): each group is its own page. While searching, every hit shows;
+        a narrow window has no list to switch, so it shows all."""
+        if self.query or self.nav.isHidden():
+            members = set(range(len(self.cards)))
+        else:
+            title = self.order[n]
+            group = next(ts for _g, ts in GROUPS if title in ts)
+            members = {i for i, t in enumerate(self.order) if t in group}
+        changed = False
+        for i, c in enumerate(self.cards):
+            want = i in members and (not self.query or self.hits[i])
+            if c.isHidden() == want:
+                c.setVisible(want)
+                changed = True
+        if changed:
+            self.scroll.widget().layout().activate()
+        return changed
 
-    def _relayout(self):
-        layout = self.widget().layout()
-        layout.invalidate()
-        layout.activate()
+    def open_topic(self, n):
+        if self._show_group(n):
+            self.scroll.verticalScrollBar().setValue(0)  # another group: its own page, from the top
+        self.pinned = n
+        self._mark(n)
+        self.scroll.verticalScrollBar().setValue(self.cards[n].y())
 
-    def _place(self):
-        """Fill columns in order, top to bottom, about the same height each (like CSS columns)."""
-        while self.columns.count():
-            item = self.columns.takeAt(0)
-            old = item.layout()
-            if old is not None:
-                while old.count():
-                    old.takeAt(0)
-                old.deleteLater()
-        weights = [
-            2
-            + sum(len(b) + len(t) for b, t in h[4]) / 60
-            + (1 if h[5] else 0)
-            + 2.5 * len(VISUALS.get(h[0], {}))
-            for h in HELP
-        ]
-        per_col = sum(weights) / self.cols
-        cols, acc = [[]], 0.0
-        for c, wgt in zip(self.cards, weights):
-            if acc + wgt / 2 > per_col * len(cols) and len(cols) < self.cols:
-                cols.append([])
-            cols[-1].append(c)
-            acc += wgt
-        while len(cols) < self.cols:
-            cols.append([])
-        for col_cards in cols:
-            col = QVBoxLayout()
-            col.setSpacing(16)
-            for c in col_cards:
-                col.addWidget(c)
-            col.addStretch(1)
-            self.columns.addLayout(col, 1)
+    def _mark(self, n):
+        self.topic = n
+        title = self.order[n]
+        for b in self.topics:
+            b.on = b.title == title
+            b.update()
+
+    def _spy(self, value):
+        bar = self.scroll.verticalScrollBar()
+        if self.pinned is not None and value >= bar.maximum() and value > 0:
+            self._mark(self.pinned)
+            return
+        self.pinned = None
+        current = next((i for i, c in enumerate(self.cards) if not c.isHidden()), 0)
+        for i, c in enumerate(self.cards):
+            if not c.isHidden() and c.y() <= value + 48:
+                current = i
+        self._mark(current)
+
+    def filter(self, text):
+        """Keep the topics whose name or tips contain every word typed, in the list and on the right."""
+        query = self.query = text.strip().lower()
+        shown = 0
+        self.hits = []
+        for c, t in zip(self.cards, self.order, strict=True):
+            hit = not query or all(word in c.words for word in query.split())
+            self.hits.append(hit)
+            next(b for b in self.topics if b.title == t).setVisible(hit)
+            shown += hit
+        self._show_group(self.topic)
+        for head, members in self.heads:
+            head.setVisible(any(not b.isHidden() for b in members))
+        self.empty.setVisible(shown == 0)
+        self.scroll.verticalScrollBar().setValue(0)

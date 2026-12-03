@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Spatial dark palette, shared by the desktop window and wrist panel.
 
 Visual reference: the author's SteamVR dashboard/settings screenshots (21 Nov 2026).
@@ -23,6 +25,25 @@ AMBER = '#F0C17A'
 RED = '#F49598'
 BLUE = '#82BBFF'
 DISABLED = '#222D3B'
+PURPLE = '#B7A6FF'  # «не трогать»: the tracker is still after power-on
+
+# ---- PC window surfaces (VR uses the ones above) -----------------------------------
+PC_CARD = '#19212D'
+PC_INK = '#E9EEF5'
+PC_SOFT = '#C3CEDD'
+PC_MUTED = '#8E9CB0'
+PC_FAINT = '#93A1B5'  # the faintest text that still reads at 11–12 px (≈ 5:1 on PC_CARD)
+ON_ACCENT = '#071722'
+
+# One meaning — one colour, in VR and on the PC alike.
+STATUS = {
+    'ok': GREEN,
+    'warn': AMBER,
+    'cold': BLUE,
+    'bad': RED,
+    'info': ACCENT,
+    'still': PURPLE,
+}
 
 
 def rgba(color, alpha=255):

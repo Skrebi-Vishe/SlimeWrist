@@ -100,10 +100,19 @@ Copy-Item (Join-Path $root "README.md") (Join-Path $app "README.md") -Force
 Write-Host "Приложение обновлено: SlimeWrist-portable\SlimeWrist.exe" -ForegroundColor Green
 
 $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
-if (-not $iscc -and (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { $iscc = Get-Command "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+# Inno Setup may be installed for all users or just for this one (winget does that)
+foreach ($dir in @("${env:ProgramFiles(x86)}", "$env:ProgramFiles", "$env:LOCALAPPDATA\Programs")) {
+  $candidate = Join-Path $dir "Inno Setup 6\ISCC.exe"
+  if (-not $iscc -and $dir -and (Test-Path $candidate)) { $iscc = Get-Command $candidate }
+}
 $appVersion = (Select-String -Path (Join-Path $root "slimewrist\__init__.py") -Pattern '__version__\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+if (-not $iscc -and $env:SLIMEWRIST_REQUIRE_SETUP) { throw "Inno Setup не найден, а установщик обязателен" }
 if ($iscc) {
   $iss = Join-Path $root "release\SlimeWrist.iss"
+  # the installer's own pictures, one per screen scale (tools/build_installer_art.py)
+  $art = Join-Path $root "tools\installer"
+  $wizardArt = (Get-ChildItem -Path $art -Filter "wizard-*.bmp" | Sort-Object Length | ForEach-Object { $_.FullName }) -join ","
+  $smallArt = (Get-ChildItem -Path $art -Filter "small-*.bmp" | Sort-Object Length | ForEach-Object { $_.FullName }) -join ","
   @"
 [Setup]
 AppId={{A1B3C5D7-E9F1-4A3B-8C5D-7E9F1A3B5C7D}
@@ -118,6 +127,19 @@ UninstallDisplayIcon={app}\SlimeWrist.exe
 Compression=lzma
 SolidCompression=yes
 PrivilegesRequired=lowest
+; dark (Inno Setup 6.6+), one colour throughout; the logo pictures are transparent and lie on it
+WizardStyle=modern dark
+WizardImageFile=$wizardArt
+WizardSmallImageFile=$smallArt
+WizardImageAlphaFormat=premultiplied
+WizardImageStretch=no
+DisableWelcomePage=no
+ShowLanguageDialog=auto
+LanguageDetectionMethod=uilanguage
+
+[Languages]
+Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "$root\dist\SlimeWrist\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion

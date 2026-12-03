@@ -18,6 +18,7 @@
    python -m unittest discover -s tests
    ruff check .
    ruff format --check .
+   mypy slimewrist main.py
    ```
 5. Опишите в pull request, что поменялось и как вы это проверили. Для интерфейса — приложите снимок
    (`python main.py --shots build/shots` сохраняет снимки окна).
@@ -36,7 +37,7 @@
    - `выпустить версию.bat` (в первый раз предложит установить GitHub CLI и войти в GitHub);
    - на GitHub: Actions → release → Run workflow;
    - отправьте метку `vX.Y.Z`.
-3. Через 5–10 минут в Releases появится выпуск с `SlimeWrist-portable.zip`.
+3. Через 5–10 минут в Releases появится выпуск с `SlimeWrist-Setup.exe` и `SlimeWrist-portable.zip`.
    Сборка сначала прогоняет тесты и не публикует выпуск, если они не прошли.
 
 Установленные копии увидят новую версию и предложат обновиться — сами они ничего не ставят.

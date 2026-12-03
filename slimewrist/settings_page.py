@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Settings, move and notification pages of the wrist panel («Expand» design).
 
 Every page keeps the panel's header on top and the alert line with the action bar at the
@@ -6,16 +8,20 @@ bottom; only the middle card changes. Every change is written to config.json at 
 
 from __future__ import annotations
 
+import re
 import time
 
+from . import theme
 from . import wrist_panel as wp
-from .panel import COL, font, paste_ui, with_alpha
+from .panel import COL, font, paste_icon, paste_ui, with_alpha
+from .settings_spec import fmt
+from .settings_spec import row as spec_row
 from .wrist_panel import GAP, HEADER_H, PAD, W, rgb
 
 INK_DARK = (14, 22, 33, 255)
-ACCENT = rgb("#71C8F2")
+ACCENT = rgb(theme.ACCENT)
 GROOVE = (0, 0, 0, 56)
-ROUND_FILL, ROUND_EDGE = rgb("#2B3748"), rgb("#333E4E")
+ROUND_FILL, ROUND_EDGE = rgb(theme.CONTROL), rgb(theme.LINE)
 ROW_H = 66
 MAX_ROWS = 4
 
@@ -30,74 +36,64 @@ STEPS = {
 }
 
 
-def _fmt(key, v):
+def typed(key: str, text: str):
+    """A value typed into a stepper on the PC window, in the units it shows, as stored in the config.
+
+    «20» for the panel size means 20 cm; «-3» for the shift means 3 cm towards the elbow.
+    Words after the number («см», «°», «к кисти») are ignored, a comma works as a decimal point.
+    Out-of-range numbers are clamped; text with no number gives None.
+    """
+    m = re.search(r"[-−+]?\d+(?:[.,]\d+)?", text or "")
+    if not m:
+        return None
+    v = float(m.group().replace(",", ".").replace("−", "-"))
+    words = text[m.end() :].lower()
+    if key == "shift_cm" and "локт" in words:
+        v = -abs(v)
+    if key == "ray_pitch" and "вниз" in words:
+        v = -abs(v)
+    step, lo, hi = STEPS[key]
     if key == "width_m":
-        return f"{round(v * 100)} см"
-    if key == "wrist_angle":
-        return f"{int(v)}°"
-    if key == "low_battery":
-        return f"{int(v)} %"
-    if key == "shift_cm":
-        return "0 см" if v == 0 else f"{abs(int(v))} см {'к кисти' if v > 0 else 'к локтю'}"
-    if key == "ray_pitch":
-        return "0°" if not v else (f"{abs(int(v))}° вниз" if v < 0 else f"{int(v)}° вверх")
-    if key == "tilt_deg":
-        return f"{int(v):+d}°" if v else "0°"
-    return str(v)
+        v /= 100
+    v = max(lo, min(hi, v))
+    return round(v, 2) if isinstance(step, float) else round(v)
+
+
+_fmt = fmt  # one format for the PC window and the VR panel (settings_spec)
 
 
 TABS = ("Место", "Наклоны", "Показ", "Вид")
 
 
 def rows_for(cfg) -> list[tuple]:
-    """Tabs: [(title, [(kind, key, title, sub, options)])] — four rows at most, as in the design."""
+    """Tabs: [(title, [(kind, key, title, sub, options)])] — four rows at most, as in the design.
+
+    Texts come from ``settings_spec``, shared with the PC window; the VR panel uses the short forms.
+    """
     place = [
-        ("action", "move", "Переместить рукой", "Хват другим контроллером", "Переместить"),
-        ("seg", "hand", "Рука", "", [("left", "Левая"), ("right", "Правая")]),
-        ("seg", "side", "Где на руке", "", [("back", "Как часы"), ("palm", "Ладонь")]),
-        ("step", "width_m", "Размер панели", "Ширина на руке", None),
+        spec_row("action", "move", "vr", "Переместить"),
+        spec_row("seg", "hand", "vr"),
+        spec_row("seg", "side", "vr"),
+        spec_row("step", "width_m", "vr"),
     ]
-    tilt = [
-        ("step", "shift_cm", "Сдвиг вдоль руки", "К кисти или к локтю", None),
-        ("step", "tilt_deg", "Наклон панели", "", None),
-        ("step", "ray_pitch", "Наклон луча", "Если точка луча смещена", None),
-    ]
-    show = [
-        (
-            "seg",
-            "show_mode",
-            "Когда показывать",
-            "",
-            [("wrist", "Поворот"), ("always", "Всегда"), ("button", "Кнопка")],
-        )
-    ]
+    tilt = [spec_row("step", k, "vr") for k in ("shift_cm", "tilt_deg", "ray_pitch")]
+    show: list[tuple] = [spec_row("seg", "show_mode", "vr")]
     if cfg.get("show_mode") == "button":
-        show.append(
-            (
-                "seg",
-                "button",
-                "Кнопка",
-                "Двойное нажатие",
-                [("menu", "Меню"), ("grip", "Grip"), ("a", "A"), ("trigger", "Курок")],
-            )
-        )
+        show.append(spec_row("seg", "button", "vr"))
     else:
-        show.append(("step", "wrist_angle", "Угол появления", "Больше — легче", None))
-    show += [
-        ("toggle", "clock", "Часы и дата", "В шапке панели", None),
-        (
-            "seg",
-            "vr_panel",
-            "Панель",
-            "Свёрнута — раскрывается стрелкой",
-            [("collapsed", "Свёрнута"), ("expanded", "Всегда раскрыта")],
-        ),
-    ]
+        show.append(spec_row("step", "wrist_angle", "vr"))
+    show += [spec_row("toggle", "clock", "vr"), spec_row("seg", "vr_panel", "vr")]
     view = [
-        ("seg", "vr_background", "Фон в VR", "Оттенок сцены", [("solid", "Обычный"), ("soft", "Адаптивный")]),
-        ("seg", "order", "Порядок", "Трекеров на панели", [("body", "По телу"), ("name", "По имени")]),
-        ("step", "low_battery", "Заряд", "Предупреждать, когда меньше", None),
-        ("action", "notify_page", "Уведомления", "Место и размер", "Разместить"),
+        spec_row("seg", "vr_background", "vr"),
+        spec_row("seg", "order", "vr"),
+        spec_row("step", "low_battery", "vr"),
+        (
+            "action",
+            "notify_page",
+            "Уведомления",
+            "Место и размер" if cfg.get("notify", True) else "Выключены",
+            "Разместить",
+        ),
     ]
     return list(zip(TABS, (place, tilt, show, view), strict=True))
 
@@ -142,12 +138,16 @@ def _groove_pill(cv, box, text, f, on, hover, flash, light=False):
         cv.rr(box, r, fill=COL["pressed"])
     elif hover:
         cv.rr(box, r, fill=(255, 255, 255, 18))
-    ink = ((255, 255, 255, 255) if light else INK_DARK) if on else (COL["muted"] if light else rgb("#C6D1E2"))
+    ink = (
+        ((255, 255, 255, 255) if light else INK_DARK)
+        if on
+        else (COL["muted"] if light else rgb(theme.SECONDARY))
+    )
     cv.text(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), text, f, ink, anchor="mm")
 
 
 def _round(cv, box, text, hover, flash, regions, rid, live):
-    fill = COL["pressed"] if flash == rid else rgb("#39495E") if hover == rid else ROUND_FILL
+    fill = COL["pressed"] if flash == rid else rgb(theme.CONTROL_HOVER) if hover == rid else ROUND_FILL
     cv.rr(box, (box[3] - box[1]) / 2, fill=fill, outline=ROUND_EDGE)
     cv.text(
         ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2 - 1),
@@ -163,11 +163,11 @@ def _round(cv, box, text, hover, flash, regions, rid, live):
 def _big_button(cv, box, text, accent, hover, flash, regions, rid, live):
     r = (box[3] - box[1]) / 2
     if accent:
-        fill = COL["pressed"] if flash == rid else rgb("#9BDBFA") if hover == rid else ACCENT
+        fill = COL["pressed"] if flash == rid else rgb(theme.ACCENT_HOVER) if hover == rid else ACCENT
         cv.rr(box, r, fill=fill)
         ink, f = INK_DARK, font(16, "bold")
     else:
-        fill = COL["pressed"] if flash == rid else rgb("#39495E") if hover == rid else ROUND_FILL
+        fill = COL["pressed"] if flash == rid else rgb(theme.CONTROL_HOVER) if hover == rid else ROUND_FILL
         cv.rr(box, r, fill=fill, outline=ROUND_EDGE)
         ink, f = COL["ink"], font(16, "semibold")
     cv.text(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), text, f, ink, anchor="mm")
@@ -206,14 +206,14 @@ def _row(cv, cfg, row, x0, x1, y, hover, flash, regions, live):
         minus = (plus[0] - 6 - 96 - 6 - d, plus[1], plus[0] - 6 - 96 - 6, plus[3])
         _round(cv, minus, "−", hover, flash, regions, f"step:{key}:-", live)
         _round(cv, plus, "+", hover, flash, regions, f"step:{key}:+", live)
-        color = rgb("#F0C17A") if key == "low_battery" else COL["ink"]
+        color = rgb(theme.AMBER) if key == "low_battery" else COL["ink"]
         cv.text((plus[0] - 6 - 48, mid), _fmt(key, value), font(17, "numeric"), color, anchor="mm")
     elif kind == "toggle":
         on = bool(value)
         track = (right - 68, mid - 19, right, mid + 19)
         cv.rr(track, 19, fill=ACCENT if on else rgb("#3A4558"))
         knob_x = track[2] - 4 - 15 if on else track[0] + 4 + 15
-        cv.circle(knob_x, mid, 15, fill=rgb("#F6F8FC"))
+        cv.circle(knob_x, mid, 15, fill=rgb(theme.WHITE))
         if live:
             regions.append(((int(x0), int(y + 4), int(x1), int(y + ROW_H - 4)), f"tog:{key}"))
     elif kind == "action":
@@ -348,6 +348,14 @@ NOTIFY_SLOTS = (
     ("bottom_right", 0.82, 0.8),
 )
 NOTIFY_SIZES = (("s", "Мелкий"), ("m", "Средний"), ("l", "Крупный"))
+NOTIFY_NAMES = {
+    "top_left": "Сверху слева",
+    "top": "Сверху",
+    "top_right": "Сверху справа",
+    "bottom_left": "Снизу слева",
+    "bottom": "Снизу",
+    "bottom_right": "Снизу справа",
+}
 
 
 def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False, False)):
@@ -364,22 +372,39 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
         cv.text(
             (ix0 + 4, top + 16 + 14), "Где показывать уведомления", font(20, "bold"), COL["ink"], anchor="lm"
         )
-        cv.text((ix1 - 4, top + 16 + 14), "выберите место", font(14), COL["muted"], anchor="rm")
+        # on / off: the notices can be turned off altogether (also in the PC window)
+        on = bool(cfg.get("notify", True))
+        tmid = top + 16 + 14
+        track = (ix1 - 4 - 60, tmid - 17, ix1 - 4, tmid + 17)
+        cv.rr(track, 17, fill=ACCENT if on else rgb("#3A4558"))
+        cv.circle(track[2] - 4 - 13 if on else track[0] + 4 + 13, tmid, 13, fill=rgb(theme.WHITE))
+        cv.text(
+            (track[0] - 12, tmid), "Показывать" if on else "Выключены", font(15), COL["muted"], anchor="rm"
+        )
+        if live:
+            label_w = cv.tlen("Показывать", font(15)) + 12
+            regions.append(
+                ((int(track[0] - label_w), int(tmid - 22), int(track[2]), int(tmid + 22)), "tog:notify")
+            )
         vy = top + 16 + 28 + 12
         cv.rr((ix0, vy, ix1, vy + 196), 20, fill=rgb("#121925"), bottom=rgb("#1A2435"), outline=wp.EDGE)
         cx, cy = (ix0 + ix1) / 2, vy + 98
-        cv.circle(cx, cy, 24, outline=(255, 255, 255, 41), width=1.5)
-        cv.text((cx, cy + 33), "центр взгляда", font(12), COL["faint"], anchor="mm")
+        # where you look: an eye in the middle with «взгляд» under it; the places sit around it
+        paste_icon(cv, "ui_eye", cx, cy - 7, 22, COL["faint"])
+        cv.text((cx, cy + 13), "взгляд", font(12), COL["faint"], anchor="mm")
         chosen = cfg.get("notify_pos", "bottom")
         preview = notices.render(notices.sample())
         scale = {"s": 0.30, "m": 0.36, "l": 0.42}.get(cfg.get("notify_size", "m"), 0.36)
-        for pos, fx, fy in NOTIFY_SLOTS:
-            sx = ix0 + (ix1 - ix0) * fx
-            sy = vy + 196 * fy
-            box = (sx - 98, sy - 28, sx + 98, sy + 28)
+        slot_w = (ix1 - ix0 - 24 - 20) / 3  # three to a row, 10 px apart, 12 px from the edge
+        for i, (pos, _fx, fy) in enumerate(NOTIFY_SLOTS):
+            col = i % 3
+            sx0 = ix0 + 12 + col * (slot_w + 10)
+            sy0 = vy + 12 if fy < 0.5 else vy + 196 - 12 - 56
+            box = (sx0, sy0, sx0 + slot_w, sy0 + 56)
+            sx, sy = sx0 + slot_w / 2, sy0 + 28
             rid = f"set:notify_pos:{pos}"
             if pos == chosen:
-                cv.rr(box, 16, fill=with_alpha(ACCENT, 31), outline=with_alpha(ACCENT, 160), width=1.5)
+                cv.rr(box, 14, fill=with_alpha(ACCENT, 20), outline=with_alpha(ACCENT, 140), width=1.5)
                 w, h = round(preview.width * scale), round(preview.height * scale)
                 small = preview.resize((w * 2, h * 2))
                 cv.img.alpha_composite(small, (round((sx - w / 2) * 2), round((sy - h / 2) * 2)))
@@ -391,9 +416,13 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
                     if hover == rid
                     else (255, 255, 255, 8)
                 )
-                cv.rr(box, 16, fill=fill, outline=(255, 255, 255, 41), width=1.5)
+                cv.rr(box, 14, fill=fill, outline=(255, 255, 255, 22), width=1.5)
+                cv.text((sx, sy), NOTIFY_NAMES.get(pos, ""), font(13), COL["faint"], anchor="mm")
             if live:
                 regions.append((tuple(int(t) for t in box), rid))
+        if not on:  # off: the places stay choosable, but greyed, so the state is clear
+            cv.rr((ix0, vy, ix1, vy + 196), 20, fill=(10, 14, 21, 150))
+            cv.text((cx, vy + 22), "Уведомления выключены", font(14, "semibold"), COL["muted"], anchor="mm")
         ry = vy + 196 + 12
         cv.text((ix0 + 8, ry + 27), "Размер", font(17, "semibold"), COL["ink"], anchor="lm")
         f = font(15, "semibold")
@@ -446,7 +475,8 @@ def reset_position(cfg) -> None:
     from .config import offset_key
 
     key = offset_key(cfg)
-    cfg.data[key][hand] = copy.deepcopy(DEFAULTS[key][hand])
+    defaults: dict = DEFAULTS[key]
+    cfg.data[key][hand] = copy.deepcopy(defaults[hand])
     cfg.data["shift_cm"] = 0
     cfg.data["tilt_deg"] = 0
     cfg.save()

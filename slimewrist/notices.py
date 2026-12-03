@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Head-locked VR notifications: which problems to announce and how a notice looks.
 
 Kept apart from the OpenVR code so the rules can be tested without SteamVR.
@@ -26,7 +28,11 @@ BATTERY_MARGIN = 3  # % above the threshold before a low battery counts as fixed
 LINK, BATTERY, THERMAL = "link", "battery", "thermal"
 PRIORITY = {LINK: 0, BATTERY: 1, THERMAL: 2}
 TITLE = {LINK: "Нет связи", BATTERY: "Низкий заряд", THERMAL: "Температура меняется"}
-COLOR = {LINK: (244, 149, 152, 255), BATTERY: (240, 193, 122, 255), THERMAL: (240, 193, 122, 255)}
+HINT = {LINK: "проверьте питание", BATTERY: "", THERMAL: "подождите"}
+# the same colours as the PC window: not connected is grey, a low charge is a problem (red),
+# a changing temperature means wait (amber); the colour sits on the icon and the status only
+COLOR = {LINK: (180, 189, 202, 255), BATTERY: (244, 149, 152, 255), THERMAL: (240, 193, 122, 255)}
+ICON = {LINK: "ui_help_wifi", BATTERY: None, THERMAL: "ui_help_thermo"}  # None: a drawn battery
 
 # placement: (x, y) in metres relative to the headset, about one metre ahead
 POSITIONS = {
@@ -49,6 +55,7 @@ class Notice:
     color: tuple
     body_part: object = None
     value: str = ""
+    parts: tuple = ()  # body parts of a grouped notice (their icons overlap at the left)
 
 
 def _problems(rows, low, previous):
@@ -69,15 +76,20 @@ def _problems(rows, low, previous):
 
 
 def _notice(kind, rows, others):
+    """One tracker: its name, then «status · hint» (the charge for a low battery).
+    Several: «2 трекера», then «status · their names»."""
+    from .looks import trackers_word
+
     names = [r.name or "Трекер" for r in rows]
     more = f" · ещё {others}" if others else ""
     if len(rows) == 1:
         row = rows[0]
         value = f"{row.t.battery} %" if kind == BATTERY and row.t.battery is not None else ""
-        detail = TITLE[kind] + more
+        detail = (value or HINT[kind]) + more
         return Notice(kind, names[0], detail, COLOR[kind], row.t.body_part, value)
-    title = f"{TITLE[kind]} · {len(rows)}"
-    return Notice(kind, title, ", ".join(names) + more, COLOR[kind])
+    title = f"{len(rows)} {trackers_word(len(rows))}"
+    parts = tuple(r.t.body_part for r in rows[:3])
+    return Notice(kind, title, ", ".join(names) + more, COLOR[kind], None, "", parts)
 
 
 class Notices:
@@ -103,35 +115,56 @@ class Notices:
 
 def sample():
     """Notice used by the «Показать пример» button."""
-    return Notice(BATTERY, "Голень П", TITLE[BATTERY], COLOR[BATTERY], "lower_leg_r", "16 %")
+    return Notice(BATTERY, "Голень П", "16 %", COLOR[BATTERY], "lower_leg_r", "16 %")
 
 
 def render(notice) -> Image.Image:
-    """Draw a compact notice: tinted body icon, tracker name, value and the problem."""
-    from .panel import COL, Canvas, body_icon_name, font, paste_icon, with_alpha
+    """Draw a notice like the PC window's cards: a dark card with a thin neutral line, the
+    tracker's body icon in a neutral circle, its name, then a coloured icon and status
+    and a muted hint. Colour only on the icon and the status word."""
+    from .panel import COL, Canvas, body_icon_name, font, paste_icon
 
     cv = Canvas(IMAGE_W, IMAGE_H)
     c = notice.color
-    cv.rr(
-        (1, 1, IMAGE_W - 1, IMAGE_H - 1),
-        16,
-        fill=(30, 39, 53, 248),
-        bottom=(22, 29, 41, 248),
-        outline=with_alpha(c, 90),
-    )
-    cx, cy = 36, IMAGE_H / 2
-    cv.circle(cx, cy, 20, fill=with_alpha(c, 40), outline=with_alpha(c, 110), width=1)
-    bp = notice.body_part
-    icon = bp if isinstance(bp, str) else body_icon_name(bp) if bp is not None else None
-    if not (icon and paste_icon(cv, icon, cx, cy, 22, (255, 235, 203, 255))):
-        cv.circle(cx, cy, 5, fill=c)
-    x = 70
-    f_title, f_val = font(17, "semibold"), font(17, "numeric")
+    cv.rr((1, 1, IMAGE_W - 1, IMAGE_H - 1), 12, fill=(25, 33, 45, 250), outline=(255, 255, 255, 22))
+    cy = IMAGE_H / 2
+
+    def avatar(cx, bp, r=20, ring=None):
+        if ring:
+            cv.circle(cx, cy, r + 2, fill=(25, 33, 45, 255))  # a gap where avatars overlap
+        cv.circle(cx, cy, r, fill=(34, 44, 58, 255), outline=(255, 255, 255, 26), width=1)
+        icon = bp if isinstance(bp, str) else body_icon_name(bp) if bp is not None else None
+        if not (icon and paste_icon(cv, icon, cx, cy, r * 1.05, COL["muted"])):
+            cv.circle(cx, cy, 4, fill=COL["muted"])
+
+    parts = notice.parts or (notice.body_part,)
+    if len(parts) > 1:  # several trackers: their icons overlap, the first in front
+        r, step = 17, 22
+        xs = [24 + 17 + i * step for i in range(len(parts))]
+        for i in reversed(range(len(parts))):
+            avatar(xs[i], parts[i], r, ring=True)
+        x = xs[-1] + r + 14
+    else:
+        avatar(36, parts[0])
+        x = 70
     room = IMAGE_W - x - 18
-    vw = cv.tlen(notice.value, f_val) + 10 if notice.value else 0
-    title = cv.fit(notice.title, f_title, room - vw)
-    cv.text((x, cy - 11), title, f_title, COL["ink"], anchor="lm")
-    if notice.value:
-        cv.text((x + cv.tlen(title, f_title) + 10, cy - 11), notice.value, f_val, c, anchor="lm")
-    cv.text((x, cy + 13), cv.fit(notice.detail, font(13), room), font(13), COL["muted"], anchor="lm")
+    f_title, f_status, f_hint = font(17, "semibold"), font(13, "semibold"), font(13)
+    cv.text((x, cy - 11), cv.fit(notice.title, f_title, room), f_title, COL["ink"], anchor="lm")
+    # status line: icon, the problem in its colour, then the hint in grey
+    sy = cy + 13
+    icon = ICON.get(notice.kind)
+    if icon is None:  # a small battery with a sliver of charge
+        cv.rr((x, sy - 5, x + 15, sy + 5), 2.5, outline=c, width=1.4)
+        cv.rr((x + 15.8, sy - 2, x + 17.4, sy + 2), 0.8, fill=c)
+        cv.rr((x + 2.4, sy - 2.6, x + 5, sy + 2.6), 0.8, fill=c)
+        iw = 24
+    else:
+        paste_icon(cv, icon, x + 7, sy, 14, c)
+        iw = 21
+    status = TITLE.get(notice.kind, "")
+    cv.text((x + iw, sy), status, f_status, c, anchor="lm")
+    hx = x + iw + cv.tlen(status, f_status)
+    if notice.detail:
+        rest = cv.fit(" · " + notice.detail, f_hint, IMAGE_W - 18 - hx)
+        cv.text((hx, sy), rest, f_hint, COL["muted"], anchor="lm")
     return cv.final()

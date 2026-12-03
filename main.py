@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """SlimeWrist — a SlimeVR tracker panel on your wrist in SteamVR.
 
 python main.py            — the panel in VR (plus the PC window)
@@ -16,14 +18,19 @@ import sys
 # pythonw has no console: send output to a log file so the GUI starts like a normal app
 # and errors are not lost.
 if sys.stdout is None:
+    from slimewrist import __version__
+    from slimewrist.log import open_journal
+
     _app_dir = (
         os.path.dirname(sys.executable)
         if getattr(sys, "frozen", False)
         else os.path.dirname(os.path.abspath(__file__))
     )
-    _log_path = os.path.join(_app_dir, "slimewrist.log")
-    sys.stdout = open(_log_path, "a", encoding="utf-8", buffering=1)
-    sys.stderr = sys.stdout
+    open_journal(os.path.join(_app_dir, "slimewrist.log"), __version__)
+else:
+    import faulthandler
+
+    faulthandler.enable()  # with a console: native crashes print a Python stack there
 
 NEEDED = {"openvr": "openvr", "PIL": "Pillow", "flatbuffers": "flatbuffers", "PySide6": "PySide6"}
 _single_instance_handle = None
@@ -37,7 +44,7 @@ def acquire_single_instance():
     try:
         import ctypes
 
-        kernel32 = ctypes.windll.kernel32
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # own instance: no shared state
         kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
         kernel32.CreateMutexW.restype = ctypes.c_void_p
         _single_instance_handle = kernel32.CreateMutexW(
@@ -46,17 +53,16 @@ def acquire_single_instance():
             "Global\\Skrebi.SlimeWrist"
             + (".Demo" if "--demo" in sys.argv else ".Panel" if "--panel" in sys.argv else ""),
         )
-        if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
-            ctypes.windll.user32.MessageBoxW(
+        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+            ctypes.WinDLL("user32").MessageBoxW(
                 None,
                 "SlimeWrist уже запущен. Откройте существующее окно через панель задач.",
                 "SlimeWrist",
                 0x40,
             )
             return False
-    except Exception:
-        # If the system mutex is unavailable, the app must still start.
-        pass
+    except Exception as e:  # if the system mutex is unavailable, the app must still start
+        print(f"Проверка второго запуска не удалась: {e!r}")
     return True
 
 

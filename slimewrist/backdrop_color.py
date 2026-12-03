@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Read tiny, already-composited patches OUTSIDE our opaque window.
 
 Never ask another application to repaint. No window hiding, style changes,
@@ -13,6 +15,7 @@ from ctypes import wintypes as W
 
 from PIL import Image
 
+from . import log
 from .ambient_field import COLS, ROWS, ColorField, field_from_samples, smooth, uniform
 
 
@@ -603,7 +606,8 @@ class BackdropSampler:
                         else:
                             try:
                                 source = GPUBackdrop() if backend == 'gpu' else DXGIBackdrop()
-                            except Exception:
+                            except Exception as e:  # no capture on this PC: a plain backdrop
+                                log.once("Захват фона окна", e)
                                 source = ConservativeBackdrop()
                     with self._lock:
                         self._busy = True
@@ -635,8 +639,8 @@ class BackdropSampler:
                 if self._notify:
                     try:
                         self._notify()
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        log.once("Сигнал о новом цвете фона", e)
                 # Requests overwrite geometry, not this pacing deadline.
                 deadline = started + interval
                 while time.monotonic() < deadline:
