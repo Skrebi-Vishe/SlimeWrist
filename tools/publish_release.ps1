@@ -12,7 +12,8 @@ function Invoke-Gh([string[]]$GhArgs, [switch]$Quiet) {
   $old = $ErrorActionPreference
   $ErrorActionPreference = "Continue"
   try {
-    if ($Quiet) { & gh @GhArgs *> $null } else { & gh @GhArgs }
+    # Out-Host: gh's own output must not become part of the returned exit code
+    if ($Quiet) { & gh @GhArgs *> $null } else { & gh @GhArgs | Out-Host }
     return $LASTEXITCODE
   } finally { $ErrorActionPreference = $old }
 }
