@@ -284,7 +284,7 @@ class HelpPage(QWidget):
         self.pinned = None
         self.query, self.hits = "", []  # the search text and which topics match it
         root = QHBoxLayout(self)
-        root.setContentsMargins(S + 8, 0, S, S)
+        root.setContentsMargins(S, 0, S, S)  # the same left edge as «Обзор»: no jump between pages
         root.setSpacing(S)
 
         self.nav = QFrame()

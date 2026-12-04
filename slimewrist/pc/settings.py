@@ -221,7 +221,7 @@ class SettingsPage(QWidget):
         self.size_ = Size(1440, 900)
         self.cards = []
         root = QHBoxLayout(self)
-        root.setContentsMargins(S + 8, 0, S, S)
+        root.setContentsMargins(S, 0, S, S)  # the same left edge as «Обзор»: no jump between pages
         root.setSpacing(S)
 
         # the section list: a panel with the title on top, sections in groups, a note below

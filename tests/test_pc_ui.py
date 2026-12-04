@@ -292,6 +292,20 @@ class TestSamePanels(unittest.TestCase):
             self.skipTest("needs PySide6")
         self.assertEqual(SettingsPage.NAV_W, HelpPage.NAV_W)
 
+    def test_pages_start_at_the_overview_edge(self):
+        """«Обзор», «Настройки» and «Справка» begin at one left edge: no jump between pages."""
+        try:
+            from slimewrist.pc.help import HelpPage
+            from slimewrist.pc.settings import SettingsPage
+            from slimewrist.pc.style import S
+        except ImportError:
+            self.skipTest("needs PySide6")
+        QApplication.instance() or QApplication([])
+        settings = SettingsPage(fake_window(FakeCfg()))
+        help_page = HelpPage()
+        for page in (settings, help_page):
+            self.assertEqual(page.layout().contentsMargins().left(), S)
+
 
 class TestSharedTexts(unittest.TestCase):
     """The PC window and the VR panel take every setting's texts from one place."""
