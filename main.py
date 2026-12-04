@@ -56,7 +56,7 @@ def acquire_single_instance():
         if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
             ctypes.WinDLL("user32").MessageBoxW(
                 None,
-                "SlimeWrist уже запущен. Откройте существующее окно через панель задач.",
+                "SlimeWrist уже запущен. Откройте окно через значок SlimeWrist в трее или на панели задач.",
                 "SlimeWrist",
                 0x40,
             )

@@ -43,6 +43,7 @@ DEFAULTS: dict[str, Any] = {
     "desktop_sampling": "balanced",
     "pc_scale": 100,  # size of the PC window, %
     "pc_window": None,  # where the PC window was closed: monitor, place, size, maximized
+    "tray": True,  # the window hides to the tray on close or minimize; «Выйти» is in the tray menu
     "check_updates": True,  # ask GitHub for a newer release (installing always needs a click)
     "low_battery": 20,
     "notify": True,  # short notices in front of the headset
@@ -77,7 +78,7 @@ NUMBERS = {  # key: (minimum, maximum, integer?)
     "tilt_deg": (-60, 60, True),
     "ray_pitch": (-90, 90, True),
 }
-BOOLS = ("poke", "ray", "laser", "clock", "vr_compact", "notify")
+BOOLS = ("poke", "ray", "laser", "clock", "vr_compact", "notify", "tray")
 OLD_OFFSETS = {  # first version's default position (palm side) — replaced with the new one
     "left": {"pos": [0.03, -0.01, 0.15], "rot": [0, 90, 0]},
     "right": {"pos": [-0.03, -0.01, 0.15], "rot": [0, -90, 0]},

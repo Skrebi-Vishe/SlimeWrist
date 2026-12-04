@@ -437,5 +437,21 @@ class TestSizeTiers(unittest.TestCase):
         self.assertEqual(size_tier(640, 0), 2)  # a jump straight down
 
 
+class TestTraySetting(unittest.TestCase):
+    """«Сворачивать в трей» is on by default and can be switched in «Окно на ПК»."""
+
+    def test_on_by_default_and_in_settings(self):
+        from slimewrist.config import BOOLS, DEFAULTS
+
+        self.assertIs(DEFAULTS["tray"], True)
+        self.assertIn("tray", BOOLS)
+        try:
+            from slimewrist.pc.settings import settings_rows
+        except ImportError:
+            self.skipTest("needs PySide6")
+        keys = [row[1] for row in settings_rows(FakeCfg(), 2)]
+        self.assertIn("tray", keys)
+
+
 if __name__ == "__main__":
     unittest.main()

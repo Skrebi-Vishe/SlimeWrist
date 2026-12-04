@@ -16,7 +16,9 @@ from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
     QMainWindow,
+    QMenu,
     QStackedWidget,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
@@ -31,7 +33,7 @@ from .help import HelpPage
 from .overview import Overview
 from .settings import SettingsPage
 from .shell import Sidebar, TopStrip, UpdateCard
-from .style import S
+from .style import CARD, S
 
 # ---------------------------------------------------------------- window
 
@@ -61,6 +63,10 @@ class Window(QMainWindow):
         self._last = ((), False, None, None)  # rows, connected, paused, reset
         self.setWindowTitle("SlimeWrist")
         self.setWindowIcon(QIcon(os.path.join(HERE, "slimewrist.ico")))
+        self._quitting = False  # «Выйти» or an update restart: close for real, not to the tray
+        self._tray_told = False
+        self._was_maximized = False
+        self.tray = None  # made by run(): tests and snapshots stay out of the tray
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.Window
@@ -139,6 +145,7 @@ class Window(QMainWindow):
         self.config_changed()
 
     def config_changed(self):
+        self._apply_tray()
         self.panel.apply_config()
         if self.on_config:
             self.on_config()
@@ -187,8 +194,74 @@ class Window(QMainWindow):
             if card is not None and card.isVisible():
                 self._move_update_card()  # stays in the corner while the window is resized
 
+    # ---- tray: like SlimeVR, the window hides there and the VR panel keeps running ----
+
+    def _make_tray(self):
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return None
+        tray = QSystemTrayIcon(self.windowIcon(), self)
+        tray.setToolTip("SlimeWrist")
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            f"QMenu {{ background: {css(CARD)}; color: {css(INK)}; border: 1px solid {css('#FFFFFF', 30)};"
+            " border-radius: 8px; padding: 4px; }"
+            " QMenu::item { padding: 6px 20px; border-radius: 4px; }"
+            f" QMenu::item:selected {{ background: {css('#FFFFFF', 20)}; }}"
+            f" QMenu::separator {{ height: 1px; background: {css('#FFFFFF', 26)}; margin: 4px 8px; }}"
+        )
+        menu.addAction("Открыть SlimeWrist", self.show_from_tray)
+        menu.addSeparator()
+        menu.addAction("Выйти", self.quit_app)
+        tray.setContextMenu(menu)
+        tray.activated.connect(self._tray_clicked)
+        self._tray_menu = menu
+        tray.setVisible(bool(self.panel.cfg.get("tray", True)))
+        return tray
+
+    def tray_on(self):
+        return self.tray is not None and bool(self.panel.cfg.get("tray", True))
+
+    def _apply_tray(self):
+        if self.tray is not None:
+            self.tray.setVisible(self.tray_on())
+
+    def _tray_clicked(self, reason):
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+            self.show_from_tray()
+
+    def hide_to_tray(self):
+        if not self.isVisible():
+            return
+        self._was_maximized = self.isMaximized()
+        self.save_place()
+        self.hide()
+        if not self._tray_told and self.tray is not None:
+            self._tray_told = True  # once per run: where the window went
+            self.tray.showMessage(
+                "SlimeWrist работает в трее",
+                "VR-панель продолжает работать. Окно открывается по значку, выход — в его меню.",
+                self.windowIcon(),
+                4000,
+            )
+
+    def show_from_tray(self):
+        if not self.isVisible() or self.isMinimized():
+            if self._was_maximized:
+                self.showMaximized()
+            else:
+                self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def quit_app(self):
+        self._quitting = True
+        self.close()
+        QApplication.quit()
+
     def changeEvent(self, e):
         super().changeEvent(e)
+        if e.type() == QEvent.Type.WindowStateChange and self.isMinimized() and self.tray_on():
+            QTimer.singleShot(0, self.hide_to_tray)  # «Свернуть» goes to the tray, as in SlimeVR
         if e.type() == QEvent.Type.WindowStateChange and hasattr(self, "btn_max"):
             self.btn_max.setToolTip("Восстановить окно" if self.isMaximized() else "Развернуть окно")
             self.btn_max.update()
@@ -350,7 +423,8 @@ class Window(QMainWindow):
             self._place_update_card()
             u.state = "installing"
             u.restart_into_update()
-            QTimer.singleShot(300, self.close)
+            self._quitting = True
+            QTimer.singleShot(300, self.quit_app)
         else:
             self._slide_update_card(False)
 
@@ -424,6 +498,12 @@ class Window(QMainWindow):
             self.show()
 
     def closeEvent(self, e):
+        if self.tray_on() and not self._quitting:
+            e.ignore()  # the cross hides to the tray; «Выйти» in the tray menu quits
+            self.hide_to_tray()
+            return
+        if self.tray is not None:
+            self.tray.hide()
         self.save_place()
         self.backdrop_timer.stop()
         self.background_surface.close_renderer()
@@ -473,6 +553,7 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
     app.setFont(base)
     app.setQuitOnLastWindowClosed(True)
     window = Window(panel, cfg_reload, on_image, on_vr_tick, on_config)
+    window.tray = window._make_tray()
     app.aboutToQuit.connect(window.save_place)  # also when the app quits without closing the window
     window.show_in_last_place()
     app.exec()
