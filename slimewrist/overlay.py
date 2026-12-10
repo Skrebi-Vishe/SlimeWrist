@@ -26,8 +26,9 @@ import openvr
 
 from . import log, notices
 from . import mathx as M
-from .config import offset_key
+from .config import mirror_offset, offset_key
 from .notices import Notices
+from .wrist_panel import W_BASE, W_MAX
 
 BUTTONS = {  # legacy OpenVR button ids
     "menu": openvr.k_EButton_ApplicationMenu,  # B / Y on Index and Quest, «menu» on Vive
@@ -95,6 +96,7 @@ class WristOverlay:
         self.beam_tex = None
         self.notification = None
         self._notification_until = 0.0
+        self._notice_at = 0.0
         self.notices = Notices()
         self.hl_placed.clear()
         self._was_facing = True
@@ -102,6 +104,8 @@ class WristOverlay:
         self.grab = None  # while held: panel pose relative to the grabbing controller
         self.grip_prev = False
         self.rel_override = None  # pose while dragging (before saving)
+        self.resize = None  # the corner is being pulled: anchor, start point, start size
+        self.layout_changed = False  # the size changed while pulling: the app redraws
         self.material = None
         self.material_attempted = False
         try:
@@ -142,7 +146,7 @@ class WristOverlay:
         cfg._ambient_revision = getattr(cfg, '_ambient_revision', 0) + 1
         laser = bool(cfg.get('laser', False))
         for h in self.handles:
-            self.ov.setOverlayWidthInMeters(h, float(cfg["width_m"]))
+            self.ov.setOverlayWidthInMeters(h, self.panel_w())
             self.ov.setOverlayInputMethod(
                 h, openvr.VROverlayInputMethod_Mouse if laser else openvr.VROverlayInputMethod_None
             )
@@ -167,7 +171,9 @@ class WristOverlay:
         if locked:
             self.move_mode = False
             self.grab = None
+            self.resize = None
             self.rel_override = None
+            self.attached_to = None  # back on the wrist if it was held
 
     def _allowed_press(self, point):
         if not point:
@@ -203,7 +209,31 @@ class WristOverlay:
             return
         self._begin_image(*item)
 
+    FADE = 0.3  # seconds: a press crossfades the two panel buffers (the design's «.35s ease»)
+
+    def fade_next_image(self):
+        """The next confirmed frame fades in over the old one instead of replacing it at once."""
+        self._fade_next = True
+
+    def _fade_step(self, now=None):
+        """Lower the old buffer's alpha; at the end hide it. SteamVR draws both buffers every frame,
+        so the blend is smooth however slowly this loop runs — only the alpha changes here."""
+        fade = getattr(self, "_fade", None)
+        if fade is None:
+            return
+        handle, start = fade
+        t = ((now or time.monotonic()) - start) / self.FADE
+        if t >= 1.0 or not self.visible:
+            self.ov.hideOverlay(handle)
+            self.ov.setOverlayAlpha(handle, 1.0)
+            self.ov.setOverlaySortOrder(handle, 9)
+            self._fade = None
+            return
+        self.ov.setOverlayAlpha(handle, (1 - t) ** 2)  # ease-out: the new picture comes quickly
+
     def _begin_image(self, img, regions):
+        if getattr(self, "_fade", None) is not None:
+            self._fade_step(float("inf"))  # the fading buffer takes the next frame: finish first
         new = 1 - self.active if self.has_image[self.active] else self.active
         self.pending_image = (new, img.size, regions, time.monotonic())
         self._image_wait_logged = False
@@ -238,6 +268,9 @@ class WristOverlay:
             if material is not None:
                 material.resize(size)
             self.size = size
+            self.ov.setOverlayWidthInMeters(
+                self.handles[new], self.panel_w()
+            )  # a wider panel is wider on the arm
             self.has_image[new] = True
             self.ov.setOverlaySortOrder(self.handles[new], 10)
             if old != new:
@@ -251,8 +284,13 @@ class WristOverlay:
             # translucent panels for an arbitrary 100 ms while the scene stalls.
             if self.visible:
                 self.ov.showOverlay(self.handles[new])
-            if old != new:
+            if old != new and self.visible and getattr(self, "_fade_next", False):
+                # a press: the old picture stays on top and fades out (see _fade_step)
+                self.ov.setOverlaySortOrder(self.handles[old], 11)
+                self._fade = (self.handles[old], time.monotonic())
+            elif old != new:
                 self.ov.hideOverlay(self.handles[old])
+            self._fade_next = False
             self.hl_placed.clear()
             self.set_highlight(None, None)
             self.preload_highlights(regions)
@@ -340,11 +378,12 @@ class WristOverlay:
         self.ov.setOverlayAlpha(self.notification, 0.96)
         self._place_notification()
 
-    def _place_notification(self):
+    def _place_notification(self, dy=0.0):
         handle = getattr(self, 'notification', None)
         if handle is None:
             return
         x, y = notices.POSITIONS.get(self.cfg.get('notify_pos', 'bottom'), notices.POSITIONS['bottom'])
+        y += dy
         width = notices.SIZES.get(self.cfg.get('notify_size', 'm'), notices.SIZES['m'])
         self.ov.setOverlayWidthInMeters(handle, width)
         mat = openvr.HmdMatrix34_t()
@@ -358,9 +397,22 @@ class WristOverlay:
         if self.notification is None:
             return
         self._upload(self.notification, notices.render(notice))
-        self._place_notification()
+        self._notice_at = time.monotonic()  # it fades in and rises a little, as in the design
+        self._notice_anim(0.0)
         self.ov.showOverlay(self.notification)
-        self._notification_until = time.monotonic() + seconds
+        self._notification_until = self._notice_at + seconds
+
+    NOTICE_IN, NOTICE_OUT, NOTICE_RISE = 0.28, 0.3, 0.025  # seconds, seconds, metres
+
+    def _notice_anim(self, t, left=None):
+        """Alpha and lift of the notice t seconds after it appeared (left: seconds until it goes)."""
+        e = min(1.0, t / self.NOTICE_IN)
+        e = 1 - (1 - e) ** 3  # ease-out
+        alpha = e
+        if left is not None and left < self.NOTICE_OUT:
+            alpha = min(alpha, max(0.0, left / self.NOTICE_OUT))
+        self.ov.setOverlayAlpha(self.notification, 0.96 * alpha)
+        self._place_notification(-self.NOTICE_RISE * (1 - e))
 
     def update_notifications(self, rows):
         """Announce problems that just appeared; hide the notice when its time is up."""
@@ -371,6 +423,10 @@ class WristOverlay:
         if self._notification_until and now >= self._notification_until:
             self.ov.hideOverlay(self.notification)
             self._notification_until = 0.0
+        elif self._notification_until:
+            t, left = now - self._notice_at, self._notification_until - now
+            if t < self.NOTICE_IN + 0.05 or left < self.NOTICE_OUT:
+                self._notice_anim(t, left)
         if notice and self.cfg.get('notify', True):
             self.show_notice(notice)
 
@@ -397,8 +453,13 @@ class WristOverlay:
         self.ov.setOverlayWidthInMeters(handle, width)
         self.ov.setOverlayTransformTrackedDeviceRelative(handle, self.hand, mat)
 
+    def panel_w(self):
+        """The panel width on the arm, m: «Размер панели» is the standard (700 px) width; a panel
+        made wider by its corner is wider in the same proportion, so text keeps its size."""
+        return float(self.cfg["width_m"]) * self.size[0] / W_BASE
+
     def _px_to_m(self, px, py):
-        w = float(self.cfg["width_m"])
+        w = self.panel_w()
         h = w * self.size[1] / self.size[0]
         return (px / self.size[0] - 0.5) * w, (0.5 - py / self.size[1]) * h
 
@@ -440,11 +501,11 @@ class WristOverlay:
             x0, y0, x1, y1 = box
             hd = self._hl_overlay(x1 - x0, y1 - y0, kind)
         if hd is not None:
-            key = (tuple(box), self.size, float(self.cfg["width_m"]))
+            key = (tuple(box), self.size, self.panel_w())
             if self.hl_placed.get(hd) != key:
                 x0, y0, x1, y1 = box
                 cx, cy = self._px_to_m((x0 + x1) / 2, (y0 + y1) / 2)
-                self._place(hd, cx, cy, 0.0015, (x1 - x0) / self.size[0] * float(self.cfg["width_m"]))
+                self._place(hd, cx, cy, 0.0005, (x1 - x0) / self.size[0] * self.panel_w())
                 self.hl_placed[hd] = key
         if hd != self.hl_cur:
             if hd is not None:
@@ -465,7 +526,7 @@ class WristOverlay:
             near = max(0.0, min(1.0, dist / 0.3))
             width = 0.006 + 0.002 * near
             if ray is None:
-                self._place(self.cursor, x, y, 0.003, width)
+                self._place(self.cursor, x, y, 0.001, width)
             else:
                 dev, dev_w, tip_local, panel = ray
                 # laser end in controller space; the dot lies in the panel's plane
@@ -473,7 +534,7 @@ class WristOverlay:
                 d = M.norm([-tip_local[0][2], -tip_local[1][2], -tip_local[2][2]])
                 local = M.compose(M.inverse(dev_w), panel)
                 n = M.column(local, 2)
-                p = [o[i] + d[i] * dist + n[i] * 0.003 for i in range(3)]
+                p = [o[i] + d[i] * dist + n[i] * 0.001 for i in range(3)]
                 mat = openvr.HmdMatrix34_t()
                 for i in range(3):
                     for j in range(3):
@@ -550,12 +611,21 @@ class WristOverlay:
         """Update pose, visibility and presses; return (pressed_point_or_None, quit)."""
         quit_now = self._poll_events()
         self._check_image_wait()
+        self._fade_step()
         hand = self.sys.getTrackedDeviceIndexForControllerRole(self.hand_role())
         if hand == openvr.k_unTrackedDeviceIndexInvalid:
             self._tracking_missing()
             return None, quit_now
         self.hand = hand
-        if self.attached_to != hand:
+        if getattr(self, "resize", None) is not None and not self.move_mode:
+            self._end_resize()
+        if self.grab is not None and not self.move_mode:
+            # the move page closed while the panel was held: keep where it was let go
+            self.grab = None
+            self._save_offset(self.rel_override)
+            self.attached_to = None
+        if self.grab is None and getattr(self, "resize", None) is None and self.attached_to != hand:
+            # while held it rides the other hand; while resized its corner is placed by _resizing
             m = self.rel_matrix()
             mat = openvr.HmdMatrix34_t()
             for i in range(3):
@@ -646,40 +716,120 @@ class WristOverlay:
         grip = bool(ok and (st.ulButtonPressed >> GRIP_BIT) & 1)
         hand_w = _mat(hp.mDeviceToAbsoluteTracking)
         other_w = _mat(self.poses[other].mDeviceToAbsoluteTracking)
-        if grip and not self.grip_prev and self.grab is None and self.hover_point is not None:
-            # grabbed: remember the panel pose relative to the grabbing hand
+        resize = getattr(self, "resize", None)
+        if grip and not self.grip_prev and self.grab is None and resize is None and self._at_corner():
+            self._start_resize(hand_w, other_w)
+            self._haptic(other)
+            self._cursor()
+            self.set_highlight(None, None)
+        elif resize is not None:
+            if grip:
+                self._resizing(hand_w, other_w, hand)
+            else:
+                self._end_resize()
+                self._haptic(other)
+            self.grip_prev = grip
+            return True
+        elif grip and not self.grip_prev and self.grab is None and self.hover_point is not None:
+            # grabbed: the panel rides on the grabbing controller. SteamVR moves it there every
+            # frame by itself, so it stays smooth even when a heavy game (VRChat) slows this loop
             panel_w = M.compose(hand_w, self.rel_matrix())
             self.grab = M.compose(M.inverse(other_w), panel_w)
+            mat = openvr.HmdMatrix34_t()
+            for i in range(3):
+                for j in range(4):
+                    mat.m[i][j] = self.grab[i][j]
+            for h in self.handles:
+                self.ov.setOverlayTransformTrackedDeviceRelative(h, other, mat)
+            if self.material is not None:
+                self.material.attach(other, self.grab)
+            self.attached_to = other
             self._haptic(other)
             self._cursor()
             self.set_highlight(None, None)
         if self.grab is not None and grip:
-            # held: the panel follows the hand; it stays attached to the wrist
-            rel = M.compose(M.inverse(hand_w), M.compose(other_w, self.grab))
+            # held: only remember where it is on the wrist; the transform is SteamVR's job
+            self.rel_override = M.compose(M.inverse(hand_w), M.compose(other_w, self.grab))
+        elif self.grab is not None:
+            # released: save the new pose to config.json and hang it back on the wrist
+            self.grab = None
+            self._save_offset(self.rel_override)
+            self.attached_to = None  # update() re-attaches to the wrist hand with the new pose
+            self._haptic(other)
+        self.grip_prev = grip
+        return self.grab is not None
+
+    # ---- resize by the corner: the top-left corner stays, the panel follows the hand ----
+
+    CORNER = 110  # px from the bottom-right corner where the grip takes the size, not the place
+
+    def _at_corner(self):
+        p = self.hover_point
+        if p is None or not self.move_mode:
+            return False
+        return p[0] > self.size[0] - self.CORNER and p[1] > self.size[1] - self.CORNER
+
+    def _top_left(self):
+        """The panel's top-left corner in hand space (the anchor while resizing)."""
+        w = self.panel_w()
+        h = w * self.size[1] / self.size[0]
+        return M.compose(self.rel_matrix(), M.from_pose([-w / 2, h / 2, 0], [0, 0, 0]))
+
+    def _start_resize(self, hand_w, other_w):
+        anchor = self._top_left()
+        x, y, _ = M.to_local(M.compose(hand_w, anchor), M.origin(other_w))
+        scale = float(self.cfg["width_m"]) / W_BASE  # metres per px
+        self.resize = {
+            "anchor": anchor,
+            "start": (x, -y),
+            "size": (self.size[0], self.size[1]),
+            "scale": scale,
+            "placed": None,
+        }
+        self.rel_override = self.rel_matrix()
+
+    def _resizing(self, hand_w, other_w, hand):
+        r = self.resize
+        x, y, _ = M.to_local(M.compose(hand_w, r["anchor"]), M.origin(other_w))
+        dx, dy = (x - r["start"][0]) / r["scale"], (-y - r["start"][1]) / r["scale"]
+        lw = max(W_BASE, min(W_MAX, round(r["size"][0] + dx)))
+        lh = max(0, min(1400, round(r["size"][1] + dy)))
+        d = self.cfg.data
+        if abs(lw - int(d.get("layout_w", W_BASE))) >= 6 or abs(lh - int(d.get("layout_h", 0))) >= 6:
+            d["layout_w"], d["layout_h"] = lw, lh
+            self.layout_changed = True  # the app redraws the panel at the new size
+        # keep the top-left corner where it was, whatever size the newest picture has
+        w = self.panel_w()
+        h = w * self.size[1] / self.size[0]
+        rel = M.compose(r["anchor"], M.from_pose([w / 2, -h / 2, 0], [0, 0, 0]))
+        key = (round(w, 4), round(h, 4))
+        if key != r["placed"]:
+            r["placed"] = key
             self.rel_override = rel
             mat = openvr.HmdMatrix34_t()
             for i in range(3):
                 for j in range(4):
                     mat.m[i][j] = rel[i][j]
-            for h in self.handles:
-                self.ov.setOverlayTransformTrackedDeviceRelative(h, hand, mat)
+            for handle in self.handles:
+                self.ov.setOverlayTransformTrackedDeviceRelative(handle, hand, mat)
             if self.material is not None:
                 self.material.attach(hand, rel)
-        elif self.grab is not None:
-            # released: save the new pose to config.json
-            self.grab = None
-            self._save_offset(self.rel_override)
-            self._haptic(other)
-        self.grip_prev = grip
-        return self.grab is not None
+            self.hl_placed.clear()
+
+    def _end_resize(self):
+        self.resize = None
+        self._save_offset(self.rel_override)  # also writes layout_w / layout_h
+        self.attached_to = None
+        self.log(f"Новый размер панели: {self.cfg.get('layout_w')} × {self.cfg.get('layout_h') or 'авто'}")
 
     def _save_offset(self, rel):
         h = "left" if self.cfg.get("hand", "left") == "left" else "right"
         pos, rot = M.to_pose(rel)
-        self.cfg.data[offset_key(self.cfg)][h] = {
-            "pos": [round(v, 4) for v in pos],
-            "rot": [round(v, 2) for v in rot],
-        }
+        places = self.cfg.data[offset_key(self.cfg)]
+        places[h] = {"pos": [round(v, 4) for v in pos], "rot": [round(v, 2) for v in rot]}
+        places["right" if h == "left" else "left"] = mirror_offset(
+            places[h]
+        )  # the same place on the other hand
         self.cfg.data["shift_cm"] = 0  # shift and tilt are already part of the new pose
         self.cfg.data["tilt_deg"] = 0
         self.cfg.save()
@@ -756,7 +906,7 @@ class WristOverlay:
         other_w = _mat(self.poses[other].mDeviceToAbsoluteTracking)
         tipm = M.compose(other_w, tip_local)
         ox, oy, oz = M.to_local(panel, M.origin(tipm))
-        w = float(self.cfg["width_m"])
+        w = self.panel_w()
         h = w * self.size[1] / self.size[0]
 
         def inside(x, y):

@@ -453,6 +453,114 @@ class TestSettings(unittest.TestCase):
         self.assertEqual(cfg.saved, 1)
 
 
+class TestHandMirror(unittest.TestCase):
+    """The panel sits in the same place on either hand: the right pose mirrors the left."""
+
+    def test_defaults_are_mirror_images(self):
+        from slimewrist.config import mirror_offset
+
+        for key in ("offset", "offset_palm"):
+            got = mirror_offset(DEFAULTS[key]["left"])
+            want = DEFAULTS[key]["right"]
+            from slimewrist import mathx as M
+
+            a = M.from_pose(got["pos"], got["rot"])
+            b = M.from_pose(want["pos"], want["rot"])
+            for i in range(3):
+                for j in range(4):
+                    self.assertAlmostEqual(a[i][j], b[i][j], places=3)
+
+    def test_switching_hand_carries_a_moved_panel(self):
+        cfg = FakeCfg()
+        cfg.data["offset"]["left"] = {"pos": [-0.05, 0.02, 0.12], "rot": [10, 80, 170]}
+        self.assertTrue(settings_page.apply(cfg, "set:hand:right"))
+        from slimewrist.config import mirror_offset
+
+        self.assertEqual(cfg.data["offset"]["right"], mirror_offset(cfg.data["offset"]["left"]))
+
+
+class TestResizeByCorner(unittest.TestCase):
+    """Pulling the corner makes the panel wider and taller while its top-left corner stays put."""
+
+    def _overlay(self):
+        from slimewrist import mathx as M
+        from slimewrist.overlay import WristOverlay as Overlay
+
+        ov = Overlay.__new__(Overlay)
+        ov.cfg = FakeCfg()
+        ov.size = (700, 423)
+        ov.move_mode = True
+        ov.hover_point = (690, 415)
+        ov.rel_override = None
+        ov.resize = None
+        ov.layout_changed = False
+        ov.material = None
+        ov.handles = [1, 2]
+        ov.hl_placed = {}
+        ov.log = lambda *_: None
+        ov.cfg.save = lambda: None
+
+        class FakeOv:
+            def setOverlayTransformTrackedDeviceRelative(self, *a):
+                pass
+
+        ov.ov = FakeOv()
+        return ov, M
+
+    def test_corner_pull_grows_and_keeps_the_top_left(self):
+        ov, M = self._overlay()
+        self.assertTrue(ov._at_corner())
+        hand = M.from_pose([0, 0, 0], [0, 0, 0])
+        anchor_before = ov._top_left()
+        start = M.compose(hand, M.compose(anchor_before, M.from_pose([0.1, -0.07, 0.05], [0, 0, 0])))
+        ov._start_resize(hand, start)
+        # the hand moves 5 cm right and 3 cm down in the panel's plane
+        moved = M.compose(hand, M.compose(anchor_before, M.from_pose([0.15, -0.10, 0.05], [0, 0, 0])))
+        ov._resizing(hand, moved, 3)
+        scale = 0.12 / 700
+        self.assertAlmostEqual(ov.cfg.data["layout_w"], round(700 + 0.05 / scale), delta=1)
+        self.assertAlmostEqual(ov.cfg.data["layout_h"], round(423 + 0.03 / scale), delta=1)
+        self.assertTrue(ov.layout_changed)
+        ov.size = (ov.cfg.data["layout_w"], ov.cfg.data["layout_h"])  # the new picture arrived
+        ov._resizing(hand, moved, 3)
+        after = ov._top_left()
+        for i in range(3):
+            self.assertAlmostEqual(after[i][3], anchor_before[i][3], places=5)
+
+    def test_width_is_limited(self):
+        ov, M = self._overlay()
+        hand = M.from_pose([0, 0, 0], [0, 0, 0])
+        a = ov._top_left()
+        ov._start_resize(hand, M.compose(a, M.from_pose([0.1, -0.07, 0], [0, 0, 0])))
+        ov._resizing(hand, M.compose(a, M.from_pose([-0.5, 0.5, 0], [0, 0, 0])), 3)  # pushed inwards
+        self.assertEqual(ov.cfg.data["layout_w"], 700)
+        ov._resizing(hand, M.compose(a, M.from_pose([2.0, -2.0, 0], [0, 0, 0])), 3)  # far out
+        self.assertEqual(ov.cfg.data["layout_w"], 1100)
+        self.assertEqual(ov.cfg.data["layout_h"], 1400)
+
+
+class TestPanelLayoutSize(unittest.TestCase):
+    """A wider or taller panel draws at that size on every page; the standard size is unchanged."""
+
+    def test_sizes(self):
+        from slimewrist import demo, wrist_panel
+
+        for page in ("main", "settings", "move", "notify"):
+            p = demo.build_panel()
+            if page != "main":
+                p.page = page
+            base = p.draw(force=True)
+            self.assertEqual(base.width, 700)
+            p = demo.build_panel()
+            if page != "main":
+                p.page = page
+            p.cfg.data["layout_w"], p.cfg.data["layout_h"] = 1000, 1200
+            img = p.draw(force=True)
+            self.assertEqual(img.size, (1000, 1200), page)
+        self.assertEqual(wrist_panel.grid_cols(700), 4)
+        self.assertEqual(wrist_panel.grid_cols(1100), 6)
+
+
 class TestMath(unittest.TestCase):
     def test_pose_roundtrip_and_inverse(self):
         import random

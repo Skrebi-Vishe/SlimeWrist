@@ -29,6 +29,19 @@ PAGE = f"https://github.com/{REPO}/releases/latest"
 ASSET = "SlimeWrist-portable.zip"
 KEEP = ("config.json", "slimewrist.log", "slimewrist-warmup-state.json")
 TIMEOUT = 15
+# Where the release archive may come from: GitHub and its download hosts, nothing else
+TRUSTED_HOSTS = ("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
+MAX_DOWNLOAD = 300 * 1024 * 1024  # the archive is ~60 MB; anything far bigger is not ours
+MAX_UNPACKED = 1024 * 1024 * 1024  # a «zip bomb» guard: total size once unpacked
+MAX_FILES = 20000
+
+
+def trusted_url(url: str | None) -> bool:
+    """An https link to one of TRUSTED_HOSTS."""
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url or "")
+    return parts.scheme == "https" and (parts.hostname or "").lower() in TRUSTED_HOSTS
 
 
 def parse_version(text: str) -> tuple[int, ...]:
@@ -71,7 +84,8 @@ class Release:
         self.tag = data.get("tag_name", "")
         self.version = ".".join(str(x) for x in parse_version(self.tag)) or self.tag
         self.notes = (data.get("body") or "").strip()
-        self.page = data.get("html_url") or PAGE
+        page = data.get("html_url")
+        self.page = page if trusted_url(page) else PAGE  # the «Открыть страницу» link stays on GitHub
         self.zip_url = next(
             (a.get("browser_download_url") for a in data.get("assets", []) if a.get("name") == ASSET), None
         )
@@ -119,20 +133,29 @@ class Updater:
 
     def _download(self):
         try:
-            if not self.release.zip_url.startswith("https://"):
-                raise ValueError("ссылка на архив не https")
+            if not trusted_url(self.release.zip_url):
+                raise ValueError("ссылка на архив ведёт не на GitHub")
             work = tempfile.mkdtemp(prefix="SlimeWrist-update-")
             archive = os.path.join(work, ASSET)
             with _get(self.release.zip_url, timeout=60) as r, open(archive, "wb") as out:
+                if not trusted_url(r.geturl()):  # where the redirects ended up
+                    raise ValueError("архив отдаёт не GitHub")
                 total = int(r.headers.get("Content-Length") or 0)
+                if total > MAX_DOWNLOAD:
+                    raise ValueError("архив слишком большой")
                 done = 0
                 while chunk := r.read(1 << 16):
                     out.write(chunk)
                     done += len(chunk)
+                    if done > MAX_DOWNLOAD:
+                        raise ValueError("архив слишком большой")
                     if total:
                         self.progress = done / total
             unpacked = os.path.join(work, "SlimeWrist")
             with zipfile.ZipFile(archive) as z:
+                infos = z.infolist()
+                if len(infos) > MAX_FILES or sum(i.file_size for i in infos) > MAX_UNPACKED:
+                    raise ValueError("архив распаковывается в слишком много данных")
                 for name in z.namelist():  # refuse paths that would leave the folder
                     target = os.path.realpath(os.path.join(unpacked, name))
                     if not target.startswith(os.path.realpath(unpacked) + os.sep):

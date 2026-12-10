@@ -58,6 +58,8 @@ class WebSocket:
         self._wlock = threading.Lock()
         self.sock.settimeout(10.0)
 
+    MAX_MESSAGE = 8 * 1024 * 1024  # SlimeVR sends kilobytes; a bigger message is not SlimeVR
+
     # --- reading ---
     def _read(self, n):
         while len(self.buf) < n:
@@ -79,6 +81,9 @@ class WebSocket:
                 ln = struct.unpack(">H", self._read(2))[0]
             elif ln == 127:
                 ln = struct.unpack(">Q", self._read(8))[0]
+            if ln > self.MAX_MESSAGE or len(data) + ln > self.MAX_MESSAGE:
+                # another program on this port could ask for gigabytes and take the memory
+                raise WSClosed("слишком большое сообщение")
             mask = self._read(4) if b2 & 0x80 else None
             payload = self._read(ln)
             if mask:

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__, settings_page, theme
+from ..config import carry_to_hand
 from ..settings_spec import SPEC, fmt
 from ..settings_spec import row as spec_row
 from .common import (
@@ -510,6 +511,8 @@ class SettingsPage(QWidget):
         previous = cfg.data.get(key)
         if previous == value:
             return
+        if key == "hand":
+            carry_to_hand(cfg.data, value)
         cfg.data[key] = value
         try:
             cfg.save()

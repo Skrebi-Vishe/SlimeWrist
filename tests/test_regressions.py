@@ -86,6 +86,16 @@ class TestRegressions(unittest.TestCase):
         client._apply_update(types.SimpleNamespace(devices=[device]))
         self.assertEqual(client.trackers[(1, 0)].temp, 0.0)
 
+    def test_websocket_refuses_a_huge_message(self):
+        """A program pretending to be SlimeVR cannot make the app allocate gigabytes."""
+        import struct
+
+        ws = WebSocket.__new__(WebSocket)
+        ws.sock = None
+        ws.buf = bytes([0x82, 127]) + struct.pack(">Q", 1 << 40)  # a 1 TB binary frame header
+        with self.assertRaises(WSClosed):
+            ws.recv()
+
     def test_close_unblocks_websocket_reader(self):
         first, second = socket.socketpair()
         ws = WebSocket.__new__(WebSocket)

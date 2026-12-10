@@ -118,6 +118,24 @@ def sample():
     return Notice(BATTERY, "Голень П", "16 %", COLOR[BATTERY], "lower_leg_r", "16 %")
 
 
+SMOOTH = 4  # extra supersampling for the thin card and avatar rings: no stair-steps in VR
+
+
+def _smooth(cv, box, draw) -> None:
+    """Draw thin outlines at SMOOTH× the canvas size and scale down: PIL draws them without
+    anti-aliasing, and a 1 px ring turns into visible steps on a texture seen up close."""
+    from PIL import Image as _Image
+    from PIL import ImageDraw
+
+    from .panel import K
+
+    x0, y0, x1, y1 = (round(v * K) for v in box)
+    w, h = x1 - x0, y1 - y0
+    big = _Image.new("RGBA", (w * SMOOTH, h * SMOOTH), (0, 0, 0, 0))
+    draw(ImageDraw.Draw(big), K * SMOOTH)
+    cv.img.alpha_composite(big.resize((w, h), _Image.Resampling.LANCZOS), (x0, y0))
+
+
 def render(notice) -> Image.Image:
     """Draw a notice like the PC window's cards: a dark card with a thin neutral line, the
     tracker's body icon in a neutral circle, its name, then a coloured icon and status
@@ -126,13 +144,35 @@ def render(notice) -> Image.Image:
 
     cv = Canvas(IMAGE_W, IMAGE_H)
     c = notice.color
-    cv.rr((1, 1, IMAGE_W - 1, IMAGE_H - 1), 12, fill=(25, 33, 45, 250), outline=(255, 255, 255, 22))
+    # the card: a clear margin round it, so the texture edge never cuts the outline
+    _smooth(
+        cv,
+        (0, 0, IMAGE_W, IMAGE_H),
+        lambda d, s: d.rounded_rectangle(
+            (2 * s, 2 * s, (IMAGE_W - 2) * s, (IMAGE_H - 2) * s),
+            radius=12 * s,
+            fill=(25, 33, 45, 250),
+            outline=(255, 255, 255, 30),
+            width=s,
+        ),
+    )
     cy = IMAGE_H / 2
 
     def avatar(cx, bp, r=20, ring=None):
-        if ring:
-            cv.circle(cx, cy, r + 2, fill=(25, 33, 45, 255))  # a gap where avatars overlap
-        cv.circle(cx, cy, r, fill=(34, 44, 58, 255), outline=(255, 255, 255, 26), width=1)
+        g = r + 3
+
+        def disc(d, s):
+            if ring:  # a gap where avatars overlap
+                d.ellipse((s, s, (2 * g - 1) * s, (2 * g - 1) * s), fill=(25, 33, 45, 255))
+            o = g - r
+            d.ellipse(
+                (o * s, o * s, (2 * g - o) * s, (2 * g - o) * s),
+                fill=(34, 44, 58, 255),
+                outline=(255, 255, 255, 30),
+                width=s,
+            )
+
+        _smooth(cv, (cx - g, cy - g, cx + g, cy + g), disc)
         icon = bp if isinstance(bp, str) else body_icon_name(bp) if bp is not None else None
         if not (icon and paste_icon(cv, icon, cx, cy, r * 1.05, COL["muted"])):
             cv.circle(cx, cy, 4, fill=COL["muted"])
@@ -154,9 +194,16 @@ def render(notice) -> Image.Image:
     sy = cy + 13
     icon = ICON.get(notice.kind)
     if icon is None:  # a small battery with a sliver of charge
-        cv.rr((x, sy - 5, x + 15, sy + 5), 2.5, outline=c, width=1.4)
-        cv.rr((x + 15.8, sy - 2, x + 17.4, sy + 2), 0.8, fill=c)
-        cv.rr((x + 2.4, sy - 2.6, x + 5, sy + 2.6), 0.8, fill=c)
+        bx, by = x - 1, sy - 7
+
+        def battery(d, s):
+            d.rounded_rectangle(
+                (1 * s, 2 * s, 16 * s, 12 * s), radius=2.5 * s, outline=c, width=round(1.4 * s)
+            )
+            d.rounded_rectangle((16.8 * s, 5 * s, 18.4 * s, 9 * s), radius=0.8 * s, fill=c)
+            d.rounded_rectangle((3.4 * s, 4.4 * s, 6 * s, 9.6 * s), radius=0.8 * s, fill=c)
+
+        _smooth(cv, (bx, by, bx + 20, by + 14), battery)
         iw = 24
     else:
         paste_icon(cv, icon, x + 7, sy, 14, c)
@@ -167,4 +214,5 @@ def render(notice) -> Image.Image:
     if notice.detail:
         rest = cv.fit(" · " + notice.detail, f_hint, IMAGE_W - 18 - hx)
         cv.text((hx, sy), rest, f_hint, COL["muted"], anchor="lm")
-    return cv.final()
+    # the full supersampled image: twice the pixels on the same overlay width, sharper in VR
+    return cv.img.copy()

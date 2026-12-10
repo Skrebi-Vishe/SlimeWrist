@@ -136,7 +136,7 @@ class VRAmbient:
     def configure(self):
         self.enabled = self.owner.cfg.get('vr_background', 'soft') == 'soft'
         if self.handle is not None:
-            self.ov.setOverlayWidthInMeters(self.handle, float(self.owner.cfg['width_m']))
+            self.ov.setOverlayWidthInMeters(self.handle, self.owner.panel_w())
             if not self.enabled:
                 self.visible(False)
 
@@ -221,7 +221,7 @@ class VRAmbient:
             head,
             self.eye,
             self.projection,
-            float(self.owner.cfg['width_m']),
+            self.owner.panel_w(),
             self.size[1] / self.size[0],
         )
         if rect is None:
@@ -238,7 +238,7 @@ class VRAmbient:
                     head,
                     self.eye,
                     self.projection,
-                    float(self.owner.cfg['width_m']),
+                    self.owner.panel_w(),
                     self.size[1] / self.size[0],
                 )
                 if values

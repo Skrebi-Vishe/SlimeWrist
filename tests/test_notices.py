@@ -50,9 +50,9 @@ class TestNotices(unittest.TestCase):
 
     def test_render_size(self):
         img = notices.render(notices.sample())
-        self.assertEqual(img.size, (notices.IMAGE_W, notices.IMAGE_H))
+        self.assertEqual(img.size, (notices.IMAGE_W * 2, notices.IMAGE_H * 2))
         long = notices.Notice(BATTERY, "Очень длинное имя трекера " * 3, "деталь " * 20, (240, 193, 122, 255))
-        self.assertEqual(notices.render(long).size, (notices.IMAGE_W, notices.IMAGE_H))
+        self.assertEqual(notices.render(long).size, (notices.IMAGE_W * 2, notices.IMAGE_H * 2))
 
 
 if __name__ == "__main__":

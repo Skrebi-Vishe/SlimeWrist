@@ -10,11 +10,17 @@ from unittest.mock import patch
 
 from slimewrist import __version__, updater
 
+ZIP_URL = "https://github.com/Skrebi-Vishe/SlimeWrist/releases/download/v99.0.0/SlimeWrist-portable.zip"
+
 
 class FakeResponse(io.BytesIO):
-    def __init__(self, data, headers=None):
+    def __init__(self, data, headers=None, url="https://objects.githubusercontent.com/asset"):
         super().__init__(data)
         self.headers = headers or {}
+        self.url = url
+
+    def geturl(self):
+        return self.url
 
     def __enter__(self):
         return self
@@ -24,9 +30,13 @@ class FakeResponse(io.BytesIO):
 
 
 def release(tag, assets=True):
-    data = {"tag_name": tag, "html_url": "https://example/rel", "body": "notes"}
+    data = {
+        "tag_name": tag,
+        "html_url": "https://github.com/Skrebi-Vishe/SlimeWrist/releases/tag/" + tag,
+        "body": "notes",
+    }
     if assets:
-        data["assets"] = [{"name": updater.ASSET, "browser_download_url": "https://example/zip"}]
+        data["assets"] = [{"name": updater.ASSET, "browser_download_url": ZIP_URL}]
     return json.dumps(data).encode()
 
 
@@ -59,7 +69,7 @@ class TestCheck(unittest.TestCase):
             wait(u)
         self.assertEqual(u.state, "available")
         self.assertEqual(u.release.version, "99.0.0")
-        self.assertEqual(u.release.zip_url, "https://example/zip")
+        self.assertEqual(u.release.zip_url, ZIP_URL)
 
     def test_same_version_is_quiet(self):
         u = updater.Updater(log=lambda *_: None)
@@ -91,13 +101,15 @@ class TestDownload(unittest.TestCase):
                 z.writestr(n, "x")
         return buf.getvalue()
 
-    def _run(self, names):
+    def _run(self, names, served_from="https://objects.githubusercontent.com/asset"):
         u = updater.Updater(log=lambda *_: None)
         u.state, u.release = "available", updater.Release(json.loads(release("v99.0.0")))
         data = self._zip(names)
         with (
             patch.object(
-                updater, "_get", return_value=FakeResponse(data, {"Content-Length": str(len(data))})
+                updater,
+                "_get",
+                return_value=FakeResponse(data, {"Content-Length": str(len(data))}, served_from),
             ),
             patch.object(updater, "can_install", return_value=True),
         ):
@@ -131,7 +143,34 @@ class TestDownload(unittest.TestCase):
             self.assertTrue(u.install())
             wait(u, ("ready", "available"))
         self.assertEqual(u.state, "available")
-        self.assertIn("https", u.error)
+        self.assertIn("GitHub", u.error)
+
+    def test_only_github_downloads(self):
+        u = updater.Updater(log=lambda *_: None)
+        data = json.loads(release("v99.0.0"))
+        data["assets"][0]["browser_download_url"] = "https://evil.example/SlimeWrist-portable.zip"
+        u.state, u.release = "available", updater.Release(data)
+        with patch.object(updater, "can_install", return_value=True):
+            self.assertTrue(u.install())
+            wait(u, ("ready", "available"))
+        self.assertEqual(u.state, "available")
+        self.assertIn("GitHub", u.error)
+
+    def test_redirect_away_from_github_is_refused(self):
+        u = self._run(["SlimeWrist.exe"], served_from="https://evil.example/zip")
+        self.assertEqual(u.state, "available")
+        self.assertIn("GitHub", u.error)
+
+    def test_zip_bomb_is_refused(self):
+        with patch.object(updater, "MAX_UNPACKED", 1):
+            u = self._run(["SlimeWrist.exe", "_internal/a.dll"])
+        self.assertEqual(u.state, "available")
+        self.assertIn("слишком много", u.error)
+
+    def test_release_page_link_stays_on_github(self):
+        data = json.loads(release("v99.0.0"))
+        data["html_url"] = "https://evil.example/"
+        self.assertEqual(updater.Release(data).page, updater.PAGE)
 
     def test_swap_replaces_only_shipped_names(self):
         self.assertIn("Get-ChildItem -LiteralPath $Source", updater.SWAP_SCRIPT)

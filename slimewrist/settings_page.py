@@ -13,10 +13,11 @@ import time
 
 from . import theme
 from . import wrist_panel as wp
+from .config import carry_to_hand
 from .panel import COL, font, paste_icon, paste_ui, with_alpha
 from .settings_spec import fmt
 from .settings_spec import row as spec_row
-from .wrist_panel import GAP, HEADER_H, PAD, W, rgb
+from .wrist_panel import GAP, HEADER_H, PAD, rgb
 
 INK_DARK = (14, 22, 33, 255)
 ACCENT = rgb(theme.ACCENT)
@@ -108,23 +109,29 @@ def _state(state):
     return list(rows), connected, paused, locked, warns or (), reset, dict(ui or {})
 
 
-def _page(cfg, now, hover, flash, state, card_h, draw_card):
+def _page(cfg, now, hover, flash, state, card_h, draw_card, corner=False):
     """Header, the page's own card and the shared bottom; returns (image, regions)."""
     rows, connected, paused, locked, warns, reset, ui = _state(state)
     looks, live = wp.looks_for(rows, connected, cfg)
     link = "ok" if live else ("noserver" if not connected else "notrackers")
     ui = dict(ui, active="settings", picked=min(ui.get("picked", 0), max(0, len(rows) - 1)))
+    wp.set_layout(cfg)
     bottom_h = wp.measure_bottom(looks, warns, live, cfg, ui, reset, now)
     height = PAD + HEADER_H + GAP + card_h + bottom_h + PAD
+    extra = wp.extra_height(cfg, height)  # a taller panel: the page's card grows
+    height += extra
+    card_h += extra
     cv = wp.panel_canvas(cfg, height)
     regions, head = [], []
     wp.draw_header(cv, looks, live, paused, cfg, ui, now, hover, flash, locked, head, False)
     regions += [r for r in head if not r[1].startswith("pick:") and r[1] != "expand"]
     top = PAD + HEADER_H + GAP
-    draw_card(cv, top, regions, not locked)
+    draw_card(cv, top, regions, not locked, extra)
     wp.bottom(
         cv, top + card_h, looks, warns, live, link, paused, reset, cfg, ui, now, hover, flash, locked, regions
     )
+    if corner and not locked:
+        _corner_handle(cv, wp.W, height)
     if locked:
         regions = [r for r in regions if r[1] == "lock"]
     return cv.final(), regions
@@ -232,6 +239,15 @@ def _row(cv, cfg, row, x0, x1, y, hover, flash, regions, live):
 # ---------------------------------------------------------------- pages
 
 
+def _corner_handle(cv, w, h):
+    """The bottom-right corner drawn as a handle: a bright stroke along the rounded edge
+    (radius 40, as the panel) with a soft glow — pull it with the grip to change the size."""
+    r = 40
+    cx, cy = w - r, h - r
+    cv.arc(cx, cy, r - 4, -8, 98, with_alpha(ACCENT, 60), 14)  # glow
+    cv.arc(cx, cy, r - 4, -4, 94, ACCENT, 6)
+
+
 def render_settings(cfg, hover=None, flash=None, now=None, tab=0, state=((), True, False, False)):
     """Tabs in a groove, up to four rows, «Готово» at the bottom right."""
     now = now or time.time()
@@ -239,9 +255,9 @@ def render_settings(cfg, hover=None, flash=None, now=None, tab=0, state=((), Tru
     tab = max(0, min(len(tabs) - 1, int(tab)))
     card_h = 12 + 56 + 4 + MAX_ROWS * ROW_H + 8 + 52 + 12
 
-    def draw(cv, top, regions, live):
-        x0, x1 = PAD, W - PAD
-        wp.panel_card(cv, (x0, top, x1, top + card_h))
+    def draw(cv, top, regions, live, extra=0):
+        x0, x1 = PAD, wp.W - PAD
+        wp.panel_card(cv, (x0, top, x1, top + card_h + extra))
         gx0, gx1 = x0 + 12, x1 - 12
         cv.rr((gx0, top + 12, gx1, top + 12 + 56), 28, fill=GROOVE)
         tw = (gx1 - gx0 - 8 - 4 * (len(tabs) - 1)) / len(tabs)
@@ -260,7 +276,7 @@ def render_settings(cfg, hover=None, flash=None, now=None, tab=0, state=((), Tru
                 cv.line([(gx0, y), (gx1, y)], (255, 255, 255, 18), 1)
             _row(cv, cfg, row, gx0, gx1, y, hover, flash, regions, live)
             y += ROW_H
-        foot = top + 12 + 56 + 4 + MAX_ROWS * ROW_H
+        foot = top + 12 + 56 + 4 + MAX_ROWS * ROW_H + extra  # «Готово» stays at the bottom
         cv.line([(gx0, foot), (gx1, foot)], (255, 255, 255, 18), 1)
         w = cv.tlen("Готово", font(16, "bold")) + 56
         _big_button(
@@ -279,6 +295,8 @@ def apply(cfg, rid: str) -> bool:
     if kind == "set":
         if d.get(key) == rest[0]:
             return False
+        if key == "hand":
+            carry_to_hand(d, rest[0])
         d[key] = rest[0]
     elif kind == "tog":
         d[key] = not bool(d.get(key))
@@ -297,18 +315,25 @@ def apply(cfg, rid: str) -> bool:
 
 
 def render_move(cfg, hover=None, flash=None, now=None, state=((), True, False, False)):
-    """Move page: dashed card with three steps, «Готово» and «Стандартное место»."""
+    """Move page: steps, «Готово», «Сбросить» (place and size) and the size handle in the corner."""
     now = now or time.time()
     steps = (
         "Наведите на панель другой контроллер",
         "Зажмите кнопку хвата (grip) и двигайте",
-        "Отпустите — положение сохранится",
+        "За уголок справа внизу — ширина и высота",
+        "Отпустите — положение и размер сохранятся",
     )
     card_h = 18 + 28 + 12 + len(steps) * (32 + 12) + 56 + 16
 
-    def draw(cv, top, regions, live):
-        x0, x1 = PAD, W - PAD
-        cv.rr((x0, top, x1, top + card_h), 28, fill=wp.SURFACE, outline=with_alpha(ACCENT, 140), width=1.5)
+    def draw(cv, top, regions, live, extra=0):
+        x0, x1 = PAD, wp.W - PAD
+        cv.rr(
+            (x0, top, x1, top + card_h + extra),
+            28,
+            fill=wp.SURFACE,
+            outline=with_alpha(ACCENT, 140),
+            width=1.5,
+        )
         hand = "Левая рука" if cfg.get("hand", "left") == "left" else "Правая рука"
         cv.text((x0 + 22, top + 18 + 14), "Перемещение панели", font(20, "bold"), COL["ink"], anchor="lm")
         cv.text((x1 - 18, top + 18 + 14), hand, font(14), COL["muted"], anchor="rm")
@@ -321,13 +346,14 @@ def render_move(cfg, hover=None, flash=None, now=None, state=((), True, False, F
             cv.text((x0 + 22 + 16, cy), str(i + 1), font(15, "bold"), ACCENT, anchor="mm")
             cv.text((x0 + 22 + 32 + 14, cy), text, font(16, "semibold"), COL["ink"], anchor="lm")
             y += 32 + 12
+        y += extra  # the buttons stay at the bottom of a taller card
         half = (x1 - x0 - 22 - 18 - 10) / 2
         bx = x0 + 22
         _big_button(cv, (bx, y, bx + half, y + 56), "Готово", True, hover, flash, regions, "move_done", live)
         _big_button(
             cv,
             (bx + half + 10, y, x1 - 18, y + 56),
-            "Стандартное место",
+            "Сбросить",
             False,
             hover,
             flash,
@@ -336,7 +362,7 @@ def render_move(cfg, hover=None, flash=None, now=None, state=((), True, False, F
             live,
         )
 
-    return _page(cfg, now, hover, flash, state, card_h, draw)
+    return _page(cfg, now, hover, flash, state, card_h, draw, corner=True)
 
 
 NOTIFY_SLOTS = (
@@ -365,9 +391,9 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
     now = now or time.time()
     card_h = 16 + 28 + 12 + 196 + 12 + 54 + 12 + 56 + 16
 
-    def draw(cv, top, regions, live):
-        x0, x1 = PAD, W - PAD
-        wp.panel_card(cv, (x0, top, x1, top + card_h))
+    def draw(cv, top, regions, live, extra=0):
+        x0, x1 = PAD, wp.W - PAD
+        wp.panel_card(cv, (x0, top, x1, top + card_h + extra))
         ix0, ix1 = x0 + 16, x1 - 16
         cv.text(
             (ix0 + 4, top + 16 + 14), "Где показывать уведомления", font(20, "bold"), COL["ink"], anchor="lm"
@@ -405,7 +431,7 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
             rid = f"set:notify_pos:{pos}"
             if pos == chosen:
                 cv.rr(box, 14, fill=with_alpha(ACCENT, 20), outline=with_alpha(ACCENT, 140), width=1.5)
-                w, h = round(preview.width * scale), round(preview.height * scale)
+                w, h = round(notices.IMAGE_W * scale), round(notices.IMAGE_H * scale)  # the image is 2×
                 small = preview.resize((w * 2, h * 2))
                 cv.img.alpha_composite(small, (round((sx - w / 2) * 2), round((sy - h / 2) * 2)))
             else:
@@ -437,7 +463,7 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
             if live:
                 regions.append((tuple(int(t) for t in box), rid))
             bx += w + 3
-        by = ry + 54 + 12
+        by = ry + 54 + 12 + extra  # the buttons stay at the bottom of a taller card
         half = (ix1 - ix0 - 10) / 2
         _big_button(
             cv,
@@ -466,17 +492,15 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
 
 
 def reset_position(cfg) -> None:
-    """Put the panel back to the default place for the current hand."""
+    """Put the panel back to the default place (both hands, «как часы» or «на ладони»)."""
     import copy
 
-    from .config import DEFAULTS
-
-    hand = "left" if cfg.get("hand", "left") == "left" else "right"
-    from .config import offset_key
+    from .config import DEFAULTS, offset_key
 
     key = offset_key(cfg)
     defaults: dict = DEFAULTS[key]
-    cfg.data[key][hand] = copy.deepcopy(defaults[hand])
+    cfg.data[key] = copy.deepcopy(defaults)  # both hands: they stay mirror images
+    cfg.data["layout_w"], cfg.data["layout_h"] = DEFAULTS["layout_w"], DEFAULTS["layout_h"]  # and the size
     cfg.data["shift_cm"] = 0
     cfg.data["tilt_deg"] = 0
     cfg.save()

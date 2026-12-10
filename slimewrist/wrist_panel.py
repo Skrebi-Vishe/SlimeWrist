@@ -27,7 +27,9 @@ if TYPE_CHECKING:
 
 Regions = list[tuple[tuple[int, int, int, int], str]]  # [(box, button id)]
 
-W = 700  # panel image width
+W_BASE = 700  # the standard panel width, px: «width_m» is the size of this width on the arm
+W_MAX = 1100
+W = W_BASE  # the current layout width, px (set_layout before every render)
 PAD = 12  # panel edge to cards
 HEADER_H = 124
 CARD_R = 28  # radius of large cards
@@ -45,6 +47,24 @@ EDGE = (48, 58, 75, 255)
 def rgb(hex_color: str, alpha: int = 255) -> tuple[int, int, int, int]:
     h = hex_color.lstrip("#")
     return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), alpha)
+
+
+def set_layout(cfg) -> None:
+    """Use the panel width the user set (by the corner in VR). Text and buttons keep their size:
+    a wider panel spreads them out and shows more in a line."""
+    global W
+    try:
+        W = max(W_BASE, min(W_MAX, int(cfg.get("layout_w", W_BASE))))
+    except (TypeError, ValueError):
+        W = W_BASE
+
+
+def extra_height(cfg, natural: int) -> int:
+    """How much taller than its content the user made the panel, px."""
+    try:
+        return max(0, int(cfg.get("layout_h", 0)) - natural)
+    except (TypeError, ValueError):
+        return 0
 
 
 def panel_card(cv, box, radius=CARD_R, outline=EDGE, width=1):
@@ -265,14 +285,16 @@ def _badge(cv, cx, cy, r, lk, icon_size):
         paste_icon(cv, lk.icon, cx, cy, icon_size, rgb(lk.light))
 
 
-def _detail(cv, lk, y, notch_x):
-    """Selected tracker: badge, name and state, temperature and charge, warm-up bar."""
+def _detail(cv, lk, y, notch_x, extra=0):
+    """Selected tracker: badge, name and state, temperature and charge, warm-up bar.
+    ``extra``: the panel was made taller — the card grows, its content stays in the middle."""
     h = 18 + 46 + 14 + 8 + 18
     x0, x1 = PAD, W - PAD
     color = rgb(lk.color)
-    panel_card(cv, (x0, y, x1, y + h), radius=24)
+    panel_card(cv, (x0, y, x1, y + h + extra), radius=24)
     if notch_x is not None:
         cv.poly([(notch_x - 9, y + 1), (notch_x + 9, y + 1), (notch_x, y - 9)], color)
+    y += extra // 2
     cy = y + 18 + 23
     _badge(cv, x0 + 24 + 23, cy, 23, lk, 24)
     tx = x0 + 24 + 46 + 14
@@ -300,21 +322,28 @@ def _detail(cv, lk, y, notch_x):
     if lk.p > 0:
         cv.rr((x0 + 24, by, x0 + 24 + max(8, (bar_x1 - x0 - 24) * lk.p), by + 8), 4, fill=color)
     cv.text((x1 - 24, by + 4), lk.progress, font(14, "numeric"), COL["muted"], anchor="rm")
-    return h
+    return h + extra
 
 
-def _grid(cv, looks, y, picked, locked, regions):
-    """All trackers: four per line, ring of progress around the body icon, name and value."""
-    cols = 4
-    lines = (len(looks) + cols - 1) // cols
+def grid_cols(width=None) -> int:
+    """Four trackers in a line on the standard panel, up to six on a wide one."""
+    return max(4, min(6, int(((width or W) - 2 * PAD - 24) // 160)))
+
+
+def _grid(cv, looks, y, picked, locked, regions, extra=0):
+    """All trackers in lines (4–6 per line by width), ring of progress around the body icon, name and value.
+    ``extra``: the panel was made taller — the lines spread out evenly."""
+    cols = grid_cols()
+    lines = max(1, (len(looks) + cols - 1) // cols)
     cell_h = 12 + 68 + 6 + 20 + 6 + 18 + 10
     h = 12 + lines * cell_h + (lines - 1) * 4 + 12
     x0, x1 = PAD, W - PAD
-    panel_card(cv, (x0, y, x1, y + h))
-    cell_w = (x1 - x0 - 24 - 3 * 4) / cols
+    panel_card(cv, (x0, y, x1, y + h + extra))
+    gap = 4 + extra / (lines + 1)
+    cell_w = (x1 - x0 - 24 - (cols - 1) * 4) / cols
     for i, lk in enumerate(looks):
         cx0 = x0 + 12 + (i % cols) * (cell_w + 4)
-        cy0 = y + 12 + (i // cols) * (cell_h + 4)
+        cy0 = y + 12 + (gap - 4) + (i // cols) * (cell_h + gap)
         if i == picked:
             cv.rr((cx0, cy0, cx0 + cell_w, cy0 + cell_h), 20, fill=(255, 255, 255, 15))
         cx, cy = cx0 + cell_w / 2, cy0 + 12 + 34
@@ -339,7 +368,7 @@ def _grid(cv, looks, y, picked, locked, regions):
         )
         if not locked:
             regions.append(((int(cx0), int(cy0), int(cx0 + cell_w), int(cy0 + cell_h)), f"pick:{i}"))
-    return h
+    return h + extra
 
 
 EMPTY = {
@@ -358,13 +387,13 @@ EMPTY = {
 }
 
 
-def _empty(cv, y, kind, hover, regions, locked):
+def _empty(cv, y, kind, hover, regions, locked, extra=0):
     h = 22 + 64 + 22
     x0, x1 = PAD, W - PAD
     title, text, color, button = EMPTY[kind]
-    panel_card(cv, (x0, y, x1, y + h), radius=24)
+    panel_card(cv, (x0, y, x1, y + h + extra), radius=24)
     c = rgb(color)
-    cy = y + h / 2
+    cy = y + (h + extra) / 2
     cv.circle(x0 + 24 + 32, cy, 32, fill=with_alpha(c, 41))
     paste_ui(cv, "warning" if kind == "noserver" else "power", x0 + 24 + 32, cy, 28, c)
     tx = x0 + 24 + 64 + 20
@@ -379,7 +408,7 @@ def _empty(cv, y, kind, hover, regions, locked):
         cv.text(((box[0] + box[2]) / 2, cy), button, font(16, "bold"), INK_DARK, anchor="mm")
         if not locked:
             regions.append((tuple(int(v) for v in box), "reconnect"))
-    return h
+    return h + extra
 
 
 # ---------------------------------------------------------------- alert and actions
@@ -546,6 +575,7 @@ def render(
     """Draw the main page. ``ui``: picked, open, alert, hint, reset (the last pressed reset button)."""
     ui = dict(ui or {})
     now = now or time.time()
+    set_layout(cfg)
     rows = list(rows)
     looks, live = looks_for(rows, connected, cfg)
     link = "ok" if live else ("noserver" if not connected else "notrackers")
@@ -562,19 +592,21 @@ def render(
         body_h = _detail(probe, looks[ui["picked"]], 0, None) + 9
     bottom_h = measure_bottom(looks, warns, live, cfg, ui, reset, now)
     H = PAD + HEADER_H + GAP + body_h + bottom_h + PAD
+    extra = extra_height(cfg, H)  # a panel made taller by its corner: the middle card grows
+    H += extra
 
     cv = panel_canvas(cfg, H)
     regions: list = []
     strip = draw_header(cv, looks, live, paused, cfg, ui, now, hover, flash, locked, regions, open_)
     y = PAD + HEADER_H + GAP
     if not live:
-        y += _empty(cv, y, link, hover, regions, locked)
+        y += _empty(cv, y, link, hover, regions, locked, extra)
     elif open_:
-        y += _grid(cv, looks, y, ui["picked"], locked, regions)
+        y += _grid(cv, looks, y, ui["picked"], locked, regions, extra)
     else:
         step = (strip[1] - strip[0]) / len(looks)
         y += 9
-        y += _detail(cv, looks[ui["picked"]], y, strip[0] + step * (ui["picked"] + 0.5))
+        y += _detail(cv, looks[ui["picked"]], y, strip[0] + step * (ui["picked"] + 0.5), extra)
     bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, flash, locked, regions)
     if locked:  # only the lock answers while the panel is locked
         regions = [r for r in regions if r[1] == "lock"]

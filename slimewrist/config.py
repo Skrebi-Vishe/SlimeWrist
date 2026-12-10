@@ -17,6 +17,8 @@ DEFAULTS: dict[str, Any] = {
     "button": "menu",
     "wrist_angle": 55,
     "width_m": 0.12,
+    "layout_w": 700,  # panel layout width, px: 700 is the standard panel, wider gives more room
+    "layout_h": 0,  # minimum panel height, px; 0 = as tall as the content needs
     "offset": {  # back of the wrist, like a watch
         "left": {"pos": [-0.035, -0.01, 0.16], "rot": [0, 90, 180]},
         "right": {"pos": [0.035, -0.01, 0.16], "rot": [0, -90, 180]},
@@ -77,6 +79,8 @@ NUMBERS = {  # key: (minimum, maximum, integer?)
     "shift_cm": (-15, 15, True),
     "tilt_deg": (-60, 60, True),
     "ray_pitch": (-90, 90, True),
+    "layout_w": (700, 1100, True),
+    "layout_h": (0, 1400, True),
 }
 BOOLS = ("poke", "ray", "laser", "clock", "vr_compact", "notify", "tray")
 OLD_OFFSETS = {  # first version's default position (palm side) — replaced with the new one
@@ -91,6 +95,26 @@ def _vec3(v):
         and len(v) == 3
         and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in v)
     )
+
+
+def mirror_offset(o: dict) -> dict:
+    """The same panel place on the other hand: the controllers are mirror images across X."""
+    from . import mathx as M
+
+    m = M.from_pose(o["pos"], o["rot"])
+    s = (-1.0, 1.0, 1.0)
+    mm = [[s[i] * m[i][j] * s[j] for j in range(3)] + [s[i] * m[i][3]] for i in range(3)]
+    pos, rot = M.to_pose(mm)
+    return {"pos": [round(v, 4) for v in pos], "rot": [round(v, 2) for v in rot]}
+
+
+def carry_to_hand(data: dict, hand: str) -> None:
+    """Switching hands keeps the panel where it was, mirrored: both «как часы» and «на ладони»."""
+    other = "left" if hand == "right" else "right"
+    for key in ("offset", "offset_palm"):
+        places = data.get(key)
+        if isinstance(places, dict) and isinstance(places.get(other), dict):
+            places[hand] = mirror_offset(places[other])
 
 
 def offset_key(cfg) -> str:

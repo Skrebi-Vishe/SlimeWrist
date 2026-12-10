@@ -402,7 +402,11 @@ class VrLoop:
             self.disconnect(root)
             return
         if press:
-            panel.press(press, hide_cb=ov.hide_by_user, regions=getattr(ov, "presented_regions", None))
+            bid = panel.press(press, hide_cb=ov.hide_by_user, regions=getattr(ov, "presented_regions", None))
+            if bid and (bid.startswith(("set:", "tog:", "step:")) or bid == "move_reset"):
+                # config.save() marks its own write as seen, so the reload never fires for a VR
+                # press: apply here, or size, shift, tilt and hand change only after a restart
+                self.on_config()
         self._draw_if_due(now, ov)
         if hasattr(ov, "update_notifications"):
             ov.update_notifications(getattr(panel, "last_rows", ()))
@@ -423,13 +427,20 @@ class VrLoop:
 
     def _draw_if_due(self, now, ov):
         panel = self.panel
+        if getattr(ov, "layout_changed", False):  # the corner was pulled: draw at the new size
+            ov.layout_changed = False
+            panel.content_key = None
+            panel.urgent = True
         recover_frame = bool(getattr(ov, "needs_frame", lambda: False)())
         if panel.urgent or recover_frame or now >= self.next_draw:
             # A hidden panel updates less often; once shown, state and temperature
             # stay responsive. The OpenVR queue keeps only the latest frame.
             panel.data_interval = 1.0 if ov.visible else 3.0
+            pressed = panel.urgent and not recover_frame
             image = panel.draw(force=recover_frame, compose=False)
             if image is not None:
+                if pressed and ov.visible and hasattr(ov, "fade_next_image"):
+                    ov.fade_next_image()  # a press: the new picture fades in, as in the design
                 self.upload(image)
             self.next_draw = now + (0.7 if ov.visible else 3.0)
 
