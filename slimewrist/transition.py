@@ -10,7 +10,10 @@ finished old and new pictures (cheap: crops, pastes and one blend per frame):
   rides on the panel's lower edge;
 * the old picture fades out under the new one (opacity 0.35 s);
 * opening the grid: tiles come in as a wave — each one rises 14 px, grows from 85 % and
-  fades in, starting ``0.12 + n·0.04`` s after the press (the design's per-tile delay).
+  fades in, starting ``0.12 + n·0.04`` s after the press (the design's per-tile delay);
+  history and summary rows do the same with their own delays (``wave``);
+* opening and closing the grid: the header's pillars leave upwards (−10 px, 96 %, fading)
+  while «Все трекеры» rises 10 px into place, and back (``header``).
 """
 
 from __future__ import annotations
@@ -75,6 +78,38 @@ EASE = _bezier(0.2, 0.8, 0.2, 1.0)  # the design's main curve
 EASE_CSS = _bezier(0.25, 0.1, 0.25, 1.0)  # CSS «ease», for opacity
 
 
+CAPS_UP, CAPS_SCALE, TITLE_DOWN = -10, 0.96, 10  # hidden states of the pillars and of the title
+
+
+def _feather(size, edge=6):
+    """A mask that fades the last ``edge`` px of a crop, so a moved crop has no visible seam."""
+    from PIL import ImageDraw, ImageFilter
+
+    w, h = size
+    m = Image.new("L", size, 0)
+    ImageDraw.Draw(m).rectangle((edge, edge, w - 1 - edge, h - 1 - edge), fill=255)
+    return m.filter(ImageFilter.GaussianBlur(edge / 2))
+
+
+def _put(out, crop, mask, xy, op, dy, s):
+    """``crop`` at ``xy`` with opacity ``op``, moved ``dy`` px and scaled ``s`` about its centre."""
+    if op <= 0.004:
+        return
+    w, h = crop.size
+    im, mk = crop, mask
+    if abs(s - 1) > 0.002:
+        tw, th = max(1, round(w * s)), max(1, round(h * s))
+        im, mk = (
+            crop.resize((tw, th), Image.Resampling.BILINEAR),
+            mask.resize((tw, th), Image.Resampling.BILINEAR),
+        )
+    if op < 1:
+        mk = mk.point(lambda v, op=op: int(v * op))
+    x = round(xy[0] + (w - im.width) / 2)
+    y = round(xy[1] + (h - im.height) / 2 + dy)
+    out.paste(im, (x, y), mk)
+
+
 def _layer(img, head, split, height):
     """``img`` laid out at ``height``: header on top, the bottom block at the lower edge, the
     middle clipped (closing) or continued with its last background row (opening)."""
@@ -98,7 +133,20 @@ class Transition:
     """Frames between two finished panel pictures; ``frame(now)`` until ``done``."""
 
     def __init__(
-        self, old, old_split, new, new_split, head, ghost=None, tiles=(), start=None, plain=None, rings=()
+        self,
+        old,
+        old_split,
+        new,
+        new_split,
+        head,
+        ghost=None,
+        tiles=(),
+        start=None,
+        plain=None,
+        rings=(),
+        header=None,
+        wave=(),
+        swap=None,
     ):
         self.old, self.new = old.convert("RGBA"), new.convert("RGBA")
         self.old_split, self.new_split, self.head = old_split, new_split, head
@@ -111,11 +159,34 @@ class Transition:
             ring = ring_of.get(tuple(box)) if plain is not None else None
             if ring:  # centre relative to the tile
                 ring = ((ring[0][0] - x0, ring[0][1] - y0), ring[1], ring[2])
+            n = len(self.tiles)
             self.tiles.append(
-                (box, src.crop((x0, y0, x1, y1)) if ring else self.new.crop((x0, y0, x1, y1)), ring)
+                (
+                    box,
+                    src.crop((x0, y0, x1, y1)) if ring else self.new.crop((x0, y0, x1, y1)),
+                    ring,
+                    TILE_DELAY + TILE_STEP * n,
+                    14,
+                    0.85,
+                )
             )
+        for box, delay, dy, s0 in wave:  # rows of a page that come in one after another
+            x0, y0, x1, y1 = box
+            self.tiles.append(((x0, y0, x1, y1), self.new.crop((x0, y0, x1, y1)), None, delay, dy, s0))
+        self.header = None
+        if header is not None:  # (picture without the pillars/title, their box, opening?)
+            bg, box, opening = header
+            box = tuple(int(v) for v in box)
+            if box[2] > box[0] and box[3] > box[1]:
+                old_c, new_c = self.old.crop(box), self.new.crop(box)
+                caps, title = (old_c, new_c) if opening else (new_c, old_c)
+                self.header = (bg.convert("RGBA").crop(box), box, caps, title, opening, _feather(old_c.size))
+        # «Свернуть»: the panel gives way to the pill (or back) — the design's panel hide
+        # (opacity, scale .92, 12 px up) and pill show (opacity, scale .9 → 1); ``swap`` = "to_pill"
+        # or "from_pill". Both sit centred: the overlay is placed by its centre.
+        self.swap = swap
         self.start = time.monotonic() if start is None else start
-        last = TILE_DELAY + TILE_STEP * max(0, len(self.tiles) - 1) + max(TILE_S, RING_S) if self.tiles else 0
+        last = max((d + max(TILE_S, RING_S) for _b, _c, _r, d, _dy, _s in self.tiles), default=0)
         self.duration = max(HEIGHT_S, FADE_S, last)
         self.done = False
 
@@ -124,38 +195,81 @@ class Transition:
         if t >= self.duration or self.old.width != self.new.width:
             self.done = True
             return self.new
+        if self.swap:
+            return self._swap(t)
         e = EASE(min(1.0, t / HEIGHT_S))
         h = round(self.old.height + (self.new.height - self.old.height) * e)
         a = EASE_CSS(min(1.0, t / FADE_S))
         old = _layer(self.old, self.head, self.old_split, h)
         new = _layer(self.ghost if self.ghost is not None else self.new, self.head, self.new_split, h)
         out = Image.blend(old, new, a)
+        if self.header is not None:
+            self._header(out, t)
         if self.tiles:
             limit = h - (self.new.height - self.new_split)  # tiles stay inside the opening middle
-            for n, ((x0, y0, x1, y1), tile, ring) in enumerate(self.tiles):
-                p = (t - TILE_DELAY - TILE_STEP * n) / TILE_S
+            for (x0, y0, x1, y1), tile, ring, delay, dy, s0 in self.tiles:
+                p = (t - delay) / TILE_S
                 if p <= 0:
                     continue
                 if ring:
-                    q = EASE_CSS(min(1.0, (t - TILE_DELAY - TILE_STEP * n) / RING_S))
+                    q = EASE_CSS(min(1.0, (t - delay) / RING_S))
                     tile = _ring(tile, ring[0], ring[1], ring[2] * q)
                 if p >= 1 and y1 <= limit:
                     out.alpha_composite(tile, (x0, y0))
                     continue
                 k = EASE(min(1.0, p))
-                op = EASE_CSS(min(1.0, (t - TILE_DELAY - TILE_STEP * n) / FADE_S))
-                s = 0.85 + 0.15 * k
+                op = EASE_CSS(min(1.0, (t - delay) / FADE_S))
+                s = s0 + (1 - s0) * k
                 tw, th = max(1, round(tile.width * s)), max(1, round(tile.height * s))
                 im = tile.resize((tw, th), Image.Resampling.BILINEAR)
                 if op < 1:
                     alpha = im.getchannel("A").point(lambda v, op=op: int(v * op))
                     im.putalpha(alpha)
                 px = round((x0 + x1) / 2 - tw / 2)
-                py = round((y0 + y1) / 2 - th / 2 + 14 * (1 - k))
+                py = round((y0 + y1) / 2 - th / 2 + dy * (1 - k))
                 if py + th > limit:  # clip at the moving lower edge
                     keep = limit - py
                     if keep <= 0:
                         continue
                     im = im.crop((0, 0, tw, keep))
                 out.alpha_composite(im, (px, py))
+        return out
+
+    def _header(self, out, t):
+        """The pillars and «Все трекеры» trade places, each with the design's own transition:
+        pillars — opacity .35s ease, transform .45s; title — opacity .35s ease after .1s,
+        transform .45s after .05s (the same delays in both directions, as CSS does)."""
+        bg, box, caps, title, opening, mask = self.header
+        out.paste(bg, box[:2])
+
+        def go(delay, dur, curve):
+            return curve(max(0.0, min(1.0, (t - delay) / dur)))
+
+        # how far each one is towards hidden (1) — opening hides the pillars, closing the title
+        cap_o, cap_m = go(0, 0.35, EASE_CSS), go(0, 0.45, EASE)
+        tit_o, tit_m = go(0.1, 0.35, EASE_CSS), go(0.05, 0.45, EASE)
+        if not opening:
+            cap_o, cap_m = 1 - cap_o, 1 - cap_m
+        else:
+            tit_o, tit_m = 1 - tit_o, 1 - tit_m
+        _put(out, caps, mask, box[:2], 1 - cap_o, CAPS_UP * cap_m, 1 - (1 - CAPS_SCALE) * cap_m)
+        _put(out, title, mask, box[:2], 1 - tit_o, TITLE_DOWN * tit_m, 1)
+
+    def _swap(self, t):
+        w, h = self.new.width, max(self.old.height, self.new.height)
+        out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        fade, move = EASE_CSS(min(1.0, t / FADE_S)), EASE(min(1.0, t / 0.45))
+        panel, pill = (self.old, self.new) if self.swap == "to_pill" else (self.new, self.old)
+        gone = (fade, move) if self.swap == "to_pill" else (1 - fade, 1 - move)  # how hidden the panel is
+        for img, op, s, dy in (
+            (panel, 1 - gone[0], 1 - 0.08 * gone[1], -12 * gone[1]),
+            (pill, gone[0], 0.9 + 0.1 * gone[1], 0.0),
+        ):
+            if op <= 0.004:
+                continue
+            tw, th = max(1, round(img.width * s)), max(1, round(img.height * s))
+            im = img.resize((tw, th), Image.Resampling.BILINEAR) if (tw, th) != img.size else img.copy()
+            if op < 1:
+                im.putalpha(im.getchannel("A").point(lambda v, op=op: int(v * op)))
+            out.alpha_composite(im, ((w - tw) // 2, round((h - th) / 2 + dy)))
         return out

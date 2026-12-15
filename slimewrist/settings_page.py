@@ -11,14 +11,19 @@ from __future__ import annotations
 import re
 import time
 
-from . import theme
+from . import motion, theme
 from . import wrist_panel as wp
 from .config import carry_to_hand
 from .i18n import tr
+from .motion import MOTION
 from .panel import COL, font, paste_icon, paste_ui, with_alpha
 from .settings_spec import fmt
 from .settings_spec import row as spec_row
+from .transition import EASE
 from .wrist_panel import GAP, HEADER_H, PAD, rgb
+
+# rows that come in as a wave when their page opens: (box, delay s, rise px, start scale)
+WAVE: list = []
 
 INK_DARK = (14, 22, 33, 255)
 ACCENT = rgb(theme.ACCENT)
@@ -259,8 +264,11 @@ def _row(cv, cfg, row, x0, x1, y, hover, flash, regions, live):
     elif kind == "toggle":
         on = bool(value)
         track = (right - 68, mid - 19, right, mid + 19)
-        cv.rr(track, 19, fill=ACCENT if on else rgb("#3A4558"))
-        knob_x = track[2] - 4 - 15 if on else track[0] + 4 + 15
+        # design: the track's colour in .25s ease, the knob slides in .25s on the main curve
+        tc = MOTION.value(f"track:{key}", tuple(ACCENT if on else rgb("#3A4558")), 0.25)
+        cv.rr(track, 19, fill=tuple(int(v) for v in tc))
+        k = MOTION.value(f"knob:{key}", 1.0 if on else 0.0, 0.25, EASE)
+        knob_x = track[0] + 4 + 15 + (track[2] - track[0] - 8 - 30) * k
         cv.circle(knob_x, mid, 15, fill=rgb(theme.WHITE))
         if live:
             regions.append(((int(x0), int(y + 4), int(x1), int(y + ROW_H - 4)), f"tog:{key}"))
@@ -461,8 +469,11 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
         on = bool(cfg.get("notify", True))
         tmid = top + 16 + 14
         track = (ix1 - 4 - 60, tmid - 17, ix1 - 4, tmid + 17)
-        cv.rr(track, 17, fill=ACCENT if on else rgb("#3A4558"))
-        cv.circle(track[2] - 4 - 13 if on else track[0] + 4 + 13, tmid, 13, fill=rgb(theme.WHITE))
+        # design: background .2s ease, knob left .2s ease
+        tc = MOTION.value("track:notify", tuple(ACCENT if on else rgb("#3A4558")), 0.2)
+        cv.rr(track, 17, fill=tuple(int(v) for v in tc))
+        k = MOTION.value("knob:notify", 1.0 if on else 0.0, 0.2)
+        cv.circle(track[0] + 4 + 13 + (track[2] - track[0] - 8 - 26) * k, tmid, 13, fill=rgb(theme.WHITE))
         cv.text(
             (track[0] - 12, tmid),
             tr("Показывать") if on else tr("Выключены"),
@@ -593,8 +604,10 @@ def render_sleep(cfg, hover=None, flash=None, now=None, state=((), True, False, 
         wp.panel_card(cv, (x0, top, x1, top + card_h + extra))
         purple = rgb(theme.PURPLE)
         cy = top + 18 + 32
-        cv.circle(x0 + 24 + 32, cy, 32, fill=with_alpha(purple, 41))
-        paste_ui(cv, "help_clock", x0 + 24 + 32, cy, 28, purple)
+        motion.pulse((x0 + 24, cy - 32, x0 + 24 + 64, cy + 32), 3.0)  # design: slAnim, vrpulse 3s
+        k = 0.45 if motion.DIM else 1.0
+        cv.circle(x0 + 24 + 32, cy, 32, fill=with_alpha(purple, int(41 * k)))
+        paste_ui(cv, "help_clock", x0 + 24 + 32, cy, 28, with_alpha(purple, int(255 * k)))
         tx = x0 + 24 + 64 + 20
         cv.text((tx, cy - 14), tr("Режим сна"), font(20, "bold"), COL["ink"], anchor="lm")
         cv.text(
@@ -648,6 +661,11 @@ def render_history(cfg, hover=None, flash=None, now=None, state=((), True, False
         y = top + 18 + 28 + 10
         gx0, gx1 = x0 + 12, x1 - 12
         for n, (t, tone, title, sub) in enumerate(HISTORY):
+            # design: each row rises 10 px and fades in, 0.1 + n·0.05 s after the page opens
+            WAVE.append(((int(gx0), int(y), int(gx1), int(y + ROW_H)), 0.1 + n * 0.05, 10, 1.0))
+            if ui.get("_ghost"):
+                y += ROW_H
+                continue
             if n:
                 cv.line([(gx0, y), (gx1, y)], (255, 255, 255, 18), 1)
             mid = y + ROW_H / 2
@@ -710,6 +728,12 @@ def render_summary(cfg, hover=None, flash=None, now=None, state=((), True, False
             tw = (gx1 - gx0 - 8 * (n - 1)) / n
             for k, (name, pct) in enumerate(charge):
                 bx = gx0 + k * (tw + 8)
+                # design: translateY(10px) scale(.96) → none, 0.12 + n·0.06 s
+                WAVE.append(
+                    ((int(bx), int(y), int(bx + tw) + 1, int(y + TILE) + 1), 0.12 + k * 0.06, 10, 0.96)
+                )
+                if ui.get("_ghost"):
+                    continue
                 cv.rr((bx, y, bx + tw, y + TILE), 16, fill=(0, 0, 0, 56))
                 cv.text(
                     (bx + 14, y + 20), cv.fit(name, font(13), tw - 28), font(13), COL["muted"], anchor="lm"
@@ -725,7 +749,13 @@ def render_summary(cfg, hover=None, flash=None, now=None, state=((), True, False
             (gx0 + 4, y + LABEL / 2 + 2), tr("Что сбоило"), font(13, "semibold"), COL["muted"], anchor="lm"
         )
         y += LABEL
-        for tone, text in issues:
+        for n, (tone, text) in enumerate(issues):
+            WAVE.append(
+                ((int(gx0), int(y), int(gx1) + 1, int(y + 48) + 1), 0.3 + n * 0.06, 10, 1.0)
+            )  # rows: translateY(10px) only
+            if ui.get("_ghost"):
+                y += 54
+                continue
             cv.rr((gx0, y, gx1, y + 48), 16, fill=(255, 255, 255, 8))
             cv.circle(gx0 + 18, y + 24, 4, fill=rgb(tones.get(tone, theme.RED)))
             cv.text(

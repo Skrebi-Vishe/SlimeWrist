@@ -62,6 +62,36 @@ POSITIONS = {
 }
 SIZES = {"s": 0.26, "m": 0.32, "l": 0.40}  # overlay width in metres
 IMAGE_W, IMAGE_H = 440, 68
+SHOW_S = 6.0  # the design's notice lives 6 s (``ntin``/``ntbar``)
+
+
+def bar_left(t, total=SHOW_S):
+    """``ntbar``: the time bar is full until 5 %, then shrinks linearly to nothing at 92 %."""
+    a, b = 0.05 * total, 0.92 * total
+    return 1.0 if t <= a else 0.0 if t >= b else 1 - (t - a) / (b - a)
+
+
+def with_bar(card, color, left):
+    """The notice with its time bar: 3 px at the bottom (6 px up, 14 px in), the notice's colour
+    over a faint track, shrinking from the right as time runs out."""
+    from PIL import ImageDraw
+
+    s = card.width / IMAGE_W  # the card is supersampled
+    from PIL import Image
+
+    out = card.copy()
+    layer = Image.new("RGBA", card.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    x0, x1 = 14 * s, (IMAGE_W - 14) * s
+    y1 = (IMAGE_H - 6) * s
+    y0 = y1 - 3 * s
+    d.rounded_rectangle((x0, y0, x1, y1), radius=1.5 * s, fill=(255, 255, 255, 15))
+    if left > 0.002:
+        d.rounded_rectangle(
+            (x0, y0, x0 + max(3 * s, (x1 - x0) * left), y1), radius=1.5 * s, fill=tuple(color[:3]) + (255,)
+        )
+    out.alpha_composite(layer)
+    return out
 
 
 @dataclass(frozen=True)

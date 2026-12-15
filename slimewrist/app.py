@@ -6,7 +6,7 @@ import os
 import sys
 import time
 
-from . import log, settings_page, wrist_panel
+from . import log, motion, settings_page, wrist_panel
 from .config import Config
 from .i18n import tr
 from .model import Model
@@ -29,6 +29,14 @@ class Panel:
     """Shared by VR and the PC window: data, drawing and presses."""
 
     anim = None  # 2.0: the running transition (see ``transition``)
+    # the design's own motion between pictures (see ``motion``); class defaults for demo panels
+    tween = False  # a property (fill, glow, knob…) is still moving: draw every frame
+    endless = None  # pulses and spins over the finished picture
+    press_fx = None  # (box, start, the button before the press): .vr-btn:active
+    spin_from = 0.0  # reconnect pressed: its icon turns for 2 s
+    wave: list = []
+    next_frame = 0.0
+    _pulse_start = 0.0
     base_split = 0
     _struct = None
 
@@ -68,6 +76,7 @@ class Panel:
         self._last_event = ""
         self.last_rows = ()
         self.last_warns = ()
+        self._pulse_start = time.monotonic()
 
     def draw(self, hover_xy=None, force=False, compose=True):
         """Draw if anything changed; return the image or None.
@@ -103,10 +112,36 @@ class Panel:
             )
             self.content_key = ckey
             self.base_time, self.urgent = now, False
+            if self.tween and self.press_fx is not None:  # its parts move themselves: no cross-fade
+                self.press_fx = self.press_fx[:2] + (None,)
+            self.last_key = None
+            if self.anim is not None:  # the transition's first frame, not the finished picture
+                return self.anim.frame()
+        elif self.tween and self.base is not None:  # a property is moving: the next frame of it
+            self._render((rows, connected, paused, locked, warns, reset, self.ui), now)
             self.last_key = None
         elif force and self.base is not None:
             self.last_key = None
+        mono = time.monotonic()
+        if (self.endless or self.press_fx) and mono >= self.next_frame:
+            self.next_frame = mono + 1 / 30  # pulses and spins: 30 frames a second is plenty
+            self.last_key = None
         return self._compose(hover_xy, force, compose)
+
+    @property
+    def moving(self):
+        """Frames are due: a transition, a moving property, a pulse or spin, or a press."""
+        if self.press_fx and time.monotonic() - self.press_fx[1] > motion.PRESS_IN + motion.PRESS_OUT:
+            self.press_fx = None
+        return bool(self.anim is not None or self.tween or self.endless or self.press_fx)
+
+    def _frame(self):
+        """The picture to show now: the base with this moment's pulses, spins and press."""
+        img = self.endless.frame() if self.endless else self.base
+        fx = self.press_fx
+        if fx is not None and img is not None:
+            img = motion.press_frame(img, fx[0], time.monotonic() - fx[1], fx[2])
+        return img
 
     def _content_key(self, rows, warns, connected, paused, reset, now, locked):
         """Everything the picture depends on, except hover and flash (laid over it later).
@@ -155,7 +190,7 @@ class Panel:
                 tuple(sorted(self.ui.items())),
                 self.cfg.get("vr_panel", "collapsed"),
             )
-        ckey += (self.v2.digest(), len(self.v2.history))
+        ckey += (self.v2.digest(), len(self.v2.history), time.monotonic() < self.spin_from + 2)
         ckey += (
             bool(getattr(self.cfg, 'gpu_material', False)),
             int(getattr(self.cfg, '_ambient_revision', 0)),
@@ -212,14 +247,44 @@ class Panel:
         if old is None or old_struct is None or struct == old_struct or not self.urgent:
             return
         new, new_split = self.base, self.base_split
+        if struct[:3] == old_struct[:3] and new.height == old.height:
+            return  # another tracker picked: the arrow, glow and bar move by themselves (``motion``)
+        if "pill" in (struct[0], old_struct[0]):  # folding into the pill and back
+            try:
+                self.anim = Transition(
+                    old,
+                    old_split,
+                    new,
+                    new_split,
+                    wrist_panel.HEAD_SPLIT,
+                    swap="to_pill" if struct[0] == "pill" else "from_pill",
+                )
+                self.press_fx = None
+            except Exception as e:
+                self.log(f"Анимация пропущена: {e}")
+                self.anim = None
+            return
+        header = None
+        if struct[0] == old_struct[0] == "main" and struct[2] != old_struct[2] and not self.ui.get("kit"):
+            # the header's pillars give way to «Все трекеры» (and back), each with its own motion
+            saved = self.base, self.regions, self.base_split
+            self._render_raw(state[:6] + (dict(self.ui, _nostrip=True),), now)
+            header = (self.base, wrist_panel.LAST_STRIP, bool(struct[2]))
+            self.base, self.regions, self.base_split = saved
         ghost, tiles, plain, rings = None, (), None, ()
         opening = struct[0] == "main" and struct[2] and not (old_struct[0] == "main" and old_struct[2])
+        wave = list(self.wave) if struct[0] != old_struct[0] else []
+        if wave:  # history and summary rows come in one after another
+            saved = self.base, self.regions, self.base_split
+            self._render_raw(state[:6] + (dict(self.ui, _ghost=True),), now)
+            ghost = self.base
+            self.base, self.regions, self.base_split = saved
         if opening:
             saved = self.base, self.regions, self.base_split
-            self._render(state[:6] + (dict(self.ui, _ghost=True),), now)
+            self._render_raw(state[:6] + (dict(self.ui, _ghost=True),), now)
             ghost = self.base
             wrist_panel.RINGS.clear()
-            self._render(state[:6] + (dict(self.ui, _ghost="noarc"),), now)
+            self._render_raw(state[:6] + (dict(self.ui, _ghost="noarc"),), now)
             plain, rings = self.base, list(wrist_panel.RINGS)
             self.base, self.regions, self.base_split = saved
             tiles = sorted(
@@ -228,18 +293,63 @@ class Panel:
             )
         try:
             self.anim = Transition(
-                old, old_split, new, new_split, wrist_panel.HEAD_SPLIT, ghost, tiles, plain=plain, rings=rings
+                old,
+                old_split,
+                new,
+                new_split,
+                wrist_panel.HEAD_SPLIT,
+                ghost,
+                tiles,
+                plain=plain,
+                rings=rings,
+                header=header,
+                wave=wave,
             )
+            self.press_fx = None  # the whole picture moves: no separate press
         except Exception as e:  # never let an animation break the panel
             self.log(f"Анимация пропущена: {e}")
             self.anim = None
 
     def _render(self, state, now):
+        """Draw the current page into ``self.base`` and its ``self.regions``, with its motion:
+        properties that move (``motion.MOTION``), and pulses and spins drawn by ``_frame``."""
+        if "_motion" not in self.__dict__:
+            self._motion = {}
+        motion.MOTION.props = self._motion  # each panel remembers its own moving values
+        motion.MOTION.begin()
+        motion.clear_endless()
+        settings_page.WAVE.clear()
+        try:
+            self._render_raw(state, now)
+        finally:
+            motion.MOTION.end()
+        self.tween = motion.MOTION.busy()
+        pulses, spins = list(motion.PULSES), list(motion.SPINS)
+        self.wave = list(settings_page.WAVE)
+        self.endless = None
+        if pulses or spins:
+            dim = None
+            if pulses:  # the same picture with the pulsing spots at their faintest
+                saved = self.base, self.regions, self.base_split
+                motion.DIM = True
+                try:
+                    self._render_raw(state, now)
+                finally:
+                    motion.DIM = False
+                dim = self.base
+                self.base, self.regions, self.base_split = saved
+            self.endless = motion.Endless(self.base, dim, pulses, spins, start=self._pulse_start)
+        motion.clear_endless()
+
+    def _render_raw(self, state, now):
         """Draw the current page into ``self.base`` and its button ``self.regions``."""
         rows, connected, paused, locked, warns, reset, _ui = state
         vui = self._view_ui(rows, connected)
-        if _ui.get("_ghost"):
-            vui["_ghost"] = _ui["_ghost"]
+        for k in ("_ghost", "_nostrip"):
+            if _ui.get(k):
+                vui[k] = _ui[k]
+        if time.monotonic() < self.spin_from + 2:
+            vui["_spin"] = self.spin_from
         state = (rows, connected, paused, locked, warns, reset, vui)
         if self.page == "pill":
             alerts = wrist_panel.collect_alerts(list(rows), list(warns), int(self.cfg.get("low_battery", 25)))
@@ -292,15 +402,16 @@ class Panel:
             if ckey == self.last_key and not force:
                 return None
             self.last_key = ckey
-            return self.base
+            return self._frame()
         hover = self.hit(hover_xy)
         key = (ckey, hover, self.flash)
         if key == self.last_key and not force:
             return None
         self.last_key = key
+        frame = self._frame()
         if not hover and not self.flash:
-            return self.base
-        img = self.base.copy()
+            return frame
+        img = frame.copy()
         for box, bid in self.regions:
             if bid == self.flash:
                 highlight(img, box, "flash")
@@ -327,6 +438,9 @@ class Panel:
         if not bid:
             return None
         self.urgent = True
+        box = next((b for b, r in (self.regions if regions is None else regions) if r == bid), None)
+        if box is not None and self.base is not None:  # .vr-btn:active — scale(.97), colour .2s
+            self.press_fx = (box, time.monotonic(), self.base.crop(tuple(int(v) for v in box)))
         try:
             self.do_command(bid, hide_cb)
         except Exception as e:  # e.g. config.json was edited by hand with a bad value
@@ -351,6 +465,7 @@ class Panel:
             self.page = 'main'
         elif bid == 'reconnect':
             c.reconnect()
+            self.spin_from = time.monotonic()  # the icon turns for 2 s, as in the design
             self._last_event = 'Переподключение к SlimeVR'
             self.cfg._last_event = self._last_event
         elif bid == "settings":  # the gear opens the settings and closes them again
@@ -645,7 +760,7 @@ class VrLoop:
             panel.content_key = None
             panel.urgent = True
         recover_frame = bool(getattr(ov, "needs_frame", lambda: False)())
-        if panel.animating:  # a transition: the next in-between frame as soon as SteamVR took the last
+        if panel.animating or (panel.moving and ov.visible):  # next frame as soon as SteamVR took the last
             if getattr(ov, "pending_image", None) is None:
                 image = panel.draw(compose=False)
                 if image is not None:
@@ -658,7 +773,7 @@ class VrLoop:
             pressed = panel.urgent and not recover_frame
             image = panel.draw(force=recover_frame, compose=False)
             if image is not None:
-                if pressed and ov.visible and not panel.animating and hasattr(ov, "fade_next_image"):
+                if pressed and ov.visible and not panel.moving and hasattr(ov, "fade_next_image"):
                     ov.fade_next_image()  # a press: the new picture fades in, as in the design
                 self.upload(image)
             self.next_draw = now + (0.7 if ov.visible else 3.0)

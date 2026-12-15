@@ -18,10 +18,12 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from . import theme
+from . import motion, theme
 from .i18n import core, forms, tk, tr
 from .looks import TONE, Look, alerts_for, minutes_up, warnings_count
+from .motion import MOTION
 from .panel import COL, Canvas, background_alpha, draw_background, font, paste_icon, paste_ui, with_alpha
+from .transition import EASE
 
 if TYPE_CHECKING:
     from PIL import Image
@@ -107,6 +109,7 @@ def draw_header(cv, looks, live, paused, cfg, ui, now, hover, flash, locked, reg
     ready = sum(lk.kind == "ready" for lk in looks)
     online = sum(lk.kind != "off" for lk in looks) if live else 0
     col = _clock_column(cv, x0, mid, looks, live, paused, cfg, ui, now, ready, online)
+    global LAST_STRIP
 
     icons_x = x1 - 12 - (2 * ICON_BTN + 4)
     div2 = icons_x - 12
@@ -115,7 +118,11 @@ def draw_header(cv, looks, live, paused, cfg, ui, now, hover, flash, locked, reg
     strip_x0 = x0 + col + 13
     strip_x1 = (toggle_x - 12) if expandable else (div2 - 12)
     cv.line([(div2, mid - 32), (div2, mid + 32)], (255, 255, 255, 31), 1)
-    _tracker_strip(cv, looks, live, ui, locked, regions, open_, strip_x0, strip_x1, y0, mid, ready, online)
+    LAST_STRIP = (int(strip_x0), int(y0 + 2), int(strip_x1), int(y0 + HEADER_H - 2))
+    if not ui.get("_nostrip"):  # a transition draws the pillars and the title itself
+        _tracker_strip(
+            cv, looks, live, ui, locked, regions, open_, strip_x0, strip_x1, y0, mid, ready, online
+        )
     if expandable:
         _expand_button(cv, toggle_x, mid, open_, hover, locked, regions)
     _header_controls(cv, icons_x, mid, ui, hover, flash, locked, regions)
@@ -159,7 +166,10 @@ def _clock_column(cv, x0, mid, looks, live, paused, cfg, ui, now, ready, online)
     f_line = font(15)
     need = max(cv.tlen(clock, font(36, "bold")), 13 + cv.tlen(line, f_line)) + 20 + 14
     col = min(max(need, CLOCK_MIN), CLOCK_MAX)
-    cv.circle(x0 + 23.5, mid + 24, 3.5, fill=dot)
+    connecting = bool(ui.get("_spin")) and not live
+    if connecting:  # design: dotAnim — the dot pulses while SlimeVR is being reached
+        motion.pulse((x0 + 19, mid + 19, x0 + 29, mid + 29), 1.0)
+    cv.circle(x0 + 23.5, mid + 24, 3.5, fill=with_alpha(dot, 115) if connecting and motion.DIM else dot)
     cv.text((x0 + 33, mid + 24), cv.fit(line, f_line, col - 47), f_line, COL["muted"], anchor="lm")
     cv.line([(x0 + col, mid - 32), (x0 + col, mid + 32)], (255, 255, 255, 31), 1)
     return col
@@ -182,7 +192,7 @@ def _tracker_strip(cv, looks, live, ui, locked, regions, open_, strip_x0, strip_
         step = (strip_x1 - strip_x0) / n
         picked = ui.get("picked", 0)
         for i, lk in enumerate(looks):
-            _pillar(cv, strip_x0 + step * (i + 0.5), mid - 12, lk, i == picked and live, live)
+            _pillar(cv, strip_x0 + step * (i + 0.5), mid - 12, lk, i == picked and live, live, key=str(i))
             if not locked and live:
                 regions.append(
                     (
@@ -240,6 +250,9 @@ def _header_controls(cv, icons_x, mid, ui, hover, flash, locked, regions):
             "hide": ui.get("hide_icon", "eye_off"),  # 2.0: «minimize» folds into the pill
             "settings": "sliders",
         }[bid]
+        if bid == "reconnect" and ui.get("_spin") and not dim:  # design: vrspin, accent colour
+            ink = rgb(theme.ACCENT)
+            motion.spin(cx, cy, 14, 0.9, ui.get("_spin"))
         paste_ui(cv, name, cx, cy, 21, ink)
         if not dim:
             regions.append((tuple(int(v) for v in box), bid))
@@ -256,26 +269,38 @@ def _warm_left(lk):
     return 0.0
 
 
-def _pillar(cv, cx, cy, lk, on, live):
-    """28 × 60 pill: fill = progress with a light top, label under it; the picked one has a ring."""
+def _pillar(cv, cx, cy, lk, on, live, key="0"):
+    """28 × 60 pill: fill = progress with a light top, label under it; the picked one has a ring.
+
+    As the design: the fill's height moves in .5s ease, the ring and glow come and go in .3s,
+    a tracker that must lie still pulses its fill (vrpulse 1.4s)."""
     x0, y0, x1, y1 = cx - PILL_W / 2, cy - PILL_H / 2, cx + PILL_W / 2, cy + PILL_H / 2
     color, light = rgb(lk.color), rgb(lk.light)
-    if on:  # design: box-shadow 0 0 14px colour at 45 %
-        cv.glow((x0, y0, x1, y1), PILL_W / 2, with_alpha(color, 115), 14)
+    g = MOTION.value(f"pill:{key}:on", 1.0 if on else 0.0, 0.3)
+    if g > 0.01:  # design: box-shadow 0 0 14px colour at 45 %
+        cv.glow((x0, y0, x1, y1), PILL_W / 2, with_alpha(color, int(115 * g)), 14)
     cv.rr((x0, y0, x1, y1), PILL_W / 2, fill=(255, 255, 255, 18 if live else 12))
-    if lk.kind not in ("off", "none"):
-        h = (PILL_H - 6) * max(lk.p, 0.12)
+    filled = lk.kind not in ("off", "none")
+    p = MOTION.value(f"pill:{key}:p", max(lk.p, 0.12) if filled else 0.0, 0.5)
+    hold = lk.kind == "hold"
+    if p > 0.005:
+        h = (PILL_H - 6) * p
         top = y1 - 3 - h
+        if hold:
+            motion.pulse((x0 + 3, top, x1 - 3, y1 - 3), 1.4)
+            if motion.DIM:
+                color, light = with_alpha(color, 115), with_alpha(light, 115)
         cv.rr((x0 + 3, top, x1 - 3, y1 - 3), min(11, h / 2), fill=color)
         # light top: the design's gradient from the light colour to the main one over the top
         # 40 % of the fill, clipped to the fill's rounded top so it never sticks out at the corners
         radius = min(11, h / 2)  # the fill's top corners
         band = max(h * 0.4, 2 * radius)  # never shorter than its corners, or they would stick out
         cv.rr((x0 + 3, top, x1 - 3, top + band), radius, fill=light, bottom=color)
-    if on:
-        cv.rr((x0, y0, x1, y1), PILL_W / 2, outline=color, width=2)
+    if g > 0.01:
+        cv.rr((x0, y0, x1, y1), PILL_W / 2, outline=with_alpha(rgb(lk.color), int(255 * g)), width=2)
     elif lk.kind == "off":
         cv.rr((x0, y0, x1, y1), PILL_W / 2, outline=with_alpha(color, 153), width=1)
+    color = rgb(lk.color)
     if on:
         ink = (255, 255, 255, 255)
     elif lk.kind == "none":
@@ -304,8 +329,10 @@ def _detail(cv, lk, y, notch_x, extra=0):
     x0, x1 = PAD, W - PAD
     color = rgb(lk.color)
     panel_card(cv, (x0, y, x1, y + h + extra), radius=24)
-    if notch_x is not None:
-        cv.poly([(notch_x - 9, y + 1), (notch_x + 9, y + 1), (notch_x, y - 9)], color)
+    if notch_x is not None:  # design: left .4s main curve, colour .3s
+        nx = MOTION.value("notch:x", notch_x, 0.4, EASE, snap=1.0)
+        nc = tuple(int(v) for v in MOTION.value("notch:c", tuple(color), 0.3))
+        cv.poly([(nx - 9, y + 1), (nx + 9, y + 1), (nx, y - 9)], nc)
     y += extra // 2
     cy = y + 18 + 23
     _badge(cv, x0 + 24 + 23, cy, 23, lk, 24)
@@ -331,8 +358,10 @@ def _detail(cv, lk, y, notch_x, extra=0):
     text_w = cv.tlen(lk.progress, font(14, "numeric"))
     bar_x1 = x1 - 24 - text_w - 12
     cv.rr((x0 + 24, by, bar_x1, by + 8), 4, fill=(255, 255, 255, 20))
-    if lk.p > 0:
-        cv.rr((x0 + 24, by, x0 + 24 + max(8, (bar_x1 - x0 - 24) * lk.p), by + 8), 4, fill=color)
+    bp = MOTION.value("detail:p", lk.p, 0.5)  # design: width .5s ease, background .4s
+    bc = tuple(int(v) for v in MOTION.value("detail:c", tuple(color), 0.4))
+    if bp > 0.002:
+        cv.rr((x0 + 24, by, x0 + 24 + max(8, (bar_x1 - x0 - 24) * bp), by + 8), 4, fill=bc)
     cv.text((x1 - 24, by + 4), lk.progress, font(14, "numeric"), COL["muted"], anchor="rm")
     return h + extra
 
@@ -426,7 +455,7 @@ def _empty(cv, y, kind, hover, regions, locked, extra=0):
 # ---------------------------------------------------------------- alert and actions
 
 
-def _alert(cv, y, text, tone, more, locked, regions, hover):
+def _alert(cv, y, text, tone, more, locked, regions, hover, pulsing=False):
     """One line; calm lines are lower and quieter."""
     bg, bg_a, edge, edge_a, ink, dot = TONE[tone]
     calm = tone == "calm"
@@ -435,7 +464,9 @@ def _alert(cv, y, text, tone, more, locked, regions, hover):
     if not calm:
         cv.rr((x0, y, x1, y + h), 16, fill=rgb(bg, bg_a), outline=rgb(edge, edge_a))
     cy = y + h / 2
-    cv.circle(x0 + 24, cy, 4, fill=rgb(dot))
+    if pulsing:  # design: alertAnim — the dot pulses during a reset countdown (vrpulse 1s)
+        motion.pulse((x0 + 19, cy - 5, x0 + 29, cy + 5), 1.0)
+    cv.circle(x0 + 24, cy, 4, fill=rgb(dot, 115) if pulsing and motion.DIM else rgb(dot))
     right = x1 - 8
     if more:
         f = font(14)
@@ -558,7 +589,9 @@ def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, 
         more = tr("ещё {n} ›", n=len(alerts) - 1) if len(alerts) > 1 else ""
     else:
         text, tone, more = tr("Все трекеры в порядке"), "calm", ""
-    y += GAP + _alert(cv, y + GAP, text, tone, more, locked or not live, regions, hover)
+    y += GAP + _alert(
+        cv, y + GAP, text, tone, more, locked or not live, regions, hover, pulsing=bool(counting)
+    )
     online = sum(lk.kind != "off" for lk in looks) if live else 0
     y += GAP + _actions(
         cv, y + GAP, bool(live and online and not locked), paused, counting, left, hover, flash, regions
@@ -567,6 +600,7 @@ def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, 
 
 
 LAST_BOTTOM = 0  # set by bottom(): top of the alert line and buttons of the last drawn page
+LAST_STRIP = (0, 0, 0, 0)  # the pillars / «Все трекеры» area of the last header (transitions)
 HEAD_SPLIT = PAD + HEADER_H + GAP // 2  # transitions keep everything above this line in place
 
 
@@ -758,8 +792,10 @@ def _cell(cv, item, cx0, cy0, cell_w, cell_h, on, regions, rid, locked, ghost=Fa
         RINGS.append(
             ((int(cx0), int(cy0), int(cx0 + cell_w), int(cy0 + cell_h)), (cx, cy), color, min(1.0, item.p))
         )
-    elif item.p > 0:
-        cv.arc(cx, cy, 31, -90, -90 + 360 * min(1.0, item.p), color, 5)
+    else:  # design: stroke-dasharray .6s ease
+        arc = MOTION.value(f"ring:{rid}", min(1.0, item.p), 0.6)
+        if arc > 0.002:
+            cv.arc(cx, cy, 31, -90, -90 + 360 * arc, color, 5)
     _badge(cv, cx, cy, 24, item, 26)
     cv.text(
         (cx, cy0 + 12 + 68 + 6 + 10),

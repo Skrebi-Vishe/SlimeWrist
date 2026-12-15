@@ -393,26 +393,42 @@ class WristOverlay:
                 mat.m[i][j] = values[i][j]
         self.ov.setOverlayTransformTrackedDeviceRelative(handle, openvr.k_unTrackedDeviceIndex_Hmd, mat)
 
-    def show_notice(self, notice, seconds=6.0):
+    def show_notice(self, notice, seconds=notices.SHOW_S):
         if self.notification is None:
             return
-        self._upload(self.notification, notices.render(notice))
-        self._notice_at = time.monotonic()  # it fades in and rises a little, as in the design
+        self._notice_card = notices.render(notice)
+        self._notice_color = notice.color
+        self._notice_len = seconds
+        self._notice_at = time.monotonic()  # it rises in, waits and sinks away, as in the design
+        self._notice_bar = None
         self._notice_anim(0.0)
         self.ov.showOverlay(self.notification)
         self._notification_until = self._notice_at + seconds
 
-    NOTICE_IN, NOTICE_OUT, NOTICE_RISE = 0.28, 0.3, 0.025  # seconds, seconds, metres
-
     def _notice_anim(self, t, left=None):
-        """Alpha and lift of the notice t seconds after it appeared (left: seconds until it goes)."""
-        e = min(1.0, t / self.NOTICE_IN)
-        e = 1 - (1 - e) ** 3  # ease-out
-        alpha = e
-        if left is not None and left < self.NOTICE_OUT:
-            alpha = min(alpha, max(0.0, left / self.NOTICE_OUT))
-        self.ov.setOverlayAlpha(self.notification, 0.96 * alpha)
-        self._place_notification(-self.NOTICE_RISE * (1 - e))
+        """The design's ``ntin`` over the notice's life (6 s, cubic-bezier(.2,.8,.2,1) per step):
+        0–5 % — fades in rising 18 px; to 92 % — still; to 100 % — fades out sinking 10 px.
+        The time bar (``ntbar``) shrinks linearly from 5 % to 92 %."""
+        from .transition import EASE
+
+        total = getattr(self, "_notice_len", notices.SHOW_S)
+        a, b = 0.05 * total, 0.92 * total
+        if t < a:
+            e = EASE(t / a)
+            alpha, dy = e, 18 * (1 - e)
+        elif t < b:
+            alpha, dy = 1.0, 0.0
+        else:
+            e = EASE(min(1.0, (t - b) / (total - b)))
+            alpha, dy = 1 - e, -10 * e
+        self.ov.setOverlayAlpha(self.notification, 0.97 * alpha)
+        width = notices.SIZES.get(self.cfg.get("notify_size", "m"), notices.SIZES["m"])
+        self._place_notification(-dy * width / notices.IMAGE_W)  # px of the card → metres, up is +y
+        left_bar = round(notices.bar_left(t, total), 3)
+        card = getattr(self, "_notice_card", None)
+        if card is not None and left_bar != getattr(self, "_notice_bar", None):
+            self._notice_bar = left_bar
+            self._upload(self.notification, notices.with_bar(card, self._notice_color, left_bar))
 
     def update_notifications(self, rows):
         """Announce problems that just appeared; hide the notice when its time is up."""
@@ -424,9 +440,9 @@ class WristOverlay:
             self.ov.hideOverlay(self.notification)
             self._notification_until = 0.0
         elif self._notification_until:
-            t, left = now - self._notice_at, self._notification_until - now
-            if t < self.NOTICE_IN + 0.05 or left < self.NOTICE_OUT:
-                self._notice_anim(t, left)
+            if now >= getattr(self, "_notice_next", 0.0):  # 30 frames a second is plenty
+                self._notice_next = now + 1 / 30
+                self._notice_anim(now - self._notice_at)
         if notice and self.cfg.get('notify', True):
             self.show_notice(notice)
             hook = getattr(self, 'on_notice', None)  # 2.0: the session's notice history

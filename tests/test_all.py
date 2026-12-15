@@ -600,6 +600,46 @@ class TestMath(unittest.TestCase):
             self.assertTrue(all(abs(ident[i][j] - (i == j)) < 1e-9 for i in range(3) for j in range(4)))
 
 
+class TestMotion(unittest.TestCase):
+    """The design's transitions and animations (``motion``)."""
+
+    def test_value_moves_to_a_new_target_and_snaps_small_changes(self):
+        from slimewrist.motion import Motion
+
+        m = Motion()
+        m.begin(0.0)
+        self.assertEqual(m.value("x", 0.0, 0.5), 0.0)
+        m.begin(1.0)
+        self.assertEqual(m.value("x", 1.0, 0.5), 0.0)  # starts from where it was
+        m.begin(1.25)
+        mid = m.value("x", 1.0, 0.5)
+        self.assertTrue(0.3 < mid < 1.0, mid)
+        self.assertTrue(m.busy(1.25))
+        m.begin(2.0)
+        self.assertEqual(m.value("x", 1.0, 0.5), 1.0)
+        self.assertFalse(m.busy(2.0))
+        m.begin(3.0)
+        self.assertEqual(m.value("x", 1.01, 0.5), 1.01)  # live data: no animation
+
+    def test_pulse_and_notice_timing(self):
+        from slimewrist import notices
+        from slimewrist.motion import pulse_level
+
+        self.assertAlmostEqual(pulse_level(0.0, 1.4, 0.45), 1.0)
+        self.assertAlmostEqual(pulse_level(0.7, 1.4, 0.45), 0.45)
+        self.assertEqual(notices.bar_left(0.2), 1.0)
+        self.assertEqual(notices.bar_left(5.6), 0.0)
+        self.assertAlmostEqual(notices.bar_left(0.3 + (5.52 - 0.3) / 2), 0.5)
+
+    def test_picking_moves_the_arrow_instead_of_a_transition(self):
+        p = make_panel(FakeCfg(), FakeClient([tracker(1), tracker(2)]))
+        p.draw(force=True)
+        p.press(TestPanel.center(None, p, "pick:1"))
+        p.draw()
+        self.assertIsNone(p.anim)
+        self.assertTrue(p.tween)  # the arrow and the glow slide over
+
+
 class TestPanel(unittest.TestCase):
     def center(self, p, bid):
         for (x0, y0, x1, y1), b in p.regions:
@@ -611,6 +651,7 @@ class TestPanel(unittest.TestCase):
         p = make_panel(FakeCfg(), FakeClient([tracker(1)]))
         a = p.draw(force=True)
         self.assertIsNotNone(a)
+        p.endless = None  # a tracker that must lie still pulses (its own frames); caching is about the rest
         self.assertIsNone(p.draw())  # nothing changed — no redraw
         xy = self.center(p, "yaw")
         h = p.draw(xy)
