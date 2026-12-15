@@ -236,6 +236,7 @@ class Panel:
             bool(self.ui.get("open")),
             self.ui.get("picked"),
             self.ui.get("dev_picked"),
+            bool(self.ui.get("tr_detail")),
         )
 
     def _start_transition(self, old, old_split, old_struct, state, now):
@@ -265,28 +266,30 @@ class Panel:
                 self.anim = None
             return
         header = None
-        if struct[0] == old_struct[0] == "main" and struct[2] != old_struct[2] and not self.ui.get("kit"):
-            # the header's pillars give way to «Все трекеры» (and back), each with its own motion
-            saved = self.base, self.regions, self.base_split
-            self._render_raw(state[:6] + (dict(self.ui, _nostrip=True),), now)
-            header = (self.base, wrist_panel.LAST_STRIP, bool(struct[2]))
-            self.base, self.regions, self.base_split = saved
+        swap_head = (
+            struct[0] == old_struct[0] == "main" and struct[2] != old_struct[2] and not self.ui.get("kit")
+        )
         ghost, tiles, plain, rings = None, (), None, ()
         opening = struct[0] == "main" and struct[2] and not (old_struct[0] == "main" and old_struct[2])
         wave = list(self.wave) if struct[0] != old_struct[0] else []
+        saved = self.base, self.regions, self.base_split
         if wave:  # history and summary rows come in one after another
-            saved = self.base, self.regions, self.base_split
             self._render_raw(state[:6] + (dict(self.ui, _ghost=True),), now)
             ghost = self.base
-            self.base, self.regions, self.base_split = saved
         if opening:
-            saved = self.base, self.regions, self.base_split
-            self._render_raw(state[:6] + (dict(self.ui, _ghost=True),), now)
+            # one drawing serves both: no tiles (they fly in) and no pillars (they leave upwards)
+            self._render_raw(state[:6] + (dict(self.ui, _ghost=True, _nostrip=swap_head),), now)
             ghost = self.base
+            if swap_head:
+                header = (ghost, wrist_panel.LAST_STRIP, True)
             wrist_panel.RINGS.clear()
             self._render_raw(state[:6] + (dict(self.ui, _ghost="noarc"),), now)
             plain, rings = self.base, list(wrist_panel.RINGS)
-            self.base, self.regions, self.base_split = saved
+        elif swap_head:  # closing: the header without pillars or title, as a background
+            self._render_raw(state[:6] + (dict(self.ui, _nostrip=True),), now)
+            header = (self.base, wrist_panel.LAST_STRIP, False)
+        self.base, self.regions, self.base_split = saved
+        if opening:
             tiles = sorted(
                 (box for box, bid in self.regions if bid.startswith(("pick:", "dev:"))),
                 key=lambda b: (b[1], b[0]),
@@ -327,19 +330,32 @@ class Panel:
         pulses, spins = list(motion.PULSES), list(motion.SPINS)
         self.wave = list(settings_page.WAVE)
         self.endless = None
+        if self.tween:
+            pulses = []  # pulses wait while something moves: no second drawing per frame
         if pulses or spins:
-            dim = None
-            if pulses:  # the same picture with the pulsing spots at their faintest
-                saved = self.base, self.regions, self.base_split
-                motion.DIM = True
-                try:
-                    self._render_raw(state, now)
-                finally:
-                    motion.DIM = False
-                dim = self.base
-                self.base, self.regions, self.base_split = saved
-            self.endless = motion.Endless(self.base, dim, pulses, spins, start=self._pulse_start)
+            self.endless = motion.Endless(
+                self.base, self._faded(pulses, state, now), pulses, spins, start=self._pulse_start
+            )
         motion.clear_endless()
+
+    def _faded(self, pulses, state, now):
+        """The pulsing spots at their faintest. Kept while a spot looks the same, so the page
+        is drawn a second time only when a pulsing element itself changed."""
+        cache = self.__dict__.setdefault("_dim_cache", {})
+        crops = {box: self.base.crop(box).tobytes() for box, _p, _l in pulses}
+        if pulses and any(cache.get(box, (None,))[0] != crops[box] for box in crops):
+            saved = self.base, self.regions, self.base_split
+            motion.DIM = True
+            try:
+                self._render_raw(state, now)
+            finally:
+                motion.DIM = False
+            dim = self.base
+            self.base, self.regions, self.base_split = saved
+            cache.clear()
+            for box in crops:
+                cache[box] = (crops[box], dim.crop(box))
+        return lambda box: cache.get(box, (None, None))[1]
 
     def _render_raw(self, state, now):
         """Draw the current page into ``self.base`` and its button ``self.regions``."""
@@ -495,6 +511,7 @@ class Panel:
         elif bid.startswith("dev:"):  # 2.0: a headset, controller or SteamVR tracker
             self.ui["dev_picked"] = bid[4:]
             self.ui["open"] = True
+            self.ui["tr_detail"] = False
         elif bid == "show_panel":
             self.page = "main"
         elif bid in ("sleep_page", "history_page", "summary_page"):
@@ -510,10 +527,17 @@ class Panel:
                 self.ui["dev_picked"] = self._kit_ids[i]
                 self.ui["open"] = False
         elif bid.startswith("pick:"):
+            i = int(bid[5:])
+            open_now = bool(self.ui.get("open")) or self.cfg.get("vr_panel", "collapsed") == "expanded"
+            if open_now:
+                # the grid stays open; the tracker's card opens under it (a second tap closes it),
+                # as a headset's or controller's does
+                same = (
+                    self.ui.get("tr_detail") and self.ui.get("picked") == i and not self.ui.get("dev_picked")
+                )
+                self.ui["tr_detail"] = not same
             self.ui["dev_picked"] = None
-            self.ui["picked"] = int(bid[5:])
-            if self.cfg.get("vr_panel", "collapsed") != "expanded":
-                self.ui["open"] = False
+            self.ui["picked"] = i
         elif bid == "alert":
             self.ui["alert"] = self.ui.get("alert", 0) + 1
             self._pick_alert()
@@ -617,9 +641,9 @@ class VrLoop:
 
     def upload(self, img):
         if self.ov is not None:
-            # in-between frames of a transition carry no buttons: presses wait for the end
-            regions = () if self.panel.animating else self.panel.regions
-            self.ov.set_image(img, regions=regions)
+            # in-between frames carry the buttons of the page they lead to: a press never waits
+            # for an animation (it ends it and acts at once)
+            self.ov.set_image(img, regions=self.panel.regions)
 
     def on_config(self):
         if self.ov is not None:

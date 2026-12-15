@@ -125,7 +125,8 @@ def pulse_level(t, period, low):
 class Endless:
     """Frames of the endless animations over a finished picture (cheap: small patches)."""
 
-    def __init__(self, base, dim, pulses, spins, start=None):
+    def __init__(self, base, faded_of, pulses, spins, start=None):
+        """``faded_of(box)``: that spot of the picture drawn at its faintest (None: no pulse)."""
         self.base = base.convert("RGBA")
         self.pulses = []
         for box, period, low in pulses:
@@ -133,7 +134,9 @@ class Endless:
             if x1 <= x0 or y1 <= y0:
                 continue
             full = self.base.crop(box)
-            faded = dim.convert("RGBA").crop(box) if dim is not None else full
+            faded = faded_of(box)
+            if faded is None or faded.size != full.size:
+                continue
             self.pulses.append((box, period, low, full, faded))
         self.spins = []
         for cx, cy, r, period, t0 in spins:

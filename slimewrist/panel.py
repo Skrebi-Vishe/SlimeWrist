@@ -266,6 +266,25 @@ class Canvas:
         return self.img.resize((self.w, self.h), Image.Resampling.LANCZOS)
 
 
+class DryCanvas(Canvas):
+    """Measures without drawing: text sizes and line breaks work, shapes and text are skipped
+    (used to find a block's height before the page is drawn — it used to be drawn twice)."""
+
+    dry = True
+
+    def _draw(self, box, fn):
+        pass
+
+    def rr(self, *a, **k):
+        pass
+
+    def glow(self, *a, **k):
+        pass
+
+    def text(self, *a, **k):
+        pass
+
+
 _ICON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")
 _ICON_CACHE: dict = {}
 

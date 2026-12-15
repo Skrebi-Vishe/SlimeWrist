@@ -498,6 +498,14 @@ class TestHandMirror(unittest.TestCase):
 
         self.assertEqual(cfg.data["offset"]["right"], mirror_offset(cfg.data["offset"]["left"]))
 
+    def test_a_hand_keeps_its_own_place(self):
+        """A place set on the right hand itself survives switching hands back and forth."""
+        cfg = FakeCfg()
+        own = {"pos": [0.06, -0.02, 0.1], "rot": [5, -80, 170], "own": True}
+        cfg.data["offset"]["right"] = dict(own)
+        self.assertTrue(settings_page.apply(cfg, "set:hand:right"))
+        self.assertEqual(cfg.data["offset"]["right"], own)
+
 
 class TestResizeByCorner(unittest.TestCase):
     """Pulling the corner makes the panel wider and taller while its top-left corner stays put."""

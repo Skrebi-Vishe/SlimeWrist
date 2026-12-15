@@ -129,11 +129,17 @@ def mirror_offset(o: dict) -> dict:
 
 
 def carry_to_hand(data: dict, hand: str) -> None:
-    """Switching hands keeps the panel where it was, mirrored: both «как часы» and «на ладони»."""
+    """Switching hands keeps the panel where it was, mirrored: both «как часы» and «на ладони».
+
+    A place the user set on that hand itself («Переместить рукой», marked ``own``) is kept:
+    controllers are not always exact mirror images, so each hand may need its own place."""
     other = "left" if hand == "right" else "right"
     for key in ("offset", "offset_palm"):
         places = data.get(key)
         if isinstance(places, dict) and isinstance(places.get(other), dict):
+            mine = places.get(hand)
+            if isinstance(mine, dict) and mine.get("own"):
+                continue
             places[hand] = mirror_offset(places[other])
 
 

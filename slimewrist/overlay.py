@@ -256,6 +256,8 @@ class WristOverlay:
             queued = getattr(self, "_aux_queued", {}).pop(handle, None)
             if queued is not None:
                 self._upload(handle, queued)
+            else:
+                self._notice_loaded(handle, succeeded)
             return
         pending = self.pending_image
         if pending is None or self.handles[pending[0]] != handle:
@@ -291,9 +293,13 @@ class WristOverlay:
             elif old != new:
                 self.ov.hideOverlay(self.handles[old])
             self._fade_next = False
-            self.hl_placed.clear()
-            self.set_highlight(None, None)
-            self.preload_highlights(regions)
+            # an animation frame of the same page keeps the hover highlight (it used to blink)
+            same = regions == getattr(self, "_hl_regions", None) and size == getattr(self, "_hl_size", None)
+            if not same:
+                self._hl_regions, self._hl_size = regions, size
+                self.hl_placed.clear()
+                self.set_highlight(None, None)
+                self.preload_highlights(regions)
             elapsed = time.monotonic() - started
             if elapsed > 0.25 and self._slow_images < 5:
                 self._slow_images += 1
@@ -372,16 +378,63 @@ class WristOverlay:
         It does not depend on the wrist panel, so turning the head or the hand never
         moves a notice out of view. Position and size come from the settings.
         """
-        self.notification = self.ov.createOverlay('slimewrist.notification', 'SlimeWrist — уведомления')
-        self.ov.setOverlaySortOrder(self.notification, 20)
-        self.ov.setOverlayInputMethod(self.notification, openvr.VROverlayInputMethod_None)
-        self.ov.setOverlayAlpha(self.notification, 0.96)
+        # two layers, like the panel: a new picture (the time bar moves) is loaded into the
+        # hidden one and shown only when SteamVR has it — re-uploading a visible layer flickers
+        self.notice_h = []
+        for key in ("slimewrist.notification", "slimewrist.notification2"):
+            h = self.ov.createOverlay(key, "SlimeWrist — уведомления")
+            self.ov.setOverlaySortOrder(h, 20)
+            self.ov.setOverlayInputMethod(h, openvr.VROverlayInputMethod_None)
+            self.ov.setOverlayAlpha(h, 0.96)
+            self.notice_h.append(h)
+        self.notification = self.notice_h[0]
+        self._notice_loading = None  # the layer being loaded, and the picture waiting for it
+        self._notice_queued = None
         self._place_notification()
 
-    def _place_notification(self, dy=0.0):
-        handle = getattr(self, 'notification', None)
-        if handle is None:
+    def _notice_handles(self):
+        return list(getattr(self, "notice_h", None) or [self.notification])
+
+    def _notice_push(self, img):
+        """Show ``img`` as the notice without flicker (see ``_make_notification``)."""
+        handles = getattr(self, "notice_h", None)
+        if not handles:  # a single layer (tests, old state)
+            self._upload(self.notification, img)
             return
+        if self._notice_loading is not None:
+            self._notice_queued = img  # only the newest picture matters
+            return
+        idx = 1 - handles.index(self.notification)
+        self._notice_loading = idx
+        self._upload(handles[idx], img)
+
+    def _notice_loaded(self, handle, ok=True):
+        handles = getattr(self, "notice_h", None)
+        if not handles or self._notice_loading is None or handles[self._notice_loading] != handle:
+            return
+        self._notice_loading = None
+        if not ok:  # SteamVR refused it: keep the old picture, try the next one
+            queued, self._notice_queued = self._notice_queued, None
+            if queued is not None:
+                self._notice_push(queued)
+            return
+        old, self.notification = self.notification, handle
+        if self._notification_until:
+            self.ov.showOverlay(handle)
+        self.ov.setOverlaySortOrder(handle, 20)
+        if old != handle:
+            self.ov.hideOverlay(old)
+        queued, self._notice_queued = self._notice_queued, None
+        if queued is not None:
+            self._notice_push(queued)
+
+    def _place_notification(self, dy=0.0):
+        if getattr(self, "notification", None) is None:
+            return
+        for handle in self._notice_handles():
+            self._place_one_notice(handle, dy)
+
+    def _place_one_notice(self, handle, dy):
         x, y = notices.POSITIONS.get(self.cfg.get('notify_pos', 'bottom'), notices.POSITIONS['bottom'])
         y += dy
         width = notices.SIZES.get(self.cfg.get('notify_size', 'm'), notices.SIZES['m'])
@@ -401,9 +454,10 @@ class WristOverlay:
         self._notice_len = seconds
         self._notice_at = time.monotonic()  # it rises in, waits and sinks away, as in the design
         self._notice_bar = None
-        self._notice_anim(0.0)
-        self.ov.showOverlay(self.notification)
         self._notification_until = self._notice_at + seconds
+        self._notice_anim(0.0)  # shown when its picture has loaded (``_notice_loaded``)
+        if not getattr(self, "notice_h", None):
+            self.ov.showOverlay(self.notification)
 
     def _notice_anim(self, t, left=None):
         """The design's ``ntin`` over the notice's life (6 s, cubic-bezier(.2,.8,.2,1) per step):
@@ -421,14 +475,15 @@ class WristOverlay:
         else:
             e = EASE(min(1.0, (t - b) / (total - b)))
             alpha, dy = 1 - e, -10 * e
-        self.ov.setOverlayAlpha(self.notification, 0.97 * alpha)
+        for handle in self._notice_handles():
+            self.ov.setOverlayAlpha(handle, 0.97 * alpha)
         width = notices.SIZES.get(self.cfg.get("notify_size", "m"), notices.SIZES["m"])
         self._place_notification(-dy * width / notices.IMAGE_W)  # px of the card → metres, up is +y
         left_bar = round(notices.bar_left(t, total), 3)
         card = getattr(self, "_notice_card", None)
         if card is not None and left_bar != getattr(self, "_notice_bar", None):
             self._notice_bar = left_bar
-            self._upload(self.notification, notices.with_bar(card, self._notice_color, left_bar))
+            self._notice_push(notices.with_bar(card, self._notice_color, left_bar))
 
     def update_notifications(self, rows):
         """Announce problems that just appeared; hide the notice when its time is up."""
@@ -437,7 +492,8 @@ class WristOverlay:
         if self.notification is None:
             return
         if self._notification_until and now >= self._notification_until:
-            self.ov.hideOverlay(self.notification)
+            for handle in self._notice_handles():
+                self.ov.hideOverlay(handle)
             self._notification_until = 0.0
         elif self._notification_until:
             if now >= getattr(self, "_notice_next", 0.0):  # 30 frames a second is plenty
@@ -845,10 +901,10 @@ class WristOverlay:
         h = "left" if self.cfg.get("hand", "left") == "left" else "right"
         pos, rot = M.to_pose(rel)
         places = self.cfg.data[offset_key(self.cfg)]
-        places[h] = {"pos": [round(v, 4) for v in pos], "rot": [round(v, 2) for v in rot]}
-        places["right" if h == "left" else "left"] = mirror_offset(
-            places[h]
-        )  # the same place on the other hand
+        places[h] = {"pos": [round(v, 4) for v in pos], "rot": [round(v, 2) for v in rot], "own": True}
+        other = "right" if h == "left" else "left"
+        if not (isinstance(places.get(other), dict) and places[other].get("own")):
+            places[other] = mirror_offset(places[h])  # the same place on the other hand, until set there
         self.cfg.data["shift_cm"] = 0  # shift and tilt are already part of the new pose
         self.cfg.data["tilt_deg"] = 0
         self.cfg.save()
@@ -1017,7 +1073,7 @@ class WristOverlay:
         # highlight overlays at 90 Hz. Only panels and outstanding uploads.
         handles = list(self.handles) + list(self._raw_buffers)
         if getattr(self, 'notification', None) is not None:
-            handles.append(self.notification)
+            handles += self._notice_handles()
         handles += [h for h, files in getattr(self, '_file_uploads', {}).items() if files]
         for h in dict.fromkeys(handles):
             while self.ov.pollNextOverlayEvent(h, ev)[0]:
@@ -1086,7 +1142,8 @@ class WristOverlay:
         self._raw_buffers.clear()
         self._aux_queued.clear()
         try:
-            for h in (self.cursor, self.beam, self.notification, *self.hl_pool.values(), *self.handles):
+            notes = getattr(self, "notice_h", None) or [self.notification]
+            for h in (self.cursor, self.beam, *notes, *self.hl_pool.values(), *self.handles):
                 if h is not None:
                     try:
                         self.ov.destroyOverlay(h)

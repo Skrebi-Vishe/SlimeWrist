@@ -22,7 +22,17 @@ from . import motion, theme
 from .i18n import core, forms, tk, tr
 from .looks import TONE, Look, alerts_for, minutes_up, warnings_count
 from .motion import MOTION
-from .panel import COL, Canvas, background_alpha, draw_background, font, paste_icon, paste_ui, with_alpha
+from .panel import (
+    COL,
+    Canvas,
+    DryCanvas,
+    background_alpha,
+    draw_background,
+    font,
+    paste_icon,
+    paste_ui,
+    with_alpha,
+)
 from .transition import EASE
 
 if TYPE_CHECKING:
@@ -464,7 +474,9 @@ def _alert(cv, y, text, tone, more, locked, regions, hover, pulsing=False):
     if not calm:
         cv.rr((x0, y, x1, y + h), 16, fill=rgb(bg, bg_a), outline=rgb(edge, edge_a))
     cy = y + h / 2
-    if pulsing:  # design: alertAnim — the dot pulses during a reset countdown (vrpulse 1s)
+    if pulsing and not getattr(
+        cv, "dry", False
+    ):  # design: alertAnim — the dot pulses during a reset countdown (vrpulse 1s)
         motion.pulse((x0 + 19, cy - 5, x0 + 29, cy + 5), 1.0)
     cv.circle(x0 + 24, cy, 4, fill=rgb(dot, 115) if pulsing and motion.DIM else rgb(dot))
     right = x1 - 8
@@ -619,7 +631,7 @@ def looks_for(rows, connected: bool, cfg) -> tuple[list[Look], bool]:
 
 def measure_bottom(looks, warns, live, cfg, ui, reset, now):
     """Height of the alert line and the action bar (they depend on the state)."""
-    probe = Canvas(W, 400)
+    probe = DryCanvas(W, 400)
     return bottom(probe, 0, looks, warns, live, "ok", False, reset, cfg, ui, now, None, None, True, [])
 
 
@@ -660,7 +672,7 @@ def render(
         kit_open = bool(ui.get("open")) or cfg.get("vr_panel", "collapsed") == "expanded"
         kit_pick = ui.get("dev_picked") or (kit_items[0].id if kit_items else None)
 
-    probe = Canvas(W, 10)
+    probe = DryCanvas(W, 10)
     if kit:
         dh = GAP + 18 + 46 + 14 + 8 + 18
         if kit_open:
@@ -675,6 +687,8 @@ def render(
         dp = ui.get("dev_picked")
         if dp:
             body_h += GAP + 18 + 46 + 14 + 8 + 18
+        elif ui.get("tr_detail") and looks:  # a tracker's card under the grid
+            body_h += GAP + _detail(probe, looks[ui["picked"]], 0, None)
     else:
         body_h = _detail(probe, looks[ui["picked"]], 0, None) + 9
     bottom_h = measure_bottom(looks, warns, live, cfg, ui, reset, now)
@@ -715,6 +729,8 @@ def render(
             it = next((i for _l, items in secs for i in items if i.id == dp), None)
             if it:
                 y += GAP + _dev_detail(cv, it, y + GAP)
+        elif ui.get("tr_detail") and looks:
+            y += GAP + _detail(cv, looks[ui["picked"]], y + GAP, None)
         y += extra
     else:
         step = (strip[1] - strip[0]) / len(looks)
