@@ -24,6 +24,7 @@ from .looks import TONE, Look, alerts_for, minutes_up, warnings_count
 from .motion import MOTION
 from .panel import (
     COL,
+    BandCanvas,
     Canvas,
     DryCanvas,
     background_alpha,
@@ -107,19 +108,26 @@ def collect_alerts(rows, warns, low: int, live: bool = True) -> list[tuple[str, 
     return out
 
 
+def off_strip(cv, y0, y1) -> bool:
+    """True when ``cv`` draws only a strip (``BandCanvas``) and rows y0..y1 are outside it."""
+    return isinstance(cv, BandCanvas) and (y1 < cv.y0 or y0 > cv.y1)
+
+
 # ---------------------------------------------------------------- header
 
 
 def draw_header(cv, looks, live, paused, cfg, ui, now, hover, flash, locked, regions, open_):
     """Clock, pillars or title, expand arrow and the 2×2 controls. ``ui["active"]`` lights the gear."""
     x0, y0, x1 = PAD, PAD, W - PAD
+    global LAST_STRIP
+    if off_strip(cv, y0 - 24, y0 + HEADER_H + 24):
+        return LAST_STRIP[0], LAST_STRIP[2]
     panel_card(cv, (x0, y0, x1, y0 + HEADER_H))
     mid = y0 + HEADER_H / 2
     n = len(looks)
     ready = sum(lk.kind == "ready" for lk in looks)
     online = sum(lk.kind != "off" for lk in looks) if live else 0
     col = _clock_column(cv, x0, mid, looks, live, paused, cfg, ui, now, ready, online)
-    global LAST_STRIP
 
     icons_x = x1 - 12 - (2 * ICON_BTN + 4)
     div2 = icons_x - 12
@@ -286,12 +294,13 @@ def _pillar(cv, cx, cy, lk, on, live, key="0"):
     a tracker that must lie still pulses its fill (vrpulse 1.4s)."""
     x0, y0, x1, y1 = cx - PILL_W / 2, cy - PILL_H / 2, cx + PILL_W / 2, cy + PILL_H / 2
     color, light = rgb(lk.color), rgb(lk.light)
-    g = MOTION.value(f"pill:{key}:on", 1.0 if on else 0.0, 0.3)
+    area = (y0 - 22, y1 + 22)  # with the glow
+    g = MOTION.value(f"pill:{key}:on", 1.0 if on else 0.0, 0.3, area=area)
     if g > 0.01:  # design: box-shadow 0 0 14px colour at 45 %
         cv.glow((x0, y0, x1, y1), PILL_W / 2, with_alpha(color, int(115 * g)), 14)
     cv.rr((x0, y0, x1, y1), PILL_W / 2, fill=(255, 255, 255, 18 if live else 12))
     filled = lk.kind not in ("off", "none")
-    p = MOTION.value(f"pill:{key}:p", max(lk.p, 0.12) if filled else 0.0, 0.5)
+    p = MOTION.value(f"pill:{key}:p", max(lk.p, 0.12) if filled else 0.0, 0.5, area=area)
     hold = lk.kind == "hold"
     if p > 0.005:
         h = (PILL_H - 6) * p
@@ -336,12 +345,14 @@ def _detail(cv, lk, y, notch_x, extra=0):
     """Selected tracker: badge, name and state, temperature and charge, warm-up bar.
     ``extra``: the panel was made taller — the card grows, its content stays in the middle."""
     h = 18 + 46 + 14 + 8 + 18
+    if off_strip(cv, y - 12, y + h + extra):
+        return h
     x0, x1 = PAD, W - PAD
     color = rgb(lk.color)
     panel_card(cv, (x0, y, x1, y + h + extra), radius=24)
     if notch_x is not None:  # design: left .4s main curve, colour .3s
-        nx = MOTION.value("notch:x", notch_x, 0.4, EASE, snap=1.0)
-        nc = tuple(int(v) for v in MOTION.value("notch:c", tuple(color), 0.3))
+        nx = MOTION.value("notch:x", notch_x, 0.4, EASE, snap=1.0, area=(y - 10, y + 2))
+        nc = tuple(int(v) for v in MOTION.value("notch:c", tuple(color), 0.3, area=(y - 10, y + 2)))
         cv.poly([(nx - 9, y + 1), (nx + 9, y + 1), (nx, y - 9)], nc)
     y += extra // 2
     cy = y + 18 + 23
@@ -368,8 +379,9 @@ def _detail(cv, lk, y, notch_x, extra=0):
     text_w = cv.tlen(lk.progress, font(14, "numeric"))
     bar_x1 = x1 - 24 - text_w - 12
     cv.rr((x0 + 24, by, bar_x1, by + 8), 4, fill=(255, 255, 255, 20))
-    bp = MOTION.value("detail:p", lk.p, 0.5)  # design: width .5s ease, background .4s
-    bc = tuple(int(v) for v in MOTION.value("detail:c", tuple(color), 0.4))
+    bar = (by - 2, by + 10)
+    bp = MOTION.value("detail:p", lk.p, 0.5, area=bar)  # design: width .5s ease, background .4s
+    bc = tuple(int(v) for v in MOTION.value("detail:c", tuple(color), 0.4, area=bar))
     if bp > 0.002:
         cv.rr((x0 + 24, by, x0 + 24 + max(8, (bar_x1 - x0 - 24) * bp), by + 8), 4, fill=bc)
     cv.text((x1 - 24, by + 4), lk.progress, font(14, "numeric"), COL["muted"], anchor="rm")
@@ -569,6 +581,8 @@ def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, 
     """Alert line and the action bar, shared by every page. Returns the new ``y``."""
     global LAST_BOTTOM
     LAST_BOTTOM = y  # where the bottom block starts: transitions slide it with the lower edge
+    if isinstance(cv, BandCanvas) and y > cv.y1:
+        return y  # drawing only a strip above it
     low = int(cfg.get("low_battery", 25))
     kit = ui.get("kit")
     if kit and not live:  # 2.0: a SteamVR kit — a status line instead of SlimeVR's reset buttons
@@ -616,9 +630,12 @@ LAST_STRIP = (0, 0, 0, 0)  # the pillars / «Все трекеры» area of the
 HEAD_SPLIT = PAD + HEADER_H + GAP // 2  # transitions keep everything above this line in place
 
 
+BAND: tuple | None = None  # (y0, y1): draw only this strip of the page (``panel.BandCanvas``)
+
+
 def panel_canvas(cfg, height: int) -> Canvas:
     """Canvas with the panel's rounded background (transparent corners)."""
-    cv = Canvas(W, height)
+    cv = BandCanvas(W, height, *BAND) if BAND else Canvas(W, height)
     draw_background(cv, background_alpha(cfg), getattr(cfg, "_ambient_field", None), radius=40)
     return cv
 
@@ -795,6 +812,8 @@ RINGS: list = []  # (cell box, ring centre, colour, progress) of the last «noar
 
 
 def _cell(cv, item, cx0, cy0, cell_w, cell_h, on, regions, rid, locked, ghost=False):
+    if off_strip(cv, cy0, cy0 + cell_h):
+        return
     if ghost is True:  # a transition draws this tile itself (it flies in)
         if not locked:
             regions.append(((int(cx0), int(cy0), int(cx0 + cell_w), int(cy0 + cell_h)), rid))
@@ -809,7 +828,7 @@ def _cell(cv, item, cx0, cy0, cell_w, cell_h, on, regions, rid, locked, ghost=Fa
             ((int(cx0), int(cy0), int(cx0 + cell_w), int(cy0 + cell_h)), (cx, cy), color, min(1.0, item.p))
         )
     else:  # design: stroke-dasharray .6s ease
-        arc = MOTION.value(f"ring:{rid}", min(1.0, item.p), 0.6)
+        arc = MOTION.value(f"ring:{rid}", min(1.0, item.p), 0.6, area=(cy - 36, cy + 36))
         if arc > 0.002:
             cv.arc(cx, cy, 31, -90, -90 + 360 * arc, color, 5)
     _badge(cv, cx, cy, 24, item, 26)
@@ -892,6 +911,8 @@ def _grid2(cv, looks, y, picked, dev_picked, sections, locked, regions, ghost=Fa
 def _dev_detail(cv, it, y):
     """The picked device under the grid: badge, name and state, two values, the bar."""
     h = 18 + 46 + 14 + 8 + 18
+    if off_strip(cv, y, y + h):
+        return h
     x0, x1 = PAD, W - PAD
     color = rgb(it.color)
     panel_card(cv, (x0, y, x1, y + h), radius=24)

@@ -45,6 +45,7 @@ class Motion:
 
     def __init__(self):
         self.props = {}  # key -> [start value, target, start time, duration, curve, delay]
+        self.areas = {}  # key -> (y0, y1): the page rows the property is drawn in
         self.seen = set()
         self.now = time.monotonic()
         self.enabled = True
@@ -57,6 +58,7 @@ class Motion:
     def end(self):
         for key in [k for k in self.props if k not in self.seen]:
             del self.props[key]
+            self.areas.pop(key, None)
 
     def _current(self, p, now):
         start, target, t0, dur, curve, delay = p
@@ -65,9 +67,12 @@ class Motion:
         k = curve((now - t0 - delay) / dur)
         return _mix(start, target, k)
 
-    def value(self, key, target, dur, curve=EASE_CSS, delay=0.0, snap=SNAP):
-        """The value to draw for ``key`` now; starts a transition when ``target`` changed."""
+    def value(self, key, target, dur, curve=EASE_CSS, delay=0.0, snap=SNAP, area=None):
+        """The value to draw for ``key`` now; starts a transition when ``target`` changed.
+        ``area`` (y0, y1): the rows it is drawn in — only they are redrawn while it moves."""
         self.seen.add(key)
+        if area is not None:
+            self.areas[key] = area
         now = self.now
         p = self.props.get(key)
         if p is None or not self.enabled:
@@ -86,6 +91,25 @@ class Motion:
         """Whether any value is still moving."""
         now = time.monotonic() if now is None else now
         return any(p[3] > 0 and now < p[2] + p[5] + p[3] for p in self.props.values())
+
+    def bands(self, now=None, margin=8, join=48):
+        """Strips of rows to redraw for the moving properties, [(y0, y1), …] (close ones joined),
+        or None when a moving property has no ``area`` (then the whole page is drawn)."""
+        now = time.monotonic() if now is None else now
+        ys = []
+        for key, p in self.props.items():
+            if p[3] > 0 and now < p[2] + p[5] + p[3] + 0.1:
+                a = self.areas.get(key)
+                if a is None:
+                    return None
+                ys.append((int(a[0]) - margin, int(a[1]) + margin))
+        out: list = []
+        for a in sorted(ys):
+            if out and a[0] <= out[-1][1] + join:
+                out[-1] = (out[-1][0], max(out[-1][1], a[1]))
+            else:
+                out.append(a)
+        return out or None
 
     def reset(self):
         self.props.clear()

@@ -56,6 +56,7 @@ class Window(QMainWindow):
     def __init__(self, panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
         super().__init__()
         self.panel, self.cfg_reload = panel, cfg_reload
+        panel.restart_cb = self.restart_app  # «Перезапустить» on the VR language page
         self.on_image, self.on_vr_tick, self.on_config = on_image, on_vr_tick, on_config
         self._backdrop_sampler = self._backdrop_rgb = None
         self.link = "connecting"

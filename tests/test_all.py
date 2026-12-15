@@ -648,6 +648,49 @@ class TestMotion(unittest.TestCase):
         self.assertTrue(p.tween)  # the arrow and the glow slide over
 
 
+class TestStripsAndLanguage(unittest.TestCase):
+    def test_a_redrawn_strip_matches_the_whole_page(self):
+        """A moving bar redraws only its rows; the picture must be the same as a whole drawing."""
+        import time as _t
+
+        from PIL import ImageChops
+
+        from slimewrist.demo import build_panel
+
+        p = build_panel()
+        p.draw(force=True)
+
+        def press(bid):
+            box = next(b for b, r in p.regions if r == bid)
+            p.press(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2))
+            for _ in range(200):
+                p.draw()
+                if not (p.anim or p.tween):
+                    break
+                _t.sleep(0.005)
+
+        press("expand")
+        press("pick:3")
+        press("pick:0")
+        a, regions = p.base.copy(), list(p.regions)
+        p.content_key = None
+        p.draw(force=True)
+        self.assertIsNone(ImageChops.difference(a, p.base).getbbox())
+        self.assertEqual(regions, p.regions)
+
+    def test_language_page_saves_the_choice(self):
+        cfg = FakeCfg()
+        cfg.data["lang"] = "auto"
+        self.assertTrue(settings_page.apply(cfg, "lang:pt-BR"))
+        self.assertEqual(cfg.data["lang"], "pt-BR")
+        self.assertFalse(settings_page.apply(cfg, "lang:xx"))
+        img, regions = settings_page.render_lang(cfg)
+        ids = [r for _b, r in regions]
+        self.assertIn("lang:auto", ids)
+        self.assertIn("lang:zh-Hans", ids)
+        self.assertIn("restart", ids)  # pt-BR is not the running language
+
+
 class TestPanel(unittest.TestCase):
     def center(self, p, bid):
         for (x0, y0, x1, y1), b in p.regions:

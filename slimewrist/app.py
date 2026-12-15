@@ -22,6 +22,7 @@ SUBPAGES = (
     "history",
     "summary",
     "pill",
+    "lang",
 )  # pages that replace the main one
 
 
@@ -118,7 +119,7 @@ class Panel:
             if self.anim is not None:  # the transition's first frame, not the finished picture
                 return self.anim.frame()
         elif self.tween and self.base is not None:  # a property is moving: the next frame of it
-            self._render((rows, connected, paused, locked, warns, reset, self.ui), now)
+            self._render((rows, connected, paused, locked, warns, reset, self.ui), now, moving_only=True)
             self.last_key = None
         elif force and self.base is not None:
             self.last_key = None
@@ -313,17 +314,32 @@ class Panel:
             self.log(f"Анимация пропущена: {e}")
             self.anim = None
 
-    def _render(self, state, now):
+    def _render(self, state, now, moving_only=False):
         """Draw the current page into ``self.base`` and its ``self.regions``, with its motion:
-        properties that move (``motion.MOTION``), and pulses and spins drawn by ``_frame``."""
+        properties that move (``motion.MOTION``), and pulses and spins drawn by ``_frame``.
+
+        ``moving_only``: the next frame of a moving property — only the rows it is drawn in
+        are drawn again (``wrist_panel.BAND``) and laid over the last picture."""
         if "_motion" not in self.__dict__:
-            self._motion = {}
+            self._motion, self._motion_areas = {}, {}
         motion.MOTION.props = self._motion  # each panel remembers its own moving values
+        motion.MOTION.areas = self._motion_areas
+        bands = motion.MOTION.bands() if moving_only and self.page != "pill" else None
+        old = self.base
         motion.MOTION.begin()
         motion.clear_endless()
         settings_page.WAVE.clear()
         try:
-            self._render_raw(state, now)
+            if bands:
+                img = old.copy()
+                for band in bands:
+                    if not self._render_strip(state, now, img, band):
+                        self._render_raw(state, now)  # the page changed size meanwhile: whole
+                        break
+                else:
+                    self.base = img
+            else:
+                self._render_raw(state, now)
         finally:
             motion.MOTION.end()
         self.tween = motion.MOTION.busy()
@@ -356,6 +372,26 @@ class Panel:
             for box in crops:
                 cache[box] = (crops[box], dim.crop(box))
         return lambda box: cache.get(box, (None, None))[1]
+
+    def _render_strip(self, state, now, img, band):
+        """Draw rows ``band`` of the page and lay them over ``img``; False if the page changed size."""
+        pad = 8  # the strip is drawn a little taller: its edges are not exact after scaling
+        b0, b1 = max(0, band[0]), min(img.height, band[1])
+        y0, y1 = max(0, b0 - pad), min(img.height, b1 + pad)
+        if b1 <= b0:
+            return True
+        wrist_panel.BAND = (y0, y1)
+        keep = self.regions, self.base_split  # a strip skips most of the page: keep its buttons
+        try:
+            self._render_raw(state, now)
+        finally:
+            wrist_panel.BAND = None
+            self.regions, self.base_split = keep
+        strip = self.base
+        if strip.width != img.width or strip.height != y1 - y0:
+            return False
+        img.paste(strip.crop((0, b0 - y0, strip.width, b1 - y0)), (0, b0))
+        return True
 
     def _render_raw(self, state, now):
         """Draw the current page into ``self.base`` and its button ``self.regions``."""
@@ -406,6 +442,8 @@ class Panel:
             self.base, self.regions = settings_page.render_move(self.cfg, now=now, state=state)
         elif self.page == "notify":
             self.base, self.regions = settings_page.render_notify(self.cfg, now=now, state=state)
+        elif self.page == "lang":
+            self.base, self.regions = settings_page.render_lang(self.cfg, now=now, state=state)
         else:
             self.base, self.regions = wrist_panel.render(
                 rows, warns, connected, paused, reset, self.cfg, ui=vui, now=now, locked=locked
@@ -496,6 +534,16 @@ class Panel:
             self.page = "settings"
         elif bid == "notify_page":
             self.page = "notify"
+        elif bid == "lang_page":
+            self.page = "lang"
+        elif bid == "lang_done":
+            self.page = "settings"
+        elif bid.startswith("lang:"):
+            settings_page.apply(self.cfg, bid)
+        elif bid == "restart":  # a new language: the app starts again (the PC window does it)
+            cb = getattr(self, "restart_cb", None)
+            if cb:
+                cb()
         elif bid == "notify_test":
             self.test_notice = True  # the SteamVR loop shows a sample notice
         elif bid == "move_reset":

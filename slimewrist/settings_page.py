@@ -14,7 +14,7 @@ import time
 from . import motion, theme
 from . import wrist_panel as wp
 from .config import carry_to_hand
-from .i18n import tr
+from .i18n import CJK, LANGS, lang, system_lang, tr
 from .motion import MOTION
 from .panel import COL, font, paste_icon, paste_ui, with_alpha
 from .settings_spec import fmt
@@ -265,9 +265,9 @@ def _row(cv, cfg, row, x0, x1, y, hover, flash, regions, live):
         on = bool(value)
         track = (right - 68, mid - 19, right, mid + 19)
         # design: the track's colour in .25s ease, the knob slides in .25s on the main curve
-        tc = MOTION.value(f"track:{key}", tuple(ACCENT if on else rgb("#3A4558")), 0.25)
+        tc = MOTION.value(f"track:{key}", tuple(ACCENT if on else rgb("#3A4558")), 0.25, area=track[1::2])
         cv.rr(track, 19, fill=tuple(int(v) for v in tc))
-        k = MOTION.value(f"knob:{key}", 1.0 if on else 0.0, 0.25, EASE)
+        k = MOTION.value(f"knob:{key}", 1.0 if on else 0.0, 0.25, EASE, area=track[1::2])
         knob_x = track[0] + 4 + 15 + (track[2] - track[0] - 8 - 30) * k
         cv.circle(knob_x, mid, 15, fill=rgb(theme.WHITE))
         if live:
@@ -343,6 +343,130 @@ def render_settings(cfg, hover=None, flash=None, now=None, tab=0, state=((), Tru
         _big_button(
             cv, (gx1 - w, foot + 8, gx1, foot + 60), tr("Готово"), True, hover, flash, regions, "back", live
         )
+        _lang_button(cv, cfg, (gx0, foot + 8), hover, flash, regions, live)
+
+    return _page(cfg, now, hover, flash, state, card_h, draw)
+
+
+def chosen_lang(value) -> str:
+    """The language a «lang» setting gives: «auto» is the language of Windows."""
+    return system_lang() if value in (None, "auto") or value not in LANGS else value
+
+
+def _lang_name(code):
+    return tr("Как в Windows · {name}", name=LANGS[system_lang()]) if code == "auto" else LANGS[code]
+
+
+def _lang_button(cv, cfg, xy, hover, flash, regions, live):
+    """«Язык · English» at the bottom left of the settings: opens the language list."""
+    code = cfg.get("lang", "auto")
+    shown = chosen_lang(code)
+    f, fn = font(16, "semibold"), font(16, "semibold", for_lang=shown)
+    label, name = tr("Язык") + " · ", LANGS[shown]
+    w = 20 + 22 + 8 + cv.tlen(label, f) + cv.tlen(name, fn) + 24
+    box = (xy[0], xy[1], xy[0] + w, xy[1] + 52)
+    fill = (
+        COL["pressed"]
+        if flash == "lang_page"
+        else (rgb(theme.CONTROL_HOVER) if hover == "lang_page" else ROUND_FILL)
+    )
+    cv.rr(box, 26, fill=fill, outline=ROUND_EDGE)
+    mid = xy[1] + 26
+    _globe(cv, box[0] + 20 + 11, mid, rgb("#BFE6FA"))
+    tx = box[0] + 20 + 22 + 8
+    cv.text((tx, mid), label, f, COL["muted"], anchor="lm")
+    cv.text((tx + cv.tlen(label, f), mid), name, fn, COL["ink"], anchor="lm")
+    if live:
+        regions.append((tuple(int(v) for v in box), "lang_page"))
+
+
+def _globe(cv, cx, cy, color):
+    """A small globe icon: a circle, the equator and one meridian."""
+    r = 9
+    cv.circle(cx, cy, r, outline=color, width=1.8)
+    cv.line([(cx - r, cy), (cx + r, cy)], color, 1.6)
+    K = 2
+    b = (round((cx - 4) * K), round((cy - r) * K), round((cx + 4) * K), round((cy + r) * K))
+    cv._draw(
+        b, lambda d, ox, oy: d.ellipse((b[0] - ox, b[1] - oy, b[2] - ox, b[3] - oy), outline=color, width=3)
+    )
+
+
+def render_lang(cfg, hover=None, flash=None, now=None, state=((), True, False, False)):
+    """The language list in VR: «Как в Windows» and the ten languages, each in its own letters.
+    A change applies after a restart (texts are taken at start) — «Перезапустить» appears."""
+    now = now or time.time()
+    codes = ["auto", *LANGS]
+    cols, ph, gap = 3, 52, 8
+    rows_n = (len(codes) + 1 + cols - 1) // cols  # the first one is twice as wide
+    card_h = 18 + 28 + 6 + 20 + 14 + rows_n * (ph + gap) - gap + 16 + 8 + 52 + 12
+    value = cfg.get("lang", "auto")
+    value = value if value in codes else "auto"
+    need_restart = chosen_lang(value) != lang()
+
+    def draw(cv, top, regions, live, extra=0):
+        x0, x1 = PAD, wp.W - PAD
+        wp.panel_card(cv, (x0, top, x1, top + card_h + extra))
+        gx0, gx1 = x0 + 18, x1 - 18
+        cv.text((gx0 + 6, top + 18 + 14), tr("Язык"), font(20, "bold"), COL["ink"], anchor="lm")
+        cv.text(
+            (gx0 + 6, top + 18 + 28 + 6 + 10),
+            tr("Для VR-панели и окна на ПК · меняется после перезапуска"),
+            font(14),
+            COL["muted"],
+            anchor="lm",
+        )
+        y = top + 18 + 28 + 6 + 20 + 14
+        pw = (gx1 - gx0 - gap * (cols - 1)) / cols
+        for i, code in enumerate(codes):
+            # «Как в Windows · …» takes two places of the first row, the languages follow
+            slot = 0 if i == 0 else i + 1
+            bx = gx0 + (slot % cols) * (pw + gap)
+            by = y + (slot // cols) * (ph + gap)
+            box = (bx, by, bx + (2 * pw + gap if i == 0 else pw), by + ph)
+            rid = f"lang:{code}"
+            on = code == value
+            if on:
+                cv.rr(box, ph / 2, fill=ACCENT)
+            else:
+                fill = (
+                    COL["pressed"]
+                    if flash == rid
+                    else (rgb(theme.CONTROL_HOVER) if hover == rid else ROUND_FILL)
+                )
+                cv.rr(box, ph / 2, fill=fill, outline=ROUND_EDGE)
+            if code == "auto":  # words of the interface and the name of Windows' language
+                code_f = lang() if lang() in CJK else system_lang()
+            else:
+                code_f = code
+            f = font(15, "semibold", for_lang=code_f)
+            text = cv.fit(_lang_name(code), f, box[2] - box[0] - 24)
+            cv.text(
+                ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2),
+                text,
+                f,
+                INK_DARK if on else COL["ink"],
+                anchor="mm",
+            )
+            if live:
+                regions.append((tuple(int(v) for v in box), rid))
+        foot = top + card_h + extra - 12 - 52
+        w = cv.tlen(tr("Готово"), font(16, "bold")) + 56
+        done = (gx1 - w, foot, gx1, foot + 52)
+        _big_button(cv, done, tr("Готово"), not need_restart, hover, flash, regions, "lang_done", live)
+        if need_restart:
+            w2 = cv.tlen(tr("Перезапустить"), font(16, "bold")) + 56
+            _big_button(
+                cv,
+                (done[0] - 10 - w2, foot, done[0] - 10, foot + 52),
+                tr("Перезапустить"),
+                True,
+                hover,
+                flash,
+                regions,
+                "restart",
+                live,
+            )
 
     return _page(cfg, now, hover, flash, state, card_h, draw)
 
@@ -361,6 +485,10 @@ def apply(cfg, rid: str) -> bool:
         d[key] = rest[0]
     elif kind == "tog":
         d[key] = not bool(d.get(key))
+    elif kind == "lang":  # «lang:en»: the language, for the next start
+        if key not in ("auto", *LANGS) or d.get("lang") == key:
+            return False
+        d["lang"] = key
     elif kind == "step":
         step, lo, hi = STEPS[key]
         v = d.get(key) + (step if rest[0] == "+" else -step)
@@ -470,9 +598,9 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
         tmid = top + 16 + 14
         track = (ix1 - 4 - 60, tmid - 17, ix1 - 4, tmid + 17)
         # design: background .2s ease, knob left .2s ease
-        tc = MOTION.value("track:notify", tuple(ACCENT if on else rgb("#3A4558")), 0.2)
+        tc = MOTION.value("track:notify", tuple(ACCENT if on else rgb("#3A4558")), 0.2, area=track[1::2])
         cv.rr(track, 17, fill=tuple(int(v) for v in tc))
-        k = MOTION.value("knob:notify", 1.0 if on else 0.0, 0.2)
+        k = MOTION.value("knob:notify", 1.0 if on else 0.0, 0.2, area=track[1::2])
         cv.circle(track[0] + 4 + 13 + (track[2] - track[0] - 8 - 26) * k, tmid, 13, fill=rgb(theme.WHITE))
         cv.text(
             (track[0] - 12, tmid),

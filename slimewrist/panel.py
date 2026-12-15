@@ -74,17 +74,19 @@ _FONT_DIRS = [
 ]
 
 
-def font(size: float, weight: str | bool = "regular") -> ImageFont.FreeTypeFont:
-    """size is in final-image points (multiplied by K inside)."""
+def font(size: float, weight: str | bool = "regular", for_lang: str | None = None) -> ImageFont.FreeTypeFont:
+    """size is in final-image points (multiplied by K inside). ``for_lang``: a font that has that
+    language's letters (a language's own name in the language list), else the interface's."""
     if weight is True:
         weight = "semibold"
     elif weight is False:
         weight = "regular"
-    k = (size, weight)
+    code = for_lang or lang()
+    k = (size, weight, code)
     if k in _FONT_CACHE:
         return _FONT_CACHE[k]
     f = None
-    cjk = _CJK_FILES.get(lang(), {})
+    cjk = _CJK_FILES.get(code, {})
     # numbers are sometimes followed by words («5° вниз»): Consolas has no CJK letters
     files = cjk.get("regular" if weight == "numeric" else weight, []) + _FONT_FILES[weight]
     for name in files:
@@ -264,6 +266,78 @@ class Canvas:
 
     def final(self):
         return self.img.resize((self.w, self.h), Image.Resampling.LANCZOS)
+
+
+class _BandImage:
+    """The part of a page image that a ``BandCanvas`` really keeps (rows ``oy`` and below)."""
+
+    def __init__(self, full_size, oy, img):
+        self.size, self.oy, self.img = full_size, oy, img
+        self.width, self.height = full_size
+
+    def _clip(self, im, x, y):
+        y -= self.oy
+        left, top = max(0, -x), max(0, -y)
+        right, bottom = min(im.width, self.img.width - x), min(im.height, self.img.height - y)
+        if right <= left or bottom <= top:
+            return None
+        return (left, top, right, bottom), (x + left, y + top)
+
+    def alpha_composite(self, im, dest=(0, 0), source=(0, 0)):
+        if source != (0, 0):
+            im = im.crop((source[0], source[1], im.width, im.height))
+        c = self._clip(im, int(dest[0]), int(dest[1]))
+        if c:
+            self.img.alpha_composite(im.crop(c[0]), c[1])
+
+    def paste(self, im, box=(0, 0), mask=None):
+        c = self._clip(im, int(box[0]), int(box[1]))
+        if c:
+            self.img.paste(im.crop(c[0]), c[1], mask.crop(c[0]) if mask is not None else None)
+
+
+class BandCanvas(Canvas):
+    """A page drawn only between rows ``y0`` and ``y1`` (logical px): everything else is skipped.
+
+    An animation that moves a bar or an arrow redraws just that strip — the rest of the page
+    is the same — at a fraction of the cost. ``final()`` returns the strip."""
+
+    _scratch = Image.new("RGBA", (1, 1))
+
+    def __init__(self, w, h, y0, y1):
+        self.w, self.h = w, h
+        self.y0, self.y1 = max(0, int(y0)), min(h, int(y1))
+        band = Image.new("RGBA", (w * K, (self.y1 - self.y0) * K), (0, 0, 0, 0))
+        self.band = band
+        self.img = _BandImage((w * K, h * K), self.y0 * K, band)  # type: ignore[assignment]
+
+    def _draw(self, box, fn):
+        x0, y0, x1, y1 = (int(box[0]) - 4, int(box[1]) - 4, int(box[2]) + 5, int(box[3]) + 5)
+        top, bottom = self.y0 * K, self.y1 * K
+        x0, y0, x1, y1 = max(0, x0), max(top, y0), min(self.w * K, x1), min(bottom, y1)
+        if x1 <= x0 or y1 <= y0:
+            return
+        lay = Image.new("RGBA", (x1 - x0, y1 - y0), (0, 0, 0, 0))
+        fn(ImageDraw.Draw(lay), x0, y0)
+        self.band.alpha_composite(lay, (x0, y0 - top))
+
+    def text(self, xy, s, f, fill, anchor="la"):
+        x, y = xy[0] * K, xy[1] * K
+        if y < (self.y0 - 80) * K or y > (self.y1 + 80) * K:
+            return  # far from the strip
+        bb = ImageDraw.Draw(self._scratch).textbbox((x, y), s, font=f, anchor=anchor)
+        self._draw(bb, lambda d, ox, oy: d.text((x - ox, y - oy), s, font=f, fill=fill, anchor=anchor))
+
+    def tlen(self, s, f):
+        return ImageDraw.Draw(self._scratch).textlength(s, font=f) / K
+
+    def glow(self, box, r, color, blur):
+        if box[3] + blur * 2 < self.y0 or box[1] - blur * 2 > self.y1:
+            return
+        super().glow(box, r, color, blur)
+
+    def final(self):
+        return self.band.resize((self.w, self.y1 - self.y0), Image.Resampling.LANCZOS)
 
 
 class DryCanvas(Canvas):

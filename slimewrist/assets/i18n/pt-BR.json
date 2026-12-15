@@ -633,5 +633,6 @@
  "nav.settings": "Ajustes",
  "Прогрев для всех трекеров": "Aquecimento para todos os trackers",
  "Отсчёт 20 минут прогрева и для LSM6DSV, ICM и других. Нужен он только BMI160 и BMI270": "A contagem de 20 minutos de aquecimento também para LSM6DSV, ICM e outros. Só BMI160 e BMI270 precisam dela",
- "сразу после включения; BMI160 и BMI270 потом ещё минимум 20 минут прогреваются, остальные датчики готовы сразу.": "logo depois de ligar; depois BMI160 e BMI270 aquecem por pelo menos 20 minutos, os outros sensores ficam prontos na hora."
+ "сразу после включения; BMI160 и BMI270 потом ещё минимум 20 минут прогреваются, остальные датчики готовы сразу.": "logo depois de ligar; depois BMI160 e BMI270 aquecem por pelo menos 20 minutos, os outros sensores ficam prontos na hora.",
+ "Для VR-панели и окна на ПК · меняется после перезапуска": "Para o painel VR e a janela do PC · após reiniciar"
 }
