@@ -13,11 +13,37 @@ from .panel import highlight
 from .runtime_probe import ProcessMonitor, process_running
 from .slime import SlimeClient
 
-SUBPAGES = ("settings", "move", "notify")  # pages that replace the main one
+SUBPAGES = (
+    "settings",
+    "move",
+    "notify",
+    "sleep",
+    "history",
+    "summary",
+    "pill",
+)  # pages that replace the main one
 
 
 class Panel:
     """Shared by VR and the PC window: data, drawing and presses."""
+
+    anim = None  # 2.0: the running transition (see ``transition``)
+    base_split = 0
+    _struct = None
+
+    @property
+    def v2(self):
+        """2.0 data: SteamVR devices, notices and the session (created on first use)."""
+        v = self.__dict__.get("_v2")
+        if v is None:
+            from .v2 import V2
+
+            v = self.__dict__["_v2"] = V2(self.cfg)
+        return v
+
+    @v2.setter
+    def v2(self, value):
+        self.__dict__["_v2"] = value
 
     def __init__(self, cfg, log):
         self.cfg, self.log = cfg, log
@@ -50,6 +76,14 @@ class Panel:
         almost free, so hovering does not load the computer.
         """
         now = time.time()
+        if self.anim is not None:  # a transition: in-between frames until it ends
+            frame = None if self.urgent else self.anim.frame()  # a new press ends it at once
+            if frame is not None and not self.anim.done:
+                self.last_key = None
+                return frame
+            self.anim = None
+            self.last_key = None
+            force = True
         if self.flash and now > self.flash_until:
             self.flash = None
         trackers, connected, paused, reset = self.client.snapshot()
@@ -61,7 +95,11 @@ class Panel:
         # after a button press — at once
         due = force or self.urgent or self.base is None or now - self.base_time >= self.data_interval
         if ckey != self.content_key and due:
+            old, old_split, old_struct = self.base, self.base_split, self._struct
             self._render((rows, connected, paused, locked, warns, reset, self.ui), now)
+            self._start_transition(
+                old, old_split, old_struct, (rows, connected, paused, locked, warns, reset, self.ui), now
+            )
             self.content_key = ckey
             self.base_time, self.urgent = now, False
             self.last_key = None
@@ -116,6 +154,7 @@ class Panel:
                 tuple(sorted(self.ui.items())),
                 self.cfg.get("vr_panel", "collapsed"),
             )
+        ckey += (self.v2.digest(), len(self.v2.history))
         ckey += (
             bool(getattr(self.cfg, 'gpu_material', False)),
             int(getattr(self.cfg, '_ambient_revision', 0)),
@@ -125,8 +164,102 @@ class Panel:
             ckey += (int(self.model.total_online_seconds // 60), tuple(r.online_min for r in rows))
         return ckey
 
+    def sync_autostart(self):
+        """Apply «Запуск вместе с SlimeVR» (HKCU Run + the helper) right away."""
+        try:
+            from . import autostart
+
+            autostart.sync_windows(self.cfg, self.log)
+        except Exception as e:
+            self.log(f"Автозапуск с SlimeVR не настроен: {e}")
+
+    @property
+    def animating(self):
+        return self.anim is not None
+
+    def _view_ui(self, rows, connected):
+        """``self.ui`` plus the 2.0 data the wrist panel needs (not part of the saved view state)."""
+        ui = dict(self.ui)
+        slime_live = bool(connected and rows)
+        sections, kit, extra = self.v2.view(slime_live)
+        ui.update(
+            sections=sections,
+            kit=kit,
+            extra_alerts=extra,
+            hide_icon="eye_off" if self.cfg.get("show_mode") == "button" else "minimize",
+            history=list(self.v2.history),
+            summary=self.v2.last_summary or self.v2.summary(),
+        )
+        if kit:
+            ui["open"] = True  # a SteamVR kit is always shown as tiles
+        return ui
+
+    def _structure(self):
+        return (
+            self.page,
+            self.settings_tab,
+            bool(self.ui.get("open")),
+            self.ui.get("picked"),
+            self.ui.get("dev_picked"),
+        )
+
+    def _start_transition(self, old, old_split, old_struct, state, now):
+        """A press changed the layout: animate from the old picture (see ``transition``)."""
+        from .transition import Transition
+
+        struct = self._structure()
+        self._struct = struct
+        if old is None or old_struct is None or struct == old_struct or not self.urgent:
+            return
+        new, new_split = self.base, self.base_split
+        ghost, tiles = None, ()
+        opening = struct[0] == "main" and struct[2] and not (old_struct[0] == "main" and old_struct[2])
+        if opening:
+            ui = dict(self.ui, _ghost=True)
+            saved = self.base, self.regions, self.base_split
+            self._render(state[:6] + (ui,), now)
+            ghost = self.base
+            self.base, self.regions, self.base_split = saved
+            tiles = sorted(
+                (box for box, bid in self.regions if bid.startswith(("pick:", "dev:"))),
+                key=lambda b: (b[1], b[0]),
+            )
+        try:
+            self.anim = Transition(old, old_split, new, new_split, wrist_panel.HEAD_SPLIT, ghost, tiles)
+        except Exception as e:  # never let an animation break the panel
+            self.log(f"Анимация пропущена: {e}")
+            self.anim = None
+
     def _render(self, state, now):
         """Draw the current page into ``self.base`` and its button ``self.regions``."""
+        rows, connected, paused, locked, warns, reset, _ui = state
+        vui = self._view_ui(rows, connected)
+        if _ui.get("_ghost"):
+            vui["_ghost"] = True
+        state = (rows, connected, paused, locked, warns, reset, vui)
+        if self.page == "pill":
+            alerts = wrist_panel.collect_alerts(list(rows), list(warns), int(self.cfg.get("low_battery", 25)))
+            alerts = list(vui.get("extra_alerts", [])) + list(alerts)
+            if alerts:
+                tone, text, _ = alerts[0]
+            else:
+                live = bool(connected and rows)
+                ready = sum(1 for r in rows if getattr(r, "state", "") == "ready")
+                text, tone = (f"SlimeWrist · {ready}/{len(rows)} готовы" if live else "SlimeWrist"), None
+            self.base, self.regions = wrist_panel.render_pill(self.cfg, text, tone)
+            self.base_split = self.base.height
+            return
+        if self.page == "sleep":
+            self.base, self.regions = settings_page.render_sleep(self.cfg, now=now, state=state)
+        elif self.page == "history":
+            self.base, self.regions = settings_page.render_history(self.cfg, now=now, state=state)
+        elif self.page == "summary":
+            self.base, self.regions = settings_page.render_summary(self.cfg, now=now, state=state)
+        else:
+            self._render_page(state, now, vui)
+        self.base_split = wrist_panel.LAST_BOTTOM
+
+    def _render_page(self, state, now, vui):
         rows, connected, paused, locked, warns, reset, _ui = state
         if self.page == "settings":
             self.base, self.regions = settings_page.render_settings(
@@ -138,7 +271,7 @@ class Panel:
             self.base, self.regions = settings_page.render_notify(self.cfg, now=now, state=state)
         else:
             self.base, self.regions = wrist_panel.render(
-                rows, warns, connected, paused, reset, self.cfg, ui=self.ui, now=now, locked=locked
+                rows, warns, connected, paused, reset, self.cfg, ui=vui, now=now, locked=locked
             )
 
     def _compose(self, hover_xy, force, compose):
@@ -227,11 +360,26 @@ class Panel:
             settings_page.reset_position(self.cfg)
         elif bid.startswith(("set:", "tog:", "step:")):
             settings_page.apply(self.cfg, bid)
+            if bid == "tog:auto_slimevr":
+                self.sync_autostart()
             if bid.startswith(("set:notify_pos:", "set:notify_size:")):
                 self.test_notice = True  # show the notice where it will now appear
         elif bid == "expand":
             self.ui["open"] = not self.ui.get("open")
+        elif bid.startswith("dev:"):  # 2.0: a headset, controller or SteamVR tracker
+            self.ui["dev_picked"] = bid[4:]
+            self.ui["open"] = True
+        elif bid == "show_panel":
+            self.page = "main"
+        elif bid in ("sleep_page", "history_page", "summary_page"):
+            self.page = bid[:-5]
+            if bid == "sleep_page":
+                c.set_paused(True)
+        elif bid == "wake":
+            self.page = "main"
+            c.set_paused(False)
         elif bid.startswith("pick:"):
+            self.ui["dev_picked"] = None
             self.ui["picked"] = int(bid[5:])
             if self.cfg.get("vr_panel", "collapsed") != "expanded":
                 self.ui["open"] = False
@@ -249,8 +397,12 @@ class Panel:
         elif bid == "pause":
             _, _, paused, _ = c.snapshot()
             result = c.set_paused(not paused)
-        elif bid == "hide" and hide_cb:
-            hide_cb()
+        elif bid == "hide":
+            if self.cfg.get("show_mode") == "button":
+                if hide_cb:
+                    hide_cb()  # «Кнопка»: hidden completely, a double press brings it back
+            else:
+                self.page = "pill"  # wrist or «always»: folded into the compact pill
         if bid in ("full", "yaw", "mount", "feet", "pause") and result is False:
             raise RuntimeError("Нет связи со SlimeVR. Дождитесь подключения.")
         if bid in ("full", "yaw", "mount", "feet"):
@@ -334,11 +486,21 @@ class VrLoop:
 
     def upload(self, img):
         if self.ov is not None:
-            self.ov.set_image(img, regions=self.panel.regions)
+            # in-between frames of a transition carry no buttons: presses wait for the end
+            regions = () if self.panel.animating else self.panel.regions
+            self.ov.set_image(img, regions=regions)
 
     def on_config(self):
         if self.ov is not None:
             self.ov.apply_config(self.cfg)
+            if bool(self.cfg.get("auto_steamvr", False)) != getattr(self, "_auto_steamvr", None):
+                self._auto_steamvr = bool(self.cfg.get("auto_steamvr", False))
+                try:
+                    from . import autostart
+
+                    autostart.sync_steamvr(self.cfg, self.log)
+                except Exception as e:
+                    self.log(f"Автозапуск со SteamVR не настроен: {e}")
         self.panel.last_key = self.panel.content_key = None
         self.panel.urgent = True
         self.log("Настройки обновлены")
@@ -360,8 +522,15 @@ class VrLoop:
             return
         try:
             self.ov = WristOverlay(self.cfg, self.log)
+            self.ov.on_notice = self.panel.v2.log_tracker_notice
             self.set_active(root, True)
             self.attempts = 0
+            try:
+                from . import autostart
+
+                autostart.sync_steamvr(self.cfg, self.log)
+            except Exception as e:
+                self.log(f"Автозапуск со SteamVR не настроен: {e}")
             self.log("Панель подключена к SteamVR. Окно SlimeWrist остаётся доступным на компьютере.")
             self.upload(self.panel.draw(force=True, compose=False))
         except KeyboardInterrupt:
@@ -398,6 +567,7 @@ class VrLoop:
         self._sync_lock(ov)
         press, quit_now = ov.update()
         if quit_now:
+            panel.v2.end_session()
             self.log("SteamVR закрыт. Окно SlimeWrist продолжает работу.")
             self.disconnect(root)
             return
@@ -407,6 +577,7 @@ class VrLoop:
                 # config.save() marks its own write as seen, so the reload never fires for a VR
                 # press: apply here, or size, shift, tilt and hand change only after a restart
                 self.on_config()
+        self._v2(ov)
         self._draw_if_due(now, ov)
         if hasattr(ov, "update_notifications"):
             ov.update_notifications(getattr(panel, "last_rows", ()))
@@ -416,6 +587,20 @@ class VrLoop:
             ov.show_notice(sample(), seconds=4.0)
             panel.test_notice = False
         self._highlight(ov)
+
+    def _v2(self, ov):
+        """2.0: read SteamVR devices; headset, controller and break notices."""
+        panel = self.panel
+        try:
+            panel.v2.poll(getattr(ov, "sys", None), getattr(ov, "poses", None))
+            if hasattr(ov, "show_notice"):
+                for notice in panel.v2.notices():
+                    if self.cfg.get("notify", True) and panel.page != "sleep":
+                        ov.show_notice(notice)
+        except Exception as e:
+            self.errors_v2 = getattr(self, "errors_v2", 0) + 1
+            if self.errors_v2 <= 3:
+                self.log(f"Устройства SteamVR: {type(e).__name__}: {e}")
 
     def _sync_lock(self, ov):
         """Move mode and the input lock follow the panel; the lock keeps its own unlock button live."""
@@ -432,6 +617,12 @@ class VrLoop:
             panel.content_key = None
             panel.urgent = True
         recover_frame = bool(getattr(ov, "needs_frame", lambda: False)())
+        if panel.animating:  # a transition: the next in-between frame as soon as SteamVR took the last
+            if getattr(ov, "pending_image", None) is None:
+                image = panel.draw(compose=False)
+                if image is not None:
+                    self.upload(image)
+            return
         if panel.urgent or recover_frame or now >= self.next_draw:
             # A hidden panel updates less often; once shown, state and temperature
             # stay responsive. The OpenVR queue keeps only the latest frame.
@@ -439,7 +630,7 @@ class VrLoop:
             pressed = panel.urgent and not recover_frame
             image = panel.draw(force=recover_frame, compose=False)
             if image is not None:
-                if pressed and ov.visible and hasattr(ov, "fade_next_image"):
+                if pressed and ov.visible and not panel.animating and hasattr(ov, "fade_next_image"):
                     ov.fade_next_image()  # a press: the new picture fades in, as in the design
                 self.upload(image)
             self.next_draw = now + (0.7 if ov.visible else 3.0)

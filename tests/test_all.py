@@ -609,7 +609,15 @@ class TestPanel(unittest.TestCase):
         self.assertEqual(cl.calls, ["full", "yaw", "mount", "feet", ("pause", True)])
         hidden = []
         p.press(self.center(p, "hide"), hide_cb=lambda: hidden.append(1))
-        self.assertEqual(hidden, [1])
+        self.assertEqual(hidden, [])  # 2.0: wrist mode folds the panel into the pill
+        self.assertEqual(p.page, "pill")
+        p.draw()
+        p.press(self.center(p, "show_panel"))
+        self.assertEqual(p.page, "main")
+        p.draw()
+        p.cfg.data["show_mode"] = "button"
+        p.press(self.center(p, "hide"), hide_cb=lambda: hidden.append(1))
+        self.assertEqual(hidden, [1])  # «Кнопка»: hidden completely
         self.assertIsNone(p.press((-5, -5)))
 
     def test_settings_page_flow(self):

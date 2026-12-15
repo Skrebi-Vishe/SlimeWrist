@@ -25,14 +25,24 @@ if TYPE_CHECKING:
 COOLDOWN = 90.0  # seconds before the same problem may be announced again
 BATTERY_MARGIN = 3  # % above the threshold before a low battery counts as fixed
 
-LINK, BATTERY, THERMAL = "link", "battery", "thermal"
-PRIORITY = {LINK: 0, BATTERY: 1, THERMAL: 2}
-TITLE = {LINK: "Нет связи", BATTERY: "Низкий заряд", THERMAL: "Температура меняется"}
+LINK, BATTERY, THERMAL, BREAK = "link", "battery", "thermal", "break"
+PRIORITY = {LINK: 0, BATTERY: 1, THERMAL: 2, BREAK: 3}
+TITLE = {LINK: "Нет связи", BATTERY: "Низкий заряд", THERMAL: "Температура меняется", BREAK: "Перерыв"}
 HINT = {LINK: "проверьте питание", BATTERY: "", THERMAL: "подождите"}
 # the same colours as the PC window: not connected is grey, a low charge is a problem (red),
 # a changing temperature means wait (amber); the colour sits on the icon and the status only
-COLOR = {LINK: (180, 189, 202, 255), BATTERY: (244, 149, 152, 255), THERMAL: (240, 193, 122, 255)}
-ICON = {LINK: "ui_help_wifi", BATTERY: None, THERMAL: "ui_help_thermo"}  # None: a drawn battery
+COLOR = {
+    LINK: (180, 189, 202, 255),
+    BATTERY: (244, 149, 152, 255),
+    THERMAL: (240, 193, 122, 255),
+    BREAK: (113, 200, 242, 255),
+}
+ICON = {
+    LINK: "ui_help_wifi",
+    BATTERY: None,
+    THERMAL: "ui_help_thermo",
+    BREAK: "ui_help_clock",
+}  # None: a drawn battery
 
 # placement: (x, y) in metres relative to the headset, about one metre ahead
 POSITIONS = {

@@ -429,6 +429,9 @@ class WristOverlay:
                 self._notice_anim(t, left)
         if notice and self.cfg.get('notify', True):
             self.show_notice(notice)
+            hook = getattr(self, 'on_notice', None)  # 2.0: the session's notice history
+            if hook:
+                hook(notice)
 
     def _make_cursor(self):
         from PIL import Image, ImageDraw

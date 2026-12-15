@@ -249,7 +249,8 @@ def icon_img(name: str, size: float, color: Color) -> Image.Image | None:
     if key in _ICON_CACHE:
         return _ICON_CACHE[key]
     im = None
-    path = os.path.join(_ICON_DIR, name + ".png")
+    # an absolute path: a device icon found at run time (SteamVR, PICO Connect); never shipped
+    path = name if os.path.isabs(name) else os.path.join(_ICON_DIR, name + ".png")
     if os.path.exists(path):
         src = Image.open(path).convert("RGBA")
         bbox = src.getchannel("A").getbbox()

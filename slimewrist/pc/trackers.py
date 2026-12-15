@@ -63,7 +63,13 @@ class TrackerGrid(QWidget):
         self._fit()
         self.update()
 
-    TILE = 196  # the smallest side of a square tile; tiles grow up to the next column
+    # 2.0: tile size S / M / L — the smallest side of a square tile and how far it may grow
+    SIDES = {"s": (170, 205), "m": (196, 260), "l": (250, 340)}
+    tile_size = "m"
+
+    @property
+    def TILE(self):  # noqa: N802 - kept as the old constant's name
+        return self.SIDES.get(self.tile_size, self.SIDES["m"])[0]
 
     def columns(self):
         """As many square tiles in a row as fit at ``TILE`` px or more."""
@@ -77,7 +83,9 @@ class TrackerGrid(QWidget):
             )  # rows share the height
             return [QRectF(0, i * (h + 6), w, h) for i in range(n)]
         cols = self.columns()
-        side = min(260.0, (w - self.GAP * (cols - 1)) / cols)  # square: as tall as it is wide
+        side = min(
+            float(self.SIDES.get(self.tile_size, self.SIDES["m"])[1]), (w - self.GAP * (cols - 1)) / cols
+        )
         return [
             QRectF((i % cols) * (side + self.GAP), (i // cols) * (side + self.GAP), side, side)
             for i in range(n)

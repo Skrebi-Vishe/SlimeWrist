@@ -132,6 +132,18 @@ def build_panel():
     panel.last_rows = panel.last_warns = ()
     panel.test_notice = False
     panel.log = lambda *args: None
+    # 2.0: a headset and two controllers, as SteamVR would report them
+    from .steamvr_devices import Device
+    from .v2 import V2
+
+    panel.v2 = V2(panel.cfg)
+    panel.v2.session_start = now - 72 * 60
+    panel.v2.devices.devices = [
+        Device(0, 'hmd', 'Pico 4', 'PICO', battery=64, minutes_left=110, rate=0.6),
+        Device(1, 'left', 'Pico 4 Controller', 'PICO', battery=80, minutes_left=200, rate=0.4),
+        Device(2, 'right', 'Pico 4 Controller', 'PICO', battery=18, minutes_left=35, rate=0.5),
+    ]
+    panel.anim, panel.base_split, panel._struct = None, 0, None
     return panel
 
 

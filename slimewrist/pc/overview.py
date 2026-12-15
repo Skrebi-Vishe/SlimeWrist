@@ -757,7 +757,11 @@ class Overview(QWidget):
         for i, c in enumerate(self.cards):
             grid.addWidget(c, 0, i)
         self.trackers = TrackersPanel(
-            self.pick, window.set_tracker_layout, window.panel.cfg.get("desktop_layout", "tiles")
+            self.pick,
+            window.set_tracker_layout,
+            window.panel.cfg.get("desktop_layout", "tiles"),
+            window.set_tile_size,
+            window.panel.cfg.get("tile_size", "m"),
         )
         self.detail = DetailPanel()
         grid.addWidget(self.trackers, 1, 0, 1, 3)

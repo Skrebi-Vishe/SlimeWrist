@@ -126,6 +126,8 @@ def _clock_column(cv, x0, mid, looks, live, paused, cfg, ui, now, ready, online)
     )
     if ui.get("hint"):
         line = "› " + ui["hint"]
+    elif not live and ui.get("kit"):  # 2.0: a SteamVR kit instead of SlimeVR trackers
+        line = ui["kit"].get("line", ui["kit"]["label"])
     elif not live:
         line = "нет связи с SlimeVR"
     elif paused:
@@ -225,7 +227,7 @@ def _header_controls(cv, icons_x, mid, ui, hover, flash, locked, regions):
         name = {
             "reconnect": "refresh",
             "lock": "lock" if locked else "lock_open",
-            "hide": "eye_off",
+            "hide": ui.get("hide_icon", "eye_off"),  # 2.0: «minimize» folds into the pill
             "settings": "sliders",
         }[bid]
         paste_ui(cv, name, cx, cy, 21, ink)
@@ -507,8 +509,20 @@ def countdown(reset, now: float, pressed: str | None) -> tuple[str | None, int]:
 
 def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, flash, locked, regions):
     """Alert line and the action bar, shared by every page. Returns the new ``y``."""
+    global LAST_BOTTOM
+    LAST_BOTTOM = y  # where the bottom block starts: transitions slide it with the lower edge
     low = int(cfg.get("low_battery", 25))
-    alerts = collect_alerts([lk.row for lk in looks], warns, low, live)
+    kit = ui.get("kit")
+    if kit and not live:  # 2.0: a SteamVR kit — a status line instead of SlimeVR's reset buttons
+        alerts = list(ui.get("extra_alerts", []))
+        if alerts:
+            tone, text, _ = alerts[ui.get("alert", 0) % len(alerts)]
+            more = f"ещё {len(alerts) - 1} ›" if len(alerts) > 1 else ""
+            y += GAP + _alert(cv, y + GAP, text, tone, more, locked, regions, hover)
+        text, tone = kit["status"]
+        y += GAP + _alert(cv, y + GAP, text, tone, "", True, [], hover)
+        return y
+    alerts = list(ui.get("extra_alerts", [])) + collect_alerts([lk.row for lk in looks], warns, low, live)
     counting, left = countdown(reset, now, ui.get("reset"))
     jobs = {
         "full": "Полный сброс",
@@ -535,6 +549,10 @@ def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, 
         cv, y + GAP, bool(live and online and not locked), paused, counting, left, hover, flash, regions
     )
     return y
+
+
+LAST_BOTTOM = 0  # set by bottom(): top of the alert line and buttons of the last drawn page
+HEAD_SPLIT = PAD + HEADER_H + GAP // 2  # transitions keep everything above this line in place
 
 
 def panel_canvas(cfg, height: int) -> Canvas:
@@ -580,14 +598,25 @@ def render(
     looks, live = looks_for(rows, connected, cfg)
     link = "ok" if live else ("noserver" if not connected else "notrackers")
     ui["picked"] = min(ui.get("picked", 0), max(0, len(rows) - 1))
-    ui["alerts"] = len(collect_alerts(rows, warns, int(cfg.get("low_battery", 25)), live))
+    ui["alerts"] = len(collect_alerts(rows, warns, int(cfg.get("low_battery", 25)), live)) + len(
+        ui.get("extra_alerts", [])
+    )
     open_ = live and (ui.get("open") or cfg.get("vr_panel", "collapsed") == "expanded")
+    kit = ui.get("kit") if not live else None  # 2.0: no SlimeVR trackers, a SteamVR kit instead
 
     probe = Canvas(W, 10)
-    if not live:
+    if kit:
+        body_h = grid_sections_height(0, ui.get("sections") or [])
+        if ui.get("dev_picked"):
+            body_h += GAP + 18 + 46 + 14 + 8 + 18
+    elif not live:
         body_h = _empty(probe, 0, link, None, [], True)
     elif open_:
-        body_h = _grid(probe, looks, 0, 0, True, [])
+        secs = ui.get("sections") or []
+        body_h = grid_sections_height(len(looks), secs)
+        dp = ui.get("dev_picked")
+        if dp:
+            body_h += GAP + 18 + 46 + 14 + 8 + 18
     else:
         body_h = _detail(probe, looks[ui["picked"]], 0, None) + 9
     bottom_h = measure_bottom(looks, warns, live, cfg, ui, reset, now)
@@ -599,10 +628,26 @@ def render(
     regions: list = []
     strip = draw_header(cv, looks, live, paused, cfg, ui, now, hover, flash, locked, regions, open_)
     y = PAD + HEADER_H + GAP
-    if not live:
+    if kit:
+        secs = ui.get("sections") or []
+        dp = ui.get("dev_picked")
+        y += _grid2(cv, [], y, 0, dp, secs, locked, regions, ghost=ui.get("_ghost"))
+        if dp:
+            it = next((i for _l, items in secs for i in items if i.id == dp), None)
+            if it:
+                y += GAP + _dev_detail(cv, it, y + GAP)
+        y += extra
+    elif not live:
         y += _empty(cv, y, link, hover, regions, locked, extra)
     elif open_:
-        y += _grid(cv, looks, y, ui["picked"], locked, regions, extra)
+        secs = ui.get("sections") or []
+        dp = ui.get("dev_picked")
+        y += _grid2(cv, looks, y, ui["picked"], dp, secs, locked, regions, ghost=ui.get("_ghost"))
+        if dp:
+            it = next((i for _l, items in secs for i in items if i.id == dp), None)
+            if it:
+                y += GAP + _dev_detail(cv, it, y + GAP)
+        y += extra
     else:
         step = (strip[1] - strip[0]) / len(looks)
         y += 9
@@ -611,3 +656,215 @@ def render(
     if locked:  # only the lock answers while the panel is locked
         regions = [r for r in regions if r[1] == "lock"]
     return cv.final(), regions
+
+
+# ---------------------------------------------------------------- 2.0 prototype: SteamVR devices
+
+
+class Dev:
+    """A SteamVR device (headset, controller, other tracker) drawn like a tracker cell."""
+
+    def __init__(
+        self,
+        id_,
+        name,
+        short,
+        icon,
+        bat=None,
+        value="",
+        state="",
+        a=("", ""),
+        b=("", ""),
+        progress="",
+        p=None,
+        tone=None,
+    ):
+        self.id, self.name, self.short_name, self.icon = id_, name, short, icon
+        self.bat = bat
+        self.p = p if p is not None else (bat / 100 if bat is not None else 1.0)
+        tone = tone or (
+            "bad" if bat is not None and bat <= 20 else "warn" if bat is not None and bat <= 35 else "ready"
+        )
+        color = {"bad": theme.RED, "warn": theme.AMBER, "ready": theme.GREEN, "info": theme.ACCENT}[tone]
+        light = {"bad": "#FFDADB", "warn": "#FFEBCB", "ready": "#D6F7EA", "info": "#D8EFFB"}[tone]
+        self.color, self.light = color, light
+        self.value = value
+        self.value_color = theme.RED if tone == "bad" else theme.SECONDARY
+        self.state, self.a, self.b, self.progress = state, a, b, progress
+
+
+SECTION_H = 30
+
+
+def _cell(cv, item, cx0, cy0, cell_w, cell_h, on, regions, rid, locked, ghost=False):
+    if ghost:  # a transition draws this tile itself (it flies in)
+        if not locked:
+            regions.append(((int(cx0), int(cy0), int(cx0 + cell_w), int(cy0 + cell_h)), rid))
+        return
+    if on:
+        cv.rr((cx0, cy0, cx0 + cell_w, cy0 + cell_h), 20, fill=(255, 255, 255, 15))
+    cx, cy = cx0 + cell_w / 2, cy0 + 12 + 34
+    color = rgb(item.color)
+    cv.circle(cx, cy, 31, outline=(255, 255, 255, 26), width=5)
+    if item.p > 0:
+        cv.arc(cx, cy, 31, -90, -90 + 360 * min(1.0, item.p), color, 5)
+    _badge(cv, cx, cy, 24, item, 26)
+    cv.text(
+        (cx, cy0 + 12 + 68 + 6 + 10),
+        cv.fit(item.short_name, font(16, "semibold"), cell_w - 8),
+        font(16, "semibold"),
+        COL["ink"],
+        anchor="mm",
+    )
+    cv.text(
+        (cx, cy0 + 12 + 68 + 6 + 20 + 6 + 9),
+        item.value,
+        font(15, "numeric"),
+        rgb(item.value_color),
+        anchor="mm",
+    )
+    if not locked:
+        regions.append(((int(cx0), int(cy0), int(cx0 + cell_w), int(cy0 + cell_h)), rid))
+
+
+def grid_sections_height(n_looks, sections):
+    cols = grid_cols()
+    cell_h = 12 + 68 + 6 + 20 + 6 + 18 + 10
+    lines = (n_looks + cols - 1) // cols
+    h = 12 + lines * cell_h + max(0, lines - 1) * 4 + 12 if n_looks else 6
+    for _label, items in sections:
+        if items:
+            n = (len(items) + cols - 1) // cols
+            h += SECTION_H + n * cell_h + (n - 1) * 4 + 8
+    return h
+
+
+def _grid2(cv, looks, y, picked, dev_picked, sections, locked, regions, ghost=False):
+    """All trackers, then the SteamVR sections («Шлем и контроллеры», «Другие трекеры»)."""
+    cols = grid_cols()
+    cell_h = 12 + 68 + 6 + 20 + 6 + 18 + 10
+    h = grid_sections_height(len(looks), sections)
+    x0, x1 = PAD, W - PAD
+    panel_card(cv, (x0, y, x1, y + h))
+    cell_w = (x1 - x0 - 24 - (cols - 1) * 4) / cols
+    for i, lk in enumerate(looks):
+        cx0 = x0 + 12 + (i % cols) * (cell_w + 4)
+        cy0 = y + 12 + (i // cols) * (cell_h + 4)
+        _cell(
+            cv,
+            lk,
+            cx0,
+            cy0,
+            cell_w,
+            cell_h,
+            dev_picked is None and i == picked,
+            regions,
+            f"pick:{i}",
+            locked,
+            ghost,
+        )
+    lines = (len(looks) + cols - 1) // cols
+    yy = y + 12 + lines * cell_h + max(0, lines - 1) * 4
+    if not looks:
+        yy = y + 2
+    for label, items in sections:
+        if not items:
+            continue
+        if looks or yy > y + 2:
+            cv.line([(x0 + 24, yy + 8), (x1 - 24, yy + 8)], (255, 255, 255, 18), 1)
+        cv.text((x0 + 24, yy + 8 + 14), label, font(13, "semibold"), COL["muted"], anchor="lm")
+        yy += SECTION_H
+        for i, it in enumerate(items):
+            cx0 = x0 + 12 + (i % cols) * (cell_w + 4)
+            cy0 = yy + (i // cols) * (cell_h + 4)
+            _cell(
+                cv, it, cx0, cy0, cell_w, cell_h, dev_picked == it.id, regions, f"dev:{it.id}", locked, ghost
+            )
+        n = (len(items) + cols - 1) // cols
+        yy += n * cell_h + (n - 1) * 4 + 8
+    return h
+
+
+def _dev_detail(cv, it, y):
+    """The picked device under the grid: badge, name and state, two values, the bar."""
+    h = 18 + 46 + 14 + 8 + 18
+    x0, x1 = PAD, W - PAD
+    color = rgb(it.color)
+    panel_card(cv, (x0, y, x1, y + h), radius=24)
+    cy = y + 18 + 23
+    _badge(cv, x0 + 24 + 23, cy, 23, it, 24)
+    tx = x0 + 24 + 46 + 14
+    values_w = 230
+    cv.text(
+        (tx, cy - 11),
+        cv.fit(it.name, font(20, "bold"), x1 - 24 - values_w - tx),
+        font(20, "bold"),
+        COL["ink"],
+        anchor="lm",
+    )
+    cv.text((tx, cy + 13), cv.fit(it.state, font(15), x1 - 24 - values_w - tx), font(15), color, anchor="lm")
+    bx = x1 - 24
+    ax = bx - 24 - max(cv.tlen(it.b[0], font(13)), cv.tlen(it.b[1], font(21, "numeric")))
+    for x, (title, value), ink in (
+        (ax, it.a, COL["ink"]),
+        (bx, it.b, rgb(it.value_color) if it.bat is not None and it.bat <= 20 else COL["ink"]),
+    ):
+        cv.text((x, cy - 12), title, font(13), COL["muted"], anchor="rm")
+        cv.text((x, cy + 12), value, font(21, "numeric"), ink, anchor="rm")
+    by = y + 18 + 46 + 14
+    text_w = cv.tlen(it.progress, font(14, "numeric"))
+    bar_x1 = x1 - 24 - text_w - 12
+    cv.rr((x0 + 24, by, bar_x1, by + 8), 4, fill=(255, 255, 255, 20))
+    if it.p > 0:
+        cv.rr((x0 + 24, by, x0 + 24 + max(8, (bar_x1 - x0 - 24) * it.p), by + 8), 4, fill=color)
+    cv.text((x1 - 24, by + 4), it.progress, font(14, "numeric"), COL["muted"], anchor="rm")
+    return h
+
+
+# ---------------------------------------------------------------- 2.0: the compact pill
+
+
+PILL_H = 64
+
+
+def render_pill(cfg, text, tone=None, hover=None, flash=None):
+    """The folded panel: logo dot, one line (status or the first problem) and «Показать».
+
+    Wrist and «always» modes fold the panel into this instead of hiding it; a problem
+    tints it in its colour so it is not missed."""
+    from .looks import TONE
+
+    set_layout(cfg)
+    h = PILL_H + 2 * PAD
+    cv = Canvas(W, h)
+    f, fb = font(17, "semibold"), font(16, "bold")
+    btn_w = cv.tlen("Показать", fb) + 44
+    text_w = min(cv.tlen(text, f), 360)
+    pw = 16 + 10 + 12 + text_w + 14 + btn_w + 8
+    x0 = (W - pw) / 2
+    box = (x0, PAD, x0 + pw, PAD + PILL_H)
+    if tone and tone != "calm":
+        bg, bg_a, edge, edge_a, ink, dot = TONE[tone]
+        cv.rr(box, PILL_H / 2, fill=rgb(bg, 245), outline=rgb(edge, 140))
+    else:
+        ink, dot = COL["ink"], theme.GREEN
+        cv.rr(box, PILL_H / 2, fill=(25, 33, 45, 245), outline=(48, 58, 75, 255))
+    cy = PAD + PILL_H / 2
+    cv.circle(x0 + 16 + 5, cy, 5, fill=rgb(dot))
+    cv.text(
+        (x0 + 16 + 10 + 12, cy),
+        cv.fit(text, f, text_w),
+        f,
+        rgb(ink) if isinstance(ink, str) else ink,
+        anchor="lm",
+    )
+    bx1 = box[2] - 8
+    bbox = (bx1 - btn_w, cy - 24, bx1, cy + 24)
+    fill = rgb(theme.ACCENT_HOVER) if hover == "show_panel" else rgb(theme.ACCENT)
+    if flash == "show_panel":
+        fill = rgb("#9FDBF7")
+    cv.rr(bbox, 24, fill=fill)
+    cv.text(((bbox[0] + bbox[2]) / 2, cy), "Показать", fb, rgb(theme.ON_ACCENT), anchor="mm")
+    global LAST_BOTTOM
+    LAST_BOTTOM = h
+    return cv.final(), [(tuple(int(v) for v in box), "show_panel")]

@@ -114,4 +114,6 @@ def fmt(key: str, v) -> str:
         return "0°" if not v else (f"{abs(int(v))}° вниз" if v < 0 else f"{int(v)}° вверх")
     if key == "tilt_deg":
         return f"{int(v):+d}°" if v else "0°"
+    if key == "break_h":
+        return f"{int(v)} ч" if v else "нет"
     return str(v)

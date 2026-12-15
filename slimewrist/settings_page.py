@@ -31,6 +31,7 @@ STEPS = {
     "width_m": (0.01, 0.08, 0.20),
     "wrist_angle": (5, 30, 80),
     "low_battery": (5, 5, 50),
+    "break_h": (1, 0, 6),
     "shift_cm": (1, -15, 15),
     "tilt_deg": (5, -60, 60),
     "ray_pitch": (5, -90, 90),
@@ -63,7 +64,7 @@ def typed(key: str, text: str):
 _fmt = fmt  # one format for the PC window and the VR panel (settings_spec)
 
 
-TABS = ("Место", "Наклоны", "Показ", "Вид")
+TABS = ("Место", "Наклоны", "Показ", "Вид", "Устройства", "Сеанс")
 
 
 def rows_for(cfg) -> list[tuple]:
@@ -96,7 +97,25 @@ def rows_for(cfg) -> list[tuple]:
             "Разместить",
         ),
     ]
-    return list(zip(TABS, (place, tilt, show, view), strict=True))
+    devices = [
+        ("toggle", "dev_show", "Шлем и контроллеры", "Заряд из SteamVR в раскрытой панели", None),
+        (
+            "seg",
+            "hmd_warn",
+            "Шлем: предупреждать",
+            "Уведомление о заряде",
+            [("both", "20 и 10 %"), ("10", "10 %"), ("off", "Нет")],
+        ),
+        ("toggle", "auto_steamvr", "Запуск вместе со SteamVR", "Откроется сам при старте SteamVR", None),
+        ("toggle", "auto_slimevr", "Запуск вместе с SlimeVR", "Помощник в трее ждёт SlimeVR Server", None),
+    ]
+    session = [
+        ("step", "break_h", "Перерыв через", "Напомнит снять шлем", None),
+        ("action", "summary_page", "Итог сеанса", "Время в VR, что зарядить, что сбоило", "Показать"),
+        ("action", "sleep_page", "Режим сна", "Тусклая панель, будит по важному", "Включить"),
+        ("action", "history_page", "Уведомления", "Всё, что было за сеанс", "Открыть"),
+    ]
+    return list(zip(TABS, (place, tilt, show, view, devices, session), strict=True))
 
 
 # ---------------------------------------------------------------- page frame
@@ -214,7 +233,8 @@ def _row(cv, cfg, row, x0, x1, y, hover, flash, regions, live):
         _round(cv, minus, "−", hover, flash, regions, f"step:{key}:-", live)
         _round(cv, plus, "+", hover, flash, regions, f"step:{key}:+", live)
         color = rgb(theme.AMBER) if key == "low_battery" else COL["ink"]
-        cv.text((plus[0] - 6 - 48, mid), _fmt(key, value), font(17, "numeric"), color, anchor="mm")
+        txt = {"break_h": f"{value} ч" if value else "нет"}.get(key) or _fmt(key, value)
+        cv.text((plus[0] - 6 - 48, mid), txt, font(17, "numeric"), color, anchor="mm")
     elif kind == "toggle":
         on = bool(value)
         track = (right - 68, mid - 19, right, mid + 19)
@@ -230,7 +250,19 @@ def _row(cv, cfg, row, x0, x1, y, hover, flash, regions, live):
         fill = COL["pressed"] if flash == key else with_alpha(ACCENT, 60 if hover == key else 41)
         cv.rr(box, 26, fill=fill, outline=with_alpha(ACCENT, 115))
         icon_x = box[0] + 16 + 10
-        paste_ui(cv, "move" if key == "move" else "monitor", icon_x, mid, 20, ACCENT)
+        paste_ui(
+            cv,
+            {
+                "move": "move",
+                "sleep_page": "help_clock",
+                "history_page": "help_check",
+                "summary_page": "help_up",
+            }.get(key, "monitor"),
+            icon_x,
+            mid,
+            20,
+            ACCENT,
+        )
         cv.text((icon_x + 10 + 8, mid), opts, f, rgb("#BFE6FA"), anchor="lm")
         if live:
             regions.append((tuple(int(v) for v in box), key))
@@ -504,3 +536,147 @@ def reset_position(cfg) -> None:
     cfg.data["shift_cm"] = 0
     cfg.data["tilt_deg"] = 0
     cfg.save()
+
+
+# ---------------------------------------------------------------- 2.0 prototype pages
+
+
+def render_sleep(cfg, hover=None, flash=None, now=None, state=((), True, False, False)):
+    """Sleep mode: a dim panel, what may still wake you, the alarm and «Проснуться»."""
+    now = now or time.time()
+    rows_ = [
+        (
+            "seg",
+            "wake_hmd",
+            "Будить, если шлем ниже",
+            "Остальные уведомления молчат",
+            [("10", "10 %"), ("5", "5 %"), ("off", "Нет")],
+        ),
+    ]
+    card_h = 18 + 64 + 18 + len(rows_) * ROW_H + 8 + 52 + 12
+
+    def draw(cv, top, regions, live, extra=0):
+        x0, x1 = PAD, wp.W - PAD
+        wp.panel_card(cv, (x0, top, x1, top + card_h + extra))
+        purple = rgb(theme.PURPLE)
+        cy = top + 18 + 32
+        cv.circle(x0 + 24 + 32, cy, 32, fill=with_alpha(purple, 41))
+        paste_ui(cv, "help_clock", x0 + 24 + 32, cy, 28, purple)
+        tx = x0 + 24 + 64 + 20
+        cv.text((tx, cy - 14), "Режим сна", font(20, "bold"), COL["ink"], anchor="lm")
+        cv.text((tx, cy + 12), "Панель тусклая, будит только по важному", font(15), COL["muted"], anchor="lm")
+        y = top + 18 + 64 + 18
+        gx0, gx1 = x0 + 12, x1 - 12
+        for row in rows_:
+            cv.line([(gx0, y), (gx1, y)], (255, 255, 255, 18), 1)
+            _row(cv, cfg, row, gx0, gx1, y, hover, flash, regions, live)
+            y += ROW_H
+        foot = y + extra
+        cv.line([(gx0, foot), (gx1, foot)], (255, 255, 255, 18), 1)
+        w = cv.tlen("Проснуться", font(16, "bold")) + 56
+        _big_button(
+            cv, (gx1 - w, foot + 8, gx1, foot + 60), "Проснуться", True, hover, flash, regions, "wake", live
+        )
+
+    img, regions = _page(cfg, now, hover, flash, state, card_h, draw)
+    return img, regions
+
+
+def render_history(cfg, hover=None, flash=None, now=None, state=((), True, False, False)):
+    """Notices of this session: time, colour, what happened; «Готово»."""
+    now = now or time.time()
+    ui = _state(state)[6]
+    HISTORY = [
+        (time.strftime("%H:%M", time.localtime(t)), tone, title, sub)
+        for t, tone, title, sub in ui.get("history", [])
+    ][-6:][::-1]
+    if not HISTORY:
+        HISTORY = [("", "ok", "Пока тихо", "уведомлений за сеанс не было")]
+    card_h = 18 + 28 + 10 + len(HISTORY) * ROW_H + 8 + 52 + 12
+    tones = {"warn": theme.AMBER, "bad": theme.RED, "info": theme.ACCENT, "off": "#B4BDCA", "ok": theme.GREEN}
+
+    def draw(cv, top, regions, live, extra=0):
+        x0, x1 = PAD, wp.W - PAD
+        wp.panel_card(cv, (x0, top, x1, top + card_h + extra))
+        cv.text((x0 + 24, top + 18 + 14), "Уведомления за сеанс", font(20, "bold"), COL["ink"], anchor="lm")
+        cv.text((x1 - 24, top + 18 + 14), f"{len(HISTORY)} шт.", font(14), COL["muted"], anchor="rm")
+        y = top + 18 + 28 + 10
+        gx0, gx1 = x0 + 12, x1 - 12
+        for n, (t, tone, title, sub) in enumerate(HISTORY):
+            if n:
+                cv.line([(gx0, y), (gx1, y)], (255, 255, 255, 18), 1)
+            mid = y + ROW_H / 2
+            cv.text((gx0 + 12, mid), t, font(15, "numeric"), COL["muted"], anchor="lm")
+            cv.circle(gx0 + 80, mid, 4, fill=rgb(tones[tone]))
+            cv.text((gx0 + 96, mid - 10), title, font(17, "semibold"), COL["ink"], anchor="lm")
+            cv.text((gx0 + 96, mid + 13), sub, font(13), COL["muted"], anchor="lm")
+            y += ROW_H
+        foot = y + extra
+        cv.line([(gx0, foot), (gx1, foot)], (255, 255, 255, 18), 1)
+        w = cv.tlen("Готово", font(16, "bold")) + 56
+        _big_button(
+            cv, (gx1 - w, foot + 8, gx1, foot + 60), "Готово", True, hover, flash, regions, "back", live
+        )
+
+    return _page(cfg, now, hover, flash, state, card_h, draw)
+
+
+def render_summary(cfg, hover=None, flash=None, now=None, state=((), True, False, False)):
+    """«Итог сеанса»: time in VR, what to charge, what went wrong; «Готово»."""
+    now = now or time.time()
+    ui = _state(state)[6]
+    minutes, charge, issues = ui.get("summary") or (0, [], [])
+    lines = [("warn" if p > 15 else "bad", name, f"{int(p)} %") for name, p in charge] or [
+        ("ok", "Всё заряжено", "")
+    ]
+    lines += [(tone, text, "") for tone, text in issues]
+    card_h = 18 + 64 + 18 + len(lines) * ROW_H + 8 + 52 + 12
+    tones = {"warn": theme.AMBER, "bad": theme.RED, "ok": theme.GREEN, "info": theme.ACCENT}
+
+    def draw(cv, top, regions, live, extra=0):
+        x0, x1 = PAD, wp.W - PAD
+        wp.panel_card(cv, (x0, top, x1, top + card_h + extra))
+        green = rgb(theme.GREEN)
+        cy = top + 18 + 32
+        cv.circle(x0 + 24 + 32, cy, 32, fill=with_alpha(green, 41))
+        paste_ui(cv, "help_up", x0 + 24 + 32, cy, 28, green)
+        tx = x0 + 24 + 64 + 20
+        cv.text((tx, cy - 14), "Итог сеанса", font(20, "bold"), COL["ink"], anchor="lm")
+        h_, m_ = divmod(int(minutes), 60)
+        cv.text(
+            (tx, cy + 12),
+            f"{h_} ч {m_:02d} мин в VR" if h_ else f"{m_} мин в VR",
+            font(15),
+            COL["muted"],
+            anchor="lm",
+        )
+        y = top + 18 + 64 + 18
+        gx0, gx1 = x0 + 12, x1 - 12
+        for tone, title, value in lines:
+            cv.line([(gx0, y), (gx1, y)], (255, 255, 255, 18), 1)
+            mid = y + ROW_H / 2
+            cv.circle(gx0 + 18, mid, 4, fill=rgb(tones.get(tone, theme.ACCENT)))
+            cv.text(
+                (gx0 + 34, mid),
+                cv.fit(title, font(17, "semibold"), gx1 - gx0 - 140),
+                font(17, "semibold"),
+                COL["ink"],
+                anchor="lm",
+            )
+            if value:
+                cv.text(
+                    (gx1 - 12, mid),
+                    value,
+                    font(17, "numeric"),
+                    rgb(tones.get(tone, theme.ACCENT)),
+                    anchor="rm",
+                )
+            y += ROW_H
+        foot = y + extra
+        cv.line([(gx0, foot), (gx1, foot)], (255, 255, 255, 18), 1)
+        w = cv.tlen("Готово", font(16, "bold")) + 56
+        _big_button(
+            cv, (gx1 - w, foot + 8, gx1, foot + 60), "Готово", True, hover, flash, regions, "back", live
+        )
+
+    return _page(cfg, now, hover, flash, state, card_h, draw)

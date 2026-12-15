@@ -54,6 +54,8 @@ def acquire_single_instance():
             + (".Demo" if "--demo" in sys.argv else ".Panel" if "--panel" in sys.argv else ""),
         )
         if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+            if "--autostart" in sys.argv:  # started by SteamVR or the helper: already open, fine
+                return False
             ctypes.WinDLL("user32").MessageBoxW(
                 None,
                 "SlimeWrist уже запущен. Откройте окно через значок SlimeWrist в трее или на панели задач.",
@@ -103,6 +105,11 @@ if __name__ == "__main__":
                 if len(sys.argv) > sys.argv.index("--shots") + 1
                 else "shots"
             )
+        sys.exit(0)
+    if "--watch-slimevr" in sys.argv:  # 2.0: the small tray-less helper for «Запуск вместе с SlimeVR»
+        from slimewrist.autostart import watch_slimevr
+
+        watch_slimevr()
         sys.exit(0)
     if not acquire_single_instance():
         sys.exit(0)

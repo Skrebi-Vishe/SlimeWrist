@@ -144,6 +144,18 @@ class Window(QMainWindow):
             return
         self.config_changed()
 
+    def set_tile_size(self, size):
+        """2.0: «S | M | L» next to «Список | Плитки»."""
+        cfg = self.panel.cfg
+        if cfg.data.get("tile_size") == size:
+            return
+        cfg.data["tile_size"] = size
+        try:
+            cfg.save()
+        except OSError:
+            return
+        self.config_changed()
+
     def config_changed(self):
         self._apply_tray()
         self.panel.apply_config()

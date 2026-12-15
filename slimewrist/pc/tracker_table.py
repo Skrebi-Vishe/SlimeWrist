@@ -277,7 +277,7 @@ def _scroll(widget):
 class TrackersPanel(Panel):
     """«Трекеры 8» with the «Список | Плитки» switch; the table or the tiles below it."""
 
-    def __init__(self, on_pick, on_mode, mode):
+    def __init__(self, on_pick, on_mode, mode, on_tile_size=None, tile_size="m"):
         super().__init__()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(1, 0, 1, 1)
@@ -291,6 +291,13 @@ class TrackersPanel(Panel):
         self.title.setTextFormat(Qt.TextFormat.RichText)
         bl.addWidget(self.title)
         bl.addStretch(1)
+        # 2.0: tile size, right before «Список | Плитки» (only while tiles are shown)
+        self.tsize = Segments([("s", "S"), ("m", "M"), ("l", "L")], tile_size)
+        self.tsize.setToolTip("Размер плиток")
+        self.tsize.setAccessibleName("Размер плиток")
+        if on_tile_size:
+            self.tsize.changed.connect(on_tile_size)
+        bl.addWidget(self.tsize)
         self.mode = Segments([("list", "Список"), ("tiles", "Плитки")], mode)
         self.mode.changed.connect(on_mode)
         bl.addWidget(self.mode)
@@ -325,6 +332,8 @@ class TrackersPanel(Panel):
             f"&nbsp;&nbsp;<span style='font-size:13px; color:{MUTED}'>{len(looks)}</span>"
         )
         self.mode.set_value(mode)
+        self.tsize.setVisible(mode != "list")
+        self.grid.tile_size = self.tsize.value
         self.header.with_data = with_data
         self.header.update()
         if mode == "list":

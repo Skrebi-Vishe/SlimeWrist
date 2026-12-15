@@ -49,6 +49,9 @@ SETTINGS_TABS = (
     ("Показ", "Когда и как видна"),
     ("Окно на ПК", "Вид этого окна"),
     ("Подключение", "Сервер SlimeVR"),
+    ("Шлем и устройства", "Заряд шлема, контроллеров и трекеров из SteamVR"),
+    ("Сеанс и сон", "Перерывы, режим сна в VR"),
+    ("Автозапуск", "Когда SlimeWrist открывается сам"),
 )
 
 
@@ -151,6 +154,59 @@ def settings_rows(cfg, tab):
             ),
             ("version", "", "Версия SlimeWrist", "", None),
         ]
+    if tab == 4:  # 2.0
+        return [
+            ("toggle", "dev_show", "Шлем и контроллеры", "В «Обзоре» и в раскрытой VR-панели", None),
+            (
+                "seg",
+                "hmd_warn",
+                "Шлем: предупреждать",
+                "Уведомление в VR о заряде шлема",
+                [("both", "20 и 10 %"), ("10", "10 %"), ("off", "Нет")],
+            ),
+            (
+                "info",
+                "",
+                "Трекеры Vive, Tundra, PICO Motion",
+                "Показываются комплектом, когда трекеры SlimeVR не подключены",
+                "из SteamVR",
+            ),
+        ]
+    if tab == 5:
+        return [
+            ("step", "break_h", "Перерыв через", "Напомнит снять шлем уведомлением в VR", None),
+            (
+                "seg",
+                "wake_hmd",
+                "Режим сна: будить, если шлем ниже",
+                "Остальные уведомления во сне молчат",
+                [("10", "10 %"), ("5", "5 %"), ("off", "Нет")],
+            ),
+            (
+                "info",
+                "",
+                "Итог сеанса и уведомления за сеанс",
+                "Открываются на VR-панели: «Настройки» → «Сеанс»",
+                "в VR",
+            ),
+        ]
+    if tab == 6:
+        return [
+            (
+                "toggle",
+                "auto_steamvr",
+                "Вместе со SteamVR",
+                "SteamVR сам откроет SlimeWrist при запуске (включится при следующем подключении к SteamVR)",
+                None,
+            ),
+            (
+                "toggle",
+                "auto_slimevr",
+                "Вместе с SlimeVR Server",
+                "Маленький помощник стартует с Windows и открывает SlimeWrist, когда запущен SlimeVR",
+                None,
+            ),
+        ]
     return [
         ("text", "slimevr_host", "Адрес", "Где запущен SlimeVR Server", None),
         ("port", "slimevr_port", "Порт", "SolarXR", None),
@@ -216,8 +272,8 @@ class SettingsPage(QWidget):
 
     MAX_W = 2000
     NAV_W = SECTION_PANEL_W  # the same as in «Справка»: switching pages must not jump
-    ICONS = ("move", "sliders", "monitor", "help_plug")
-    GROUPS = (("VR-панель", (0, 1)), ("Это приложение", (2, 3)))
+    ICONS = ("move", "sliders", "monitor", "help_plug", "help_check", "help_clock", "power")
+    GROUPS = (("VR-панель", (0, 1)), ("Это приложение", (2, 3)), ("SteamVR · 2.0", (4, 5, 6)))
     LINE = "rgba(255,255,255,0.07)"  # between rows: a hairline, no dark bands under the text
 
     def __init__(self, window):
@@ -522,6 +578,8 @@ class SettingsPage(QWidget):
             self.rebuild()
             return
         self.window_.config_changed()
+        if key == "auto_slimevr":  # 2.0: the Windows helper is switched at once
+            self.window_.panel.sync_autostart()
         if key == "show_mode":  # «По кнопке» adds its own row
             QTimer.singleShot(0, self.rebuild)
 
