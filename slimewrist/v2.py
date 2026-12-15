@@ -48,6 +48,12 @@ def _icon(d):
 
 
 def _dev_item(d, kit_label=None):
+    item = _make_item(d, kit_label)
+    item.abbr = d.abbr if kit_label else ""
+    return item
+
+
+def _make_item(d, kit_label=None):
     from .wrist_panel import Dev
 
     b = d.battery

@@ -23,6 +23,35 @@ HEIGHT_S = 0.55  # max-height .55s cubic-bezier(.2,.8,.2,1)
 FADE_S = 0.35  # opacity .35s ease
 TILE_S = 0.5  # tile transform .5s
 TILE_DELAY, TILE_STEP = 0.12, 0.04
+RING_S = 0.6  # stroke-dasharray .6s ease: the ring fills up
+RING_R, RING_W, SS = 31, 5, 3  # radius and width (px), supersampling for a smooth arc
+
+
+def _ring(tile, centre, color, p):
+    """``tile`` with its progress ring drawn up to ``p`` (0..1), antialiased."""
+    from PIL import ImageDraw
+
+    if p <= 0.002:
+        return tile
+    cx, cy = centre
+    r = RING_R
+    box = (int(cx - r - RING_W), int(cy - r - RING_W), int(cx + r + RING_W) + 1, int(cy + r + RING_W) + 1)
+    w, h = box[2] - box[0], box[3] - box[1]
+    big = Image.new("RGBA", (w * SS, h * SS), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    ox, oy = (cx - box[0]) * SS, (cy - box[1]) * SS
+    R = r * SS
+    # as ``Canvas.arc``: the box is the ring's outer edge, the width goes inwards
+    d.arc(
+        (ox - R, oy - R, ox + R, oy + R),
+        -90,
+        -90 + 360 * p,
+        fill=tuple(color[:3]) + (255,),
+        width=RING_W * SS,
+    )
+    out = tile.copy()
+    out.alpha_composite(big.resize((w, h), Image.Resampling.LANCZOS), (box[0], box[1]))
+    return out
 
 
 def _bezier(x1, y1, x2, y2):
@@ -68,16 +97,25 @@ def _layer(img, head, split, height):
 class Transition:
     """Frames between two finished panel pictures; ``frame(now)`` until ``done``."""
 
-    def __init__(self, old, old_split, new, new_split, head, ghost=None, tiles=(), start=None):
+    def __init__(
+        self, old, old_split, new, new_split, head, ghost=None, tiles=(), start=None, plain=None, rings=()
+    ):
         self.old, self.new = old.convert("RGBA"), new.convert("RGBA")
         self.old_split, self.new_split, self.head = old_split, new_split, head
         self.ghost = ghost.convert("RGBA") if ghost is not None else None
-        self.tiles = []  # (box, crop) of the new picture, in wave order
+        self.tiles = []  # (box, crop, ring) of the new picture, in wave order
+        src = plain.convert("RGBA") if plain is not None else self.new
+        ring_of = {tuple(b): (c, col, p) for b, c, col, p in rings}
         for box in tiles:
             x0, y0, x1, y1 = box
-            self.tiles.append((box, self.new.crop((x0, y0, x1, y1))))
+            ring = ring_of.get(tuple(box)) if plain is not None else None
+            if ring:  # centre relative to the tile
+                ring = ((ring[0][0] - x0, ring[0][1] - y0), ring[1], ring[2])
+            self.tiles.append(
+                (box, src.crop((x0, y0, x1, y1)) if ring else self.new.crop((x0, y0, x1, y1)), ring)
+            )
         self.start = time.monotonic() if start is None else start
-        last = TILE_DELAY + TILE_STEP * max(0, len(self.tiles) - 1) + TILE_S if self.tiles else 0
+        last = TILE_DELAY + TILE_STEP * max(0, len(self.tiles) - 1) + max(TILE_S, RING_S) if self.tiles else 0
         self.duration = max(HEIGHT_S, FADE_S, last)
         self.done = False
 
@@ -94,10 +132,13 @@ class Transition:
         out = Image.blend(old, new, a)
         if self.tiles:
             limit = h - (self.new.height - self.new_split)  # tiles stay inside the opening middle
-            for n, ((x0, y0, x1, y1), tile) in enumerate(self.tiles):
+            for n, ((x0, y0, x1, y1), tile, ring) in enumerate(self.tiles):
                 p = (t - TILE_DELAY - TILE_STEP * n) / TILE_S
                 if p <= 0:
                     continue
+                if ring:
+                    q = EASE_CSS(min(1.0, (t - TILE_DELAY - TILE_STEP * n) / RING_S))
+                    tile = _ring(tile, ring[0], ring[1], ring[2] * q)
                 if p >= 1 and y1 <= limit:
                     out.alpha_composite(tile, (x0, y0))
                     continue

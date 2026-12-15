@@ -622,61 +622,74 @@ def render_history(cfg, hover=None, flash=None, now=None, state=((), True, False
 
 
 def render_summary(cfg, hover=None, flash=None, now=None, state=((), True, False, False)):
-    """«Итог сеанса»: time in VR, what to charge, what went wrong; «Готово»."""
+    """«Итог сеанса», as in the design: time in VR, «Поставить на зарядку» as up to three
+    tiles, «Что сбоило» as rows, «Готово»."""
     now = now or time.time()
     ui = _state(state)[6]
     minutes, charge, issues = ui.get("summary") or (0, [], [])
-    lines = [("warn" if p > 15 else "bad", name, f"{int(p)} %") for name, p in charge] or [
-        ("ok", "Всё заряжено", "")
-    ]
-    lines += [(tone, text, "") for tone, text in issues]
-    card_h = 18 + 64 + 18 + len(lines) * ROW_H + 8 + 52 + 12
+    charge = list(charge)[:3]
+    issues = list(issues)[-3:] or [("ok", "Сбоев не было")]
     tones = {"warn": theme.AMBER, "bad": theme.RED, "ok": theme.GREEN, "info": theme.ACCENT}
+    LABEL, TILE = 30, 64
+    card_h = 18 + 56 + 12 + LABEL + (TILE if charge else 30) + 8 + LABEL + len(issues) * 54 + 12 + 56 + 12
 
     def draw(cv, top, regions, live, extra=0):
         x0, x1 = PAD, wp.W - PAD
         wp.panel_card(cv, (x0, top, x1, top + card_h + extra))
         green = rgb(theme.GREEN)
-        cy = top + 18 + 32
-        cv.circle(x0 + 24 + 32, cy, 32, fill=with_alpha(green, 41))
-        paste_ui(cv, "help_up", x0 + 24 + 32, cy, 28, green)
-        tx = x0 + 24 + 64 + 20
-        cv.text((tx, cy - 14), "Итог сеанса", font(20, "bold"), COL["ink"], anchor="lm")
+        cy = top + 18 + 28
+        cv.circle(x0 + 22 + 28, cy, 28, fill=with_alpha(green, 41), outline=with_alpha(green, 97), width=1)
+        paste_ui(cv, "help_up", x0 + 22 + 28, cy, 26, green)
+        tx = x0 + 22 + 56 + 16
         h_, m_ = divmod(int(minutes), 60)
+        cv.text((tx, cy - 12), "Итог сеанса", font(20, "bold"), COL["ink"], anchor="lm")
         cv.text(
-            (tx, cy + 12),
-            f"{h_} ч {m_:02d} мин в VR" if h_ else f"{m_} мин в VR",
+            (tx, cy + 13),
+            (f"{h_} ч {m_:02d} мин" if h_ else f"{m_} мин") + " в VR",
             font(15),
             COL["muted"],
             anchor="lm",
         )
-        y = top + 18 + 64 + 18
-        gx0, gx1 = x0 + 12, x1 - 12
-        for tone, title, value in lines:
-            cv.line([(gx0, y), (gx1, y)], (255, 255, 255, 18), 1)
-            mid = y + ROW_H / 2
-            cv.circle(gx0 + 18, mid, 4, fill=rgb(tones.get(tone, theme.ACCENT)))
+        y = top + 18 + 56 + 12
+        gx0, gx1 = x0 + 18, x1 - 18
+        cv.text(
+            (gx0 + 4, y + LABEL / 2 + 2),
+            "Поставить на зарядку",
+            font(13, "semibold"),
+            COL["muted"],
+            anchor="lm",
+        )
+        y += LABEL
+        if charge:
+            n = 3
+            tw = (gx1 - gx0 - 8 * (n - 1)) / n
+            for k, (name, pct) in enumerate(charge):
+                bx = gx0 + k * (tw + 8)
+                cv.rr((bx, y, bx + tw, y + TILE), 16, fill=(0, 0, 0, 56))
+                cv.text(
+                    (bx + 14, y + 20), cv.fit(name, font(13), tw - 28), font(13), COL["muted"], anchor="lm"
+                )
+                col = rgb(theme.RED if pct <= 15 else theme.AMBER)
+                cv.text((bx + 14, y + 44), f"{int(pct)}%", font(18, "numeric"), col, anchor="lm")
+            y += TILE
+        else:
+            cv.text((gx0 + 4, y + 15), "Всё заряжено", font(15), COL["ink"], anchor="lm")
+            y += 30
+        y += 8
+        cv.text((gx0 + 4, y + LABEL / 2 + 2), "Что сбоило", font(13, "semibold"), COL["muted"], anchor="lm")
+        y += LABEL
+        for tone, text in issues:
+            cv.rr((gx0, y, gx1, y + 48), 16, fill=(255, 255, 255, 8))
+            cv.circle(gx0 + 18, y + 24, 4, fill=rgb(tones.get(tone, theme.RED)))
             cv.text(
-                (gx0 + 34, mid),
-                cv.fit(title, font(17, "semibold"), gx1 - gx0 - 140),
-                font(17, "semibold"),
+                (gx0 + 34, y + 24),
+                cv.fit(text, font(16, "semibold"), gx1 - gx0 - 50),
+                font(16, "semibold"),
                 COL["ink"],
                 anchor="lm",
             )
-            if value:
-                cv.text(
-                    (gx1 - 12, mid),
-                    value,
-                    font(17, "numeric"),
-                    rgb(tones.get(tone, theme.ACCENT)),
-                    anchor="rm",
-                )
-            y += ROW_H
-        foot = y + extra
-        cv.line([(gx0, foot), (gx1, foot)], (255, 255, 255, 18), 1)
-        w = cv.tlen("Готово", font(16, "bold")) + 56
-        _big_button(
-            cv, (gx1 - w, foot + 8, gx1, foot + 60), "Готово", True, hover, flash, regions, "back", live
-        )
+            y += 54
+        foot = y + 12 + extra
+        _big_button(cv, (gx0, foot, gx1, foot + 56), "Готово", True, hover, flash, regions, "back", live)
 
     return _page(cfg, now, hover, flash, state, card_h, draw)

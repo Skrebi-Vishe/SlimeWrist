@@ -54,7 +54,8 @@ DEFAULTS: dict[str, Any] = {
     "slimevr_host": "127.0.0.1",
     "slimevr_port": 21110,
     # 2.0: SteamVR devices, notices and the session
-    "dev_show": True,  # headset and controllers in the open VR panel and on the PC
+    "dev_show": True,
+    "buzz": True,  # vibrate the panel's controller with a 2.0 notice  # headset and controllers in the open VR panel and on the PC
     "hmd_warn": "both",  # headset charge notices: both = 20 and 10 %, 10 = only 10 %, off
     "break_h": 2,  # break reminder after N hours in VR, 0 = off
     "wake_hmd": "10",  # sleep mode: wake up if the headset drops below this charge

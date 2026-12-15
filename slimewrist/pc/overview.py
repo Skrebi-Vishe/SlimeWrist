@@ -834,6 +834,12 @@ class Overview(QWidget):
         low = int(cfg.get("low_battery", 20))
         live = link == "ok"
         looks = self.looks = [Look(r, live, low, PC_KIND) for r in rows]
+        # 2.0: headset and controllers; without SlimeVR trackers a SteamVR kit (never mixed)
+        try:
+            sections, kit, _extra = self.window_.panel.v2.view(live and bool(rows))
+        except Exception:
+            sections, kit, _extra = [], None, []
+        kit_mode = bool(kit) and not (live and rows)
         self.picked = min(self.picked, max(0, len(looks) - 1))
         w = size.w  # the window width decides the layout, like the design
         self.tier = size_tier(w, self.tier)
@@ -845,6 +851,28 @@ class Overview(QWidget):
         self._info(link, looks, live, now)
 
         # empty state or data
+        for b in self.commands.values():  # SlimeVR's resets mean nothing to a SteamVR kit
+            b.setVisible(not kit_mode)
+        if kit_mode:
+            n, ok = len(sections[0][1]), sum(1 for it in sections[0][1] if it.p > 0)
+            text, _tone = kit["status"]
+            self.subtitle.setText(f"{ok} из {n} трекеров на связи · {kit['label']} · {text}")
+            self._info("ok", [], True, now)
+            self.empty.setVisible(False)
+            self.body.setVisible(True)
+            kit_items = sections[0][1]
+            self.cards[0].set_value(str(ok), f"из {n}", ACCENT if n and ok == n else INK)
+            self.cards[1].set_value(str(ok), f"из {n}", INK)
+            self.cards[2].set_value("—", "прогрев не нужен")
+            low_n = sum(1 for it in kit_items if it.bat is not None and it.bat <= low)
+            self.cards[3].set_value(
+                str(low_n) if low_n else "нет",
+                f"ниже {low} %" if low_n else f"порог {low} %",
+                RED if low_n else INK,
+            )
+            self._apply_size(w, False)
+            self.trackers.update_view([], 0, "tiles", size, False, sections, kit["label"])
+            return
         self.empty.setVisible(not live)
         self.body.setVisible(live)
         if not live:
@@ -854,7 +882,7 @@ class Overview(QWidget):
             return
         self._cards(looks, ready, low)
         mode = cfg.get("desktop_layout", "tiles")
-        self.trackers.update_view(looks, self.picked, mode, size, w >= 1600)
+        self.trackers.update_view(looks, self.picked, mode, size, w >= 1600, sections)
         if with_detail:
             self.detail.set_look(looks[self.picked], low)
 

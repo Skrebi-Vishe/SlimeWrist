@@ -25,7 +25,7 @@ from .style import (
     s,
     temp_text,
 )
-from .trackers import TrackerGrid
+from .trackers import DevicesWidget, TrackerGrid
 
 ROW_H, HEAD_H, BAR_H = 48, 36, 56
 
@@ -323,17 +323,25 @@ class TrackersPanel(Panel):
         self.grid = TrackerGrid(on_pick)
         self.tiles_scroll, tiles_lay = _scroll(self.grid)
         tiles_lay.setContentsMargins(S - 1, S - 1, S - 1, S - 1)
+        self.devices = DevicesWidget()  # 2.0: headset, controllers, a SteamVR kit — in the same scroll
+        tiles_lay.insertWidget(1, self.devices)
         self.stack.addWidget(self.tiles_scroll)
         lay.addWidget(self.stack, 1)
 
-    def update_view(self, looks, current, mode, size, with_data):
+    def update_view(self, looks, current, mode, size, with_data, groups=(), kit_label=None):
         self.title.setText(
             f"<span style='font-size:14px; font-weight:600; color:{INK}'>Трекеры</span>"
-            f"&nbsp;&nbsp;<span style='font-size:13px; color:{MUTED}'>{len(looks)}</span>"
+            f"&nbsp;&nbsp;<span style='font-size:13px; color:{MUTED}'>{len(groups[0][1]) if kit_label and groups else len(looks)}</span>"
+            + (
+                f"&nbsp;&nbsp;<span style='font-size:12px; color:{MUTED}'>· {kit_label} · из SteamVR</span>"
+                if kit_label
+                else ""
+            )
         )
         self.mode.set_value(mode)
         self.tsize.setVisible(mode != "list")
         self.grid.tile_size = self.tsize.value
+        self.devices.set_groups(list(groups) if mode != "list" else [], self.tsize.value)
         self.header.with_data = with_data
         self.header.update()
         if mode == "list":

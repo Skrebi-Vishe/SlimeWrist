@@ -190,8 +190,7 @@ class Panel:
             history=list(self.v2.history),
             summary=self.v2.last_summary or self.v2.summary(),
         )
-        if kit:
-            ui["open"] = True  # a SteamVR kit is always shown as tiles
+        self._kit_ids = [it.id for it in sections[0][1]] if kit and sections else []
         return ui
 
     def _structure(self):
@@ -212,20 +211,24 @@ class Panel:
         if old is None or old_struct is None or struct == old_struct or not self.urgent:
             return
         new, new_split = self.base, self.base_split
-        ghost, tiles = None, ()
+        ghost, tiles, plain, rings = None, (), None, ()
         opening = struct[0] == "main" and struct[2] and not (old_struct[0] == "main" and old_struct[2])
         if opening:
-            ui = dict(self.ui, _ghost=True)
             saved = self.base, self.regions, self.base_split
-            self._render(state[:6] + (ui,), now)
+            self._render(state[:6] + (dict(self.ui, _ghost=True),), now)
             ghost = self.base
+            wrist_panel.RINGS.clear()
+            self._render(state[:6] + (dict(self.ui, _ghost="noarc"),), now)
+            plain, rings = self.base, list(wrist_panel.RINGS)
             self.base, self.regions, self.base_split = saved
             tiles = sorted(
                 (box for box, bid in self.regions if bid.startswith(("pick:", "dev:"))),
                 key=lambda b: (b[1], b[0]),
             )
         try:
-            self.anim = Transition(old, old_split, new, new_split, wrist_panel.HEAD_SPLIT, ghost, tiles)
+            self.anim = Transition(
+                old, old_split, new, new_split, wrist_panel.HEAD_SPLIT, ghost, tiles, plain=plain, rings=rings
+            )
         except Exception as e:  # never let an animation break the panel
             self.log(f"Анимация пропущена: {e}")
             self.anim = None
@@ -235,7 +238,7 @@ class Panel:
         rows, connected, paused, locked, warns, reset, _ui = state
         vui = self._view_ui(rows, connected)
         if _ui.get("_ghost"):
-            vui["_ghost"] = True
+            vui["_ghost"] = _ui["_ghost"]
         state = (rows, connected, paused, locked, warns, reset, vui)
         if self.page == "pill":
             alerts = wrist_panel.collect_alerts(list(rows), list(warns), int(self.cfg.get("low_battery", 25)))
@@ -378,6 +381,11 @@ class Panel:
         elif bid == "wake":
             self.page = "main"
             c.set_paused(False)
+        elif bid.startswith("pick:") and getattr(self, "_kit_ids", None):  # 2.0: a kit tracker's pillar
+            i = int(bid[5:])
+            if 0 <= i < len(self._kit_ids):
+                self.ui["dev_picked"] = self._kit_ids[i]
+                self.ui["open"] = False
         elif bid.startswith("pick:"):
             self.ui["dev_picked"] = None
             self.ui["picked"] = int(bid[5:])
@@ -597,10 +605,22 @@ class VrLoop:
                 for notice in panel.v2.notices():
                     if self.cfg.get("notify", True) and panel.page != "sleep":
                         ov.show_notice(notice)
+                        if self.cfg.get("buzz", True):
+                            self._buzz(ov)
         except Exception as e:
             self.errors_v2 = getattr(self, "errors_v2", 0) + 1
             if self.errors_v2 <= 3:
                 self.log(f"Устройства SteamVR: {type(e).__name__}: {e}")
+
+    def _buzz(self, ov):
+        """2.0: a short vibration of the controller wearing the panel (best effort: the old
+        OpenVR pulse, which not every driver plays)."""
+        try:
+            hand = ov.sys.getTrackedDeviceIndexForControllerRole(ov.hand_role())
+            for _ in range(3):
+                ov.sys.triggerHapticPulse(hand, 0, 3999)
+        except Exception:
+            pass
 
     def _sync_lock(self, ov):
         """Move mode and the input lock follow the panel; the lock keeps its own unlock button live."""

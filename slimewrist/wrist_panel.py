@@ -603,12 +603,20 @@ def render(
     )
     open_ = live and (ui.get("open") or cfg.get("vr_panel", "collapsed") == "expanded")
     kit = ui.get("kit") if not live else None  # 2.0: no SlimeVR trackers, a SteamVR kit instead
+    kit_items, kit_open, kit_pick = [], False, None
+    if kit:
+        secs = ui.get("sections") or []
+        kit_items = secs[0][1] if secs else []
+        kit_open = bool(ui.get("open")) or cfg.get("vr_panel", "collapsed") == "expanded"
+        kit_pick = ui.get("dev_picked") or (kit_items[0].id if kit_items else None)
 
     probe = Canvas(W, 10)
     if kit:
-        body_h = grid_sections_height(0, ui.get("sections") or [])
-        if ui.get("dev_picked"):
-            body_h += GAP + 18 + 46 + 14 + 8 + 18
+        dh = GAP + 18 + 46 + 14 + 8 + 18
+        if kit_open:
+            body_h = grid_sections_height(0, ui.get("sections") or []) + (dh if ui.get("dev_picked") else 0)
+        else:
+            body_h = dh - GAP + 9
     elif not live:
         body_h = _empty(probe, 0, link, None, [], True)
     elif open_:
@@ -626,16 +634,26 @@ def render(
 
     cv = panel_canvas(cfg, H)
     regions: list = []
-    strip = draw_header(cv, looks, live, paused, cfg, ui, now, hover, flash, locked, regions, open_)
+    if kit:  # the kit's trackers as the header's pillars, like SlimeVR trackers
+        hlooks = [_KitLook(it) for it in kit_items]
+        kui = dict(ui, picked=next((i for i, it in enumerate(kit_items) if it.id == kit_pick), -1))
+        strip = draw_header(cv, hlooks, True, False, cfg, kui, now, hover, flash, locked, regions, kit_open)
+    else:
+        strip = draw_header(cv, looks, live, paused, cfg, ui, now, hover, flash, locked, regions, open_)
     y = PAD + HEADER_H + GAP
     if kit:
         secs = ui.get("sections") or []
         dp = ui.get("dev_picked")
-        y += _grid2(cv, [], y, 0, dp, secs, locked, regions, ghost=ui.get("_ghost"))
-        if dp:
-            it = next((i for _l, items in secs for i in items if i.id == dp), None)
+        if kit_open:
+            y += _grid2(cv, [], y, 0, dp, secs, locked, regions, ghost=ui.get("_ghost"))
+            if dp:
+                it = next((i for _l, items in secs for i in items if i.id == dp), None)
+                if it:
+                    y += GAP + _dev_detail(cv, it, y + GAP)
+        else:
+            it = next((i for _l, items in secs for i in items if i.id == kit_pick), None)
             if it:
-                y += GAP + _dev_detail(cv, it, y + GAP)
+                y += 9 + _dev_detail(cv, it, y + 9)
         y += extra
     elif not live:
         y += _empty(cv, y, link, hover, regions, locked, extra)
@@ -696,8 +714,22 @@ class Dev:
 SECTION_H = 30
 
 
+class _KitLook:
+    """A SteamVR kit tracker dressed as a tracker look, for the header's pillars."""
+
+    def __init__(self, item):
+        self.kind = "off" if item.p == 0 else "ready"
+        self.color, self.light = item.color, item.light
+        self.p = item.p
+        self.abbr = getattr(item, "abbr", "") or item.short_name[:2].upper()
+        self.low_bat = item.bat is not None and item.bat <= 20
+
+
+RINGS: list = []  # (cell box, ring centre, colour, progress) of the last «noarc» render
+
+
 def _cell(cv, item, cx0, cy0, cell_w, cell_h, on, regions, rid, locked, ghost=False):
-    if ghost:  # a transition draws this tile itself (it flies in)
+    if ghost is True:  # a transition draws this tile itself (it flies in)
         if not locked:
             regions.append(((int(cx0), int(cy0), int(cx0 + cell_w), int(cy0 + cell_h)), rid))
         return
@@ -706,7 +738,11 @@ def _cell(cv, item, cx0, cy0, cell_w, cell_h, on, regions, rid, locked, ghost=Fa
     cx, cy = cx0 + cell_w / 2, cy0 + 12 + 34
     color = rgb(item.color)
     cv.circle(cx, cy, 31, outline=(255, 255, 255, 26), width=5)
-    if item.p > 0:
+    if ghost == "noarc":  # the transition draws the ring itself, filling up
+        RINGS.append(
+            ((int(cx0), int(cy0), int(cx0 + cell_w), int(cy0 + cell_h)), (cx, cy), color, min(1.0, item.p))
+        )
+    elif item.p > 0:
         cv.arc(cx, cy, 31, -90, -90 + 360 * min(1.0, item.p), color, 5)
     _badge(cv, cx, cy, 24, item, 26)
     cv.text(
@@ -840,7 +876,7 @@ def render_pill(cfg, text, tone=None, hover=None, flash=None):
     f, fb = font(17, "semibold"), font(16, "bold")
     btn_w = cv.tlen("Показать", fb) + 44
     text_w = min(cv.tlen(text, f), 360)
-    pw = 16 + 10 + 12 + text_w + 14 + btn_w + 8
+    pw = 16 + 28 + 10 + 18 + text_w + 14 + btn_w + 8  # logo, dot, text, button
     x0 = (W - pw) / 2
     box = (x0, PAD, x0 + pw, PAD + PILL_H)
     if tone and tone != "calm":
@@ -850,9 +886,10 @@ def render_pill(cfg, text, tone=None, hover=None, flash=None):
         ink, dot = COL["ink"], theme.GREEN
         cv.rr(box, PILL_H / 2, fill=(25, 33, 45, 245), outline=(48, 58, 75, 255))
     cy = PAD + PILL_H / 2
-    cv.circle(x0 + 16 + 5, cy, 5, fill=rgb(dot))
+    _pill_logo(cv, x0 + 16, cy)
+    cv.circle(x0 + 16 + 28 + 10 + 4, cy, 4, fill=rgb(dot))
     cv.text(
-        (x0 + 16 + 10 + 12, cy),
+        (x0 + 16 + 28 + 10 + 18, cy),
         cv.fit(text, f, text_w),
         f,
         rgb(ink) if isinstance(ink, str) else ink,
@@ -868,3 +905,20 @@ def render_pill(cfg, text, tone=None, hover=None, flash=None):
     global LAST_BOTTOM
     LAST_BOTTOM = h
     return cv.final(), [(tuple(int(v) for v in box), "show_panel")]
+
+
+def _pill_logo(cv, x, cy, size=28):
+    """The app's logo at the pill's start (as in the design)."""
+    import os
+
+    from PIL import Image
+
+    from .panel import K
+
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "logo.png")
+    try:
+        logo = Image.open(path).convert("RGBA")
+    except OSError:
+        return
+    logo.thumbnail((size * K, size * K), Image.Resampling.LANCZOS)
+    cv.img.alpha_composite(logo, (int(x * K), int(cy * K - logo.height / 2)))

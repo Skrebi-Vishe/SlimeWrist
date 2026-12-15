@@ -2,6 +2,8 @@
 # Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Tracker tiles (the «Плитки» view) and the empty states of the overview page."""
 
+import os
+
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import (
 from .. import theme
 from .common import (
     BOLD,
+    ICON_DIR,
     INK,
     MUTED,
     SEMI,
@@ -26,12 +29,15 @@ from .common import (
     Size,
     css,
     draw_badge,
+    draw_icon,
     draw_problem_icon,
     draw_ring,
     elide,
     font,
     qcolor,
+    screen_ratio,
     text_label,
+    tinted_pixmap,
     ui_pixmap,
 )
 from .style import RADIUS_CONTROL, Button, pct_text, temp_text
@@ -319,3 +325,125 @@ class EmptyState(QFrame):
         self.icon.setStyleSheet(f"background:{css(color, 36)}; border-radius:28px;")
         self.button.set_content(button, "refresh")
         self.button.setVisible(bool(button))
+
+
+# ---------------------------------------------------------------- 2.0: SteamVR devices
+
+
+class DevicesWidget(QWidget):
+    """2.0: «Шлем и контроллеры» and a SteamVR kit's trackers as tiles under the trackers.
+
+    Same tile as a tracker (ring = charge, icon, name, state, foot line with the forecast or
+    the role on the left and the charge on the right), grouped under a small title with the
+    «2.0 · из SteamVR» mark. The size follows «S | M | L» like the trackers' tiles."""
+
+    GAP = 12
+    HEAD = 44
+
+    def __init__(self):
+        super().__init__()
+        self.groups = []  # [(title, [wrist_panel.Dev])]
+        self.tile_size = "m"
+        self.hide()
+
+    def set_groups(self, groups, tile_size):
+        self.groups, self.tile_size = [g for g in groups if g[1]], tile_size
+        self.setVisible(bool(self.groups))
+        self._fit()
+        self.update()
+
+    def _side(self):
+        lo, hi = TrackerGrid.SIDES.get(self.tile_size, TrackerGrid.SIDES["m"])
+        cols = max(1, int((self.width() + self.GAP) // (lo + self.GAP)))
+        return cols, min(float(hi), (self.width() - self.GAP * (cols - 1)) / cols)
+
+    def _layout(self):
+        cols, side = self._side()
+        y, out = 0.0, []
+        for title, items in self.groups:
+            out.append(("title", QRectF(0, y, self.width(), self.HEAD), title))
+            y += self.HEAD
+            for i, it in enumerate(items):
+                out.append(
+                    (
+                        "tile",
+                        QRectF(
+                            (i % cols) * (side + self.GAP), y + (i // cols) * (side + self.GAP), side, side
+                        ),
+                        it,
+                    )
+                )
+            rows = (len(items) + cols - 1) // cols
+            y += rows * side + max(0, rows - 1) * self.GAP + 4
+        return out, y
+
+    def _fit(self):
+        _out, h = self._layout()
+        need = int(h) + 1 if self.groups else 0
+        if self.minimumHeight() != need:
+            self.setMinimumHeight(need)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        ratio = screen_ratio(self)
+        out, _h = self._layout()
+        for kind, box, obj in out:
+            if kind == "title":
+                p.setPen(QPen(qcolor("#FFFFFF", 17), 1))
+                p.drawLine(QPointF(0, box.top() + 14.5), QPointF(box.right(), box.top() + 14.5))
+                p.setFont(font(13, SEMI))
+                p.setPen(QColor(SOFT))
+                tw = QFontMetrics(p.font()).horizontalAdvance(obj)
+                p.drawText(QRectF(0, box.top() + 20, tw + 2, 20), Qt.AlignmentFlag.AlignVCenter, obj)
+                badge = QRectF(tw + 10, box.top() + 22, 30, 16)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(qcolor(theme.ACCENT, 41))
+                p.drawRoundedRect(badge, 3, 3)
+                p.setFont(font(10, BOLD))
+                p.setPen(QColor(theme.ACCENT))
+                p.drawText(badge, Qt.AlignmentFlag.AlignCenter, "2.0")
+                continue
+            it = obj
+            p.setPen(QPen(qcolor("#FFFFFF", 15), 1))
+            p.setBrush(qcolor("#000000", 36))
+            p.drawRoundedRect(box, RADIUS_CONTROL, RADIUS_CONTROL)
+            pad, ring = 16.0, 52.0
+            c = QPointF(box.left() + pad + ring / 2, box.top() + pad + ring / 2)
+            draw_ring(
+                p, QRectF(c.x() - ring / 2 + 2, c.y() - ring / 2 + 2, ring - 4, ring - 4), it.p, it.color, 4
+            )
+            r = ring * 0.36
+            p.setPen(QPen(qcolor(it.color, 97), 1))
+            p.setBrush(qcolor(it.color, 41))
+            p.drawEllipse(c, r, r)
+            size = int(ring * 0.42)
+            path = it.icon if os.path.isabs(str(it.icon)) else os.path.join(ICON_DIR, f"{it.icon}.png")
+            draw_icon(p, c.x() - size / 2, c.y() - size / 2, tinted_pixmap(path, it.light, size, ratio))
+            x0, x1 = box.left() + pad, box.right() - pad
+            w = x1 - x0
+            y = box.top() + pad + ring + 14
+            name_f, state_f = font(16, BOLD), font(13)
+            p.setFont(name_f)
+            p.setPen(QColor(INK))
+            p.drawText(QRectF(x0, y, w, 22), Qt.AlignmentFlag.AlignVCenter, elide(it.name, name_f, w))
+            p.setFont(state_f)
+            p.setPen(QColor(it.color if it.bat is not None and it.bat <= 35 else SOFT))
+            p.drawText(QRectF(x0, y + 24, w, 18), Qt.AlignmentFlag.AlignVCenter, elide(it.state, state_f, w))
+            foot = box.bottom() - pad - 20
+            p.setPen(QPen(qcolor("#FFFFFF", 16), 1))
+            p.drawLine(QPointF(x0, foot - 10.5), QPointF(x1, foot - 10.5))
+            p.setFont(font(15, SEMI, mono=True))
+            p.setPen(QColor(INK))
+            left = it.a[1] if it.a and it.a[1] not in ("", "—") else ""
+            p.drawText(
+                QRectF(x0, foot, w * 0.6, 20), Qt.AlignmentFlag.AlignVCenter, elide(left, p.font(), w * 0.6)
+            )
+            p.setPen(QColor(theme.RED if it.bat is not None and it.bat <= 20 else INK))
+            p.drawText(
+                QRectF(x0, foot, w, 20), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, it.value
+            )
