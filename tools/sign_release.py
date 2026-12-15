@@ -7,7 +7,8 @@
     python tools/sign_release.py sign ZIP        — writes ZIP.sig next to the archive
     python tools/sign_release.py check ZIP       — checks ZIP.sig against the public key
 
-The secret key lives in «SlimeWrist-signing» next to the project folder (never in git).
+The secret key lives in «SlimeWrist-signing» next to the project folder (never in git), or
+wherever the author keeps it: without it here, ``sign`` asks for the file.
 Keep a copy of it somewhere safe: without it no new version can be installed by the
 «Обновить» button of copies that already check signatures.
 """
@@ -41,10 +42,23 @@ def keygen():
     print(f"Открытый ключ записан в приложение: {PUBLIC}")
 
 
+def _secret_path():
+    """The secret key: next to the project, or wherever the author keeps it (asked once per run)."""
+    if os.path.exists(SECRET):
+        return SECRET
+    print(f"Секретный ключ не найден в {KEY_DIR}.")
+    print("Вставьте флешку или откройте место, где хранится копия, и перетащите сюда файл")
+    print("release_ed25519.key (или впишите путь к нему), затем нажмите Enter:")
+    path = input("> ").strip().strip('"')
+    if not os.path.isfile(path):
+        sys.exit("Файл ключа не найден — архив не подписан.")
+    return path
+
+
 def sign(path):
-    if not os.path.exists(SECRET):
-        sys.exit(f"Нет секретного ключа {SECRET}. Сначала: создать ключ подписи.bat")
-    seed = bytes.fromhex(open(SECRET, encoding="ascii").read().strip())
+    seed = bytes.fromhex(open(_secret_path(), encoding="ascii").read().strip())
+    if ed25519.public_key(seed) != bytes.fromhex(open(PUBLIC, encoding="ascii").read().strip()):
+        sys.exit("Это не тот ключ: он не совпадает с открытым ключом в приложении.")
     sig = ed25519.sign(seed, ed25519.file_message(path))
     with open(path + ".sig", "w", encoding="ascii") as f:
         f.write(sig.hex() + "\n")
