@@ -92,6 +92,10 @@ SPEC: dict[str, dict] = {
         "vr": tr("Трекеров на панели"),
         "opts": [("body", tr("По телу"), None), ("name", tr("По имени"), None)],
     },
+    "warmup_all": {
+        "title": tr("Прогрев для всех трекеров"),
+        "pc": tr("Отсчёт 20 минут прогрева и для LSM6DSV, ICM и других. Нужен он только BMI160 и BMI270"),
+    },
     "low_battery": {
         "title": tr("Предупреждать о заряде"),
         "vr_title": tr("Заряд"),

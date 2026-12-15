@@ -252,7 +252,7 @@ def _warm_left(lk):
     if lk.kind == "warm":
         return max(0.0, MIN_WARMUP - lk.seen)
     if lk.kind == "hold":
-        return MIN_WARMUP
+        return MIN_WARMUP if lk.warms else 0.0
     return 0.0
 
 

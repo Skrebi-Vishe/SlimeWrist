@@ -92,6 +92,7 @@ def settings_rows(cfg, tab):
             spec_row("seg", "vr_background"),
             spec_row("seg", "order"),
             spec_row("step", "low_battery"),
+            spec_row("toggle", "warmup_all"),
             (
                 "toggle",
                 "notify",

@@ -53,6 +53,7 @@ DEFAULTS: dict[str, Any] = {
     "tray": True,  # the window hides to the tray on close or minimize; «Выйти» is in the tray menu
     "check_updates": True,  # ask GitHub for a newer release (installing always needs a click)
     "low_battery": 20,
+    "warmup_all": False,  # the 20-minute warm-up for every sensor, not only BMI160 / BMI270
     "notify": True,  # short notices in front of the headset
     "notify_pos": "bottom",  # top_left, top, top_right, bottom_left, bottom, bottom_right
     "notify_size": "m",  # s, m, l
@@ -101,7 +102,7 @@ NUMBERS = {  # key: (minimum, maximum, integer?)
     "layout_w": (700, 1100, True),
     "layout_h": (0, 1400, True),
 }
-BOOLS = ("poke", "ray", "laser", "clock", "vr_compact", "notify", "tray")
+BOOLS = ("poke", "ray", "laser", "clock", "vr_compact", "notify", "tray", "warmup_all")
 OLD_OFFSETS = {  # first version's default position (palm side) — replaced with the new one
     "left": {"pos": [0.03, -0.01, 0.15], "rot": [0, 90, 0]},
     "right": {"pos": [-0.03, -0.01, 0.15], "rot": [0, -90, 0]},

@@ -297,7 +297,27 @@ class TestModel(unittest.TestCase):
             rows, _ = m.build([tracker(1, imu=imu, updated=t0 + 29)], now=t0 + 29)
             self.assertIn("не трогать", rows[0].state)
             rows, _ = m.build([tracker(1, imu=imu, updated=t0 + 31)], now=t0 + 31)
-            self.assertTrue(rows[0].state.startswith("греется"), rows[0].state)
+            if imu == S.ImuType.LSM6DSV:  # no warm-up: ready after the stillness count
+                self.assertEqual(rows[0].state, "готов")
+                self.assertTrue(rows[0].ready)
+            else:
+                self.assertTrue(rows[0].state.startswith("греется"), rows[0].state)
+
+    def test_warmup_for_all_sensors_is_a_setting(self):
+        t0 = 1_000_000.0
+        m = Model(FakeCfg(warmup_all=True))
+        m.build(
+            [
+                tracker(
+                    1, imu=S.ImuType.ICM45686, temp=None, status=S.TrackerStatus.DISCONNECTED, updated=t0 - 1
+                )
+            ],
+            now=t0 - 1,
+        )
+        m.build([tracker(1, imu=S.ImuType.ICM45686, updated=t0)], now=t0)
+        rows, _ = m.build([tracker(1, imu=S.ImuType.ICM45686, updated=t0 + 31)], now=t0 + 31)
+        self.assertTrue(rows[0].state.startswith("греется"), rows[0].state)
+        self.assertFalse(rows[0].ready)
 
     def test_warmup_starts_when_tracker_appears(self):
         m = Model(FakeCfg())

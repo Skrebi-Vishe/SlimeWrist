@@ -63,6 +63,11 @@ BODY_NAMES = {
     B.RIGHT_HAND: tr("Правая кисть"),
 }
 
+# Bosch BMI160 / BMI270 drift with temperature until they reach working warmth, so they get the
+# warm-up; LSM6DSV/DSR, ICM-45686/42688, BNO085 are ready after the stillness count. An unknown
+# type (an old server sends 0) keeps the warm-up, as before. The «warmup_all» setting gives the
+# warm-up to every tracker.
+WARMUP_IMUS = (S.ImuType.BMI160, S.ImuType.BMI270, 0)
 COLD_C = 15.0  # below this a BMI160 starts a new temperature calibration (firmware v0.5.4)
 STARTUP_STILL = 30.0  # a reminder to keep still, not a confirmation of firmware calibration
 MIN_WARMUP = 20 * 60.0  # minimum observation time, not a guarantee that the gyro is ready
@@ -211,12 +216,14 @@ class Row:
         history=(),
         observed_seconds=0.0,
         thermal_phase="initial",
+        warmup=True,
     ):
         self.t, self.name, self.state, self.color, self.temp_txt = t, name, state, color, temp_txt
         self.online_min, self.ready = online_min, ready
         self.history = _chart_history(history)
         self.observed_seconds = observed_seconds
         self.thermal_phase = thermal_phase
+        self.warmup = warmup  # False: this sensor needs no warm-up, ready after the stillness count
 
 
 class Model:
@@ -396,6 +403,30 @@ class Model:
                 ("red", tr("{name}: включён холодным. Выключите и включите, когда согреется", name=name))
             )
         startup_left = w.startup_left(now) if w.observed_start else 0.0
+        if not needs_warmup(t, self.cfg):
+            if t.battery is not None and t.battery <= low:
+                warns.append(("amber", tr("{name}: заряд {pct} %", name=name, pct=t.battery)))
+            ready = startup_left == 0
+            w.has_been_stable |= ready
+            state, color = (
+                (f"не трогать {max(1, math.ceil(startup_left))} с", "amber")
+                if not ready
+                else ("готов", "green")
+            )
+            observed = max(0.0, now - w.first_seen) if w.first_seen is not None else 0.0
+            return Row(
+                t,
+                name,
+                state,
+                color,
+                temp_txt,
+                w.minutes(now),
+                ready,
+                w.hist,
+                observed,
+                "stable" if ready else "initial",
+                warmup=False,
+            )
         state, color = tracker_state(t, w, now, startup_left, cold_start)
         if t.battery is not None and t.battery <= low:
             warns.append(("amber", tr("{name}: заряд {pct} %", name=name, pct=t.battery)))
@@ -424,6 +455,11 @@ class Model:
 
 
 ONLINE = (S.TrackerStatus.OK, S.TrackerStatus.BUSY, S.TrackerStatus.OCCLUDED)
+
+
+def needs_warmup(t, cfg) -> bool:
+    """Whether this tracker gets the warm-up count (BMI160/BMI270, or every one by the setting)."""
+    return bool(cfg.get("warmup_all", False)) or getattr(t, "imu_type", 0) in WARMUP_IMUS
 
 
 def tracker_state(t, w, now, startup_left, cold_start):

@@ -1014,13 +1014,15 @@ class Overview(QWidget):
         for lk in looks:
             if lk.kind == "warm":
                 warm_left = max(warm_left, MIN_WARMUP - getattr(lk.row, "observed_seconds", 0))
-            elif lk.kind == "hold":
+            elif lk.kind == "hold" and lk.warms:
                 warm_left = max(warm_left, MIN_WARMUP)
         self.cards[0].set_value(str(ready), tr("из {n}", n=n), ACCENT if n and ready == n else INK)
         self.cards[1].set_value(str(online), tr("из {n}", n=n), PC_KIND["off"][0] if online < n else INK)
         if warm_left > 0:
             # number big, words small — like «3 из 8» in the next card
             self.cards[2].set_value(f"≈\u202f{minutes_up(warm_left)}", tr("мин"))
+        elif n and not any(lk.warms for lk in looks):  # no BMI160/BMI270: nothing to warm up
+            self.cards[2].set_value("—", tr("прогрев не нужен"))
         else:
             self.cards[2].set_value(tr("Готово"), tr("все прогреты") if n and ready == n else "")
         if low_n:

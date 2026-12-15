@@ -156,7 +156,6 @@
  "После калибровки ": "Po kalibracji ",
  "не обновляйте прошивку — температурная калибровка сбросится.": "nie aktualizuj firmware — kalibracja temperaturowa się wyzeruje.",
  "30 секунд неподвижности ": "30 sekund bezruchu ",
- "сразу после включения, потом минимум 20 минут наблюдения температуры.": "zaraz po włączeniu, potem co najmniej 20 minut obserwowania temperatury.",
  "Голубой ": "Niebieski ",
  "— готов, жёлтый — подождите, красный — нужно действие: включён холодным или нет связи.": "— gotowy, żółty — poczekaj, czerwony — trzeba działać: włączony na zimno albo brak połączenia.",
  "15–30 минут из гайда ": "15–30 minut z poradnika ",
@@ -638,5 +637,8 @@
   "{online} z {n} trackerów połączone",
   "{online} z {n} trackerów połączone"
  ],
- "nav.settings": "Ustawienia"
+ "nav.settings": "Ustawienia",
+ "Прогрев для всех трекеров": "Rozgrzewanie dla wszystkich trackerów",
+ "Отсчёт 20 минут прогрева и для LSM6DSV, ICM и других. Нужен он только BMI160 и BMI270": "Odliczanie 20 minut rozgrzewania także dla LSM6DSV, ICM i innych. Potrzebują go tylko BMI160 i BMI270",
+ "сразу после включения; BMI160 и BMI270 потом ещё минимум 20 минут прогреваются, остальные датчики готовы сразу.": "zaraz po włączeniu; potem BMI160 i BMI270 rozgrzewają się co najmniej 20 minut, pozostałe czujniki są gotowe od razu."
 }

@@ -146,13 +146,18 @@ class Look:
         else:
             kind = "warm"
         self.kind = kind
+        self.warms = getattr(row, "warmup", True)  # False: ready right after the stillness count
         self.color, self.light = colors[kind]
         seen = getattr(row, "observed_seconds", row.online_min * 60)
         self.seen = seen
         if kind == "ready":
             stable = max(0, int(row.online_min - WARM_MIN))
             self.state = (
-                tr("Готов · низкий заряд") if self.low_bat else tr("Готов · стабилен {m} мин", m=stable)
+                tr("Готов · низкий заряд")
+                if self.low_bat
+                else tr("Готов · стабилен {m} мин", m=stable)
+                if self.warms
+                else tr("Готов")
             )
             self.short = tr("Низкий заряд") if self.low_bat else tr("Готов")
             self.value = tr("заряд {pct}%", pct=self.bat) if self.low_bat else self.temp_short()
