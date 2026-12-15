@@ -16,28 +16,30 @@ import os
 import time
 from dataclasses import dataclass, field
 
+from .i18n import tk, tr
+
 KITS = {"vive": "Vive Tracker", "tundra": "Tundra", "pico": "PICO Motion"}
 POLL = 2.0  # seconds between property reads (poses come every frame anyway)
 WINDOW = 600.0  # seconds of charge history for the «хватит ещё» forecast
 
 # SteamVR tracker roles («Управление трекерами») → short label, abbreviation
 ROLES = {
-    "waist": ("Пояс", "ПС"),
-    "chest": ("Грудь", "ГР"),
-    "left_foot": ("Нога Л", "НЛ"),
-    "right_foot": ("Нога П", "НП"),
-    "left_knee": ("Колено Л", "КЛ"),
-    "right_knee": ("Колено П", "КП"),
-    "left_elbow": ("Локоть Л", "ЛЛ"),
-    "right_elbow": ("Локоть П", "ЛП"),
-    "left_shoulder": ("Плечо Л", "ПЛ"),
-    "right_shoulder": ("Плечо П", "ПП"),
-    "left_wrist": ("Запястье Л", "ЗЛ"),
-    "right_wrist": ("Запястье П", "ЗП"),
-    "left_ankle": ("Лодыжка Л", "ЛдЛ"),
-    "right_ankle": ("Лодыжка П", "ЛдП"),
-    "left_thigh": ("Бедро Л", "БЛ"),
-    "right_thigh": ("Бедро П", "БП"),
+    "waist": (tr("Пояс"), tk("abbr.role.waist", "ПС")),
+    "chest": (tr("Грудь"), tk("abbr.role.chest", "ГР")),
+    "left_foot": (tr("Нога Л"), tk("abbr.role.left_foot", "НЛ")),
+    "right_foot": (tr("Нога П"), tk("abbr.role.right_foot", "НП")),
+    "left_knee": (tr("Колено Л"), tk("abbr.role.left_knee", "КЛ")),
+    "right_knee": (tr("Колено П"), tk("abbr.role.right_knee", "КП")),
+    "left_elbow": (tr("Локоть Л"), tk("abbr.role.left_elbow", "ЛЛ")),
+    "right_elbow": (tr("Локоть П"), tk("abbr.role.right_elbow", "ЛП")),
+    "left_shoulder": (tr("Плечо Л"), tk("abbr.role.left_shoulder", "ПЛ")),
+    "right_shoulder": (tr("Плечо П"), tk("abbr.role.right_shoulder", "ПП")),
+    "left_wrist": (tr("Запястье Л"), tk("abbr.role.left_wrist", "ЗЛ")),
+    "right_wrist": (tr("Запястье П"), tk("abbr.role.right_wrist", "ЗП")),
+    "left_ankle": (tr("Лодыжка Л"), tk("abbr.role.left_ankle", "ЛдЛ")),
+    "right_ankle": (tr("Лодыжка П"), tk("abbr.role.right_ankle", "ЛдП")),
+    "left_thigh": (tr("Бедро Л"), tk("abbr.role.left_thigh", "БЛ")),
+    "right_thigh": (tr("Бедро П"), tk("abbr.role.right_thigh", "БП")),
 }
 
 
@@ -60,22 +62,22 @@ class Device:
     @property
     def name(self) -> str:
         if self.kind == "hmd":
-            return "Шлем"
+            return tr("Шлем")
         if self.kind == "left":
-            return "Левый контроллер"
+            return tr("Левый контроллер")
         if self.kind == "right":
-            return "Правый контроллер"
+            return tr("Правый контроллер")
         if self.kind == "base":
-            return "Базовая станция"
-        return ROLES.get(self.role, (self.role or "Трекер", ""))[0]
+            return tr("Базовая станция")
+        return ROLES.get(self.role, (self.role or tr("Трекер"), ""))[0]
 
     @property
     def short(self) -> str:
-        return {"hmd": "Шлем", "left": "Контр. Л", "right": "Контр. П"}.get(self.kind, self.name)
+        return {"hmd": tr("Шлем"), "left": tr("Контр. Л"), "right": tr("Контр. П")}.get(self.kind, self.name)
 
     @property
     def abbr(self) -> str:
-        return ROLES.get(self.role, ("", "ТР"))[1]
+        return ROLES.get(self.role, ("", tk("abbr.tracker", "ТР")))[1]
 
 
 @dataclass
@@ -106,7 +108,7 @@ def fmt_left(minutes):
     if minutes is None:
         return "—"
     m = int(minutes)
-    return f"{m // 60} ч {m % 60:02d} мин" if m >= 60 else f"{m} мин"
+    return tr("{h} ч {m:02d} мин", h=m // 60, m=m % 60) if m >= 60 else tr("{m} мин", m=m)
 
 
 def kit_of(devices) -> str | None:

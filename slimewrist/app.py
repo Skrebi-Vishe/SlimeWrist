@@ -8,6 +8,7 @@ import time
 
 from . import log, settings_page, wrist_panel
 from .config import Config
+from .i18n import tr
 from .model import Model
 from .panel import highlight
 from .runtime_probe import ProcessMonitor, process_running
@@ -247,8 +248,15 @@ class Panel:
                 tone, text, _ = alerts[0]
             else:
                 live = bool(connected and rows)
-                ready = sum(1 for r in rows if getattr(r, "state", "") == "ready")
-                text, tone = (f"SlimeWrist · {ready}/{len(rows)} готовы" if live else "SlimeWrist"), None
+                ready = sum(1 for r in rows if getattr(r, "ready", False))
+                text, tone = (
+                    (
+                        tr("SlimeWrist · {ready}/{n} готовы", ready=ready, n=len(rows))
+                        if live
+                        else "SlimeWrist"
+                    ),
+                    None,
+                )
             self.base, self.regions = wrist_panel.render_pill(self.cfg, text, tone)
             self.base_split = self.base.height
             return
@@ -412,7 +420,7 @@ class Panel:
             else:
                 self.page = "pill"  # wrist or «always»: folded into the compact pill
         if bid in ("full", "yaw", "mount", "feet", "pause") and result is False:
-            raise RuntimeError("Нет связи со SlimeVR. Дождитесь подключения.")
+            raise RuntimeError(tr("Нет связи со SlimeVR. Дождитесь подключения."))
         if bid in ("full", "yaw", "mount", "feet"):
             self.ui["reset"] = bid  # the countdown is shown on this button
             labels = {"full": "полный сброс", "yaw": "горизонтальный сброс", "mount": "Body", "feet": "Feet"}

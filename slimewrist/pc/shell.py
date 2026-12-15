@@ -9,6 +9,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from ..i18n import tr
 from .common import (
     HERE,
     KeyFocus,
@@ -47,7 +48,7 @@ class CaptionButton(QPushButton):
         self.native_hover = self.native_pressed = False  # set by WindowsFrame (snap layouts)
         self.setFixedSize(46, TOP)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        name = {"min": "Свернуть окно", "max": "Развернуть окно", "close": "Закрыть окно"}[kind]
+        name = {"min": tr("Свернуть окно"), "max": tr("Развернуть окно"), "close": tr("Закрыть окно")}[kind]
         self.setToolTip(name)
         self.setAccessibleName(name)
         self.clicked.connect(callback)
@@ -273,9 +274,9 @@ class UpdateCard(QWidget):
         body.addSpacing(12)
         row = QHBoxLayout()
         row.setSpacing(s)
-        self.update_btn = Button("Обновить", None, "primary")
+        self.update_btn = Button(tr("Обновить"), None, "primary")
         self.update_btn.clicked.connect(on_update)
-        self.later_btn = Button("Позже", None, "ghost")
+        self.later_btn = Button(tr("Позже"), None, "ghost")
         self.later_btn.clicked.connect(on_later)
         row.addWidget(self.update_btn)
         row.addWidget(self.later_btn)
@@ -373,9 +374,9 @@ class Sidebar(QWidget):
         lay.addWidget(self.brand)
         self.items = {}
         for key, icon, text in (
-            ("trackers", "monitor", "Обзор"),
-            ("settings", "sliders", "Настройки"),
-            ("help", "help_check", "Справка"),
+            ("trackers", "monitor", tr("Обзор")),
+            ("settings", "sliders", tr("Настройки")),
+            ("help", "help_check", tr("Справка")),
         ):
             item = NavItem(key, icon, text)
             item.clicked.connect(lambda _c=False, k=key: self.navigate.emit(k))
@@ -384,10 +385,10 @@ class Sidebar(QWidget):
         lay.addStretch(1)
         # after «Позже» on the update notice: a standing reminder above the SlimeVR link;
         # clicking it starts the update (it never starts on its own)
-        self.update_item = NavItem("update", "download", "Обновить")
+        self.update_item = NavItem("update", "download", tr("Обновить"))
         self.update_item.setCheckable(False)
         self.update_item.accent = True
-        self.update_item.setToolTip("Доступна новая версия SlimeWrist — нажмите, чтобы обновить")
+        self.update_item.setToolTip(tr("Доступна новая версия SlimeWrist — нажмите, чтобы обновить"))
         self.update_item.hide()
         lay.addWidget(self.update_item)
         self.update_card = None  # set by the window when update checks are on

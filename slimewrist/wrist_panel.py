@@ -19,7 +19,8 @@ import time
 from typing import TYPE_CHECKING
 
 from . import theme
-from .looks import TONE, Look, alerts_for, minutes_up, warnings_word
+from .i18n import core, forms, tk, tr
+from .looks import TONE, Look, alerts_for, minutes_up, warnings_count
 from .panel import COL, Canvas, background_alpha, draw_background, font, paste_icon, paste_ui, with_alpha
 
 if TYPE_CHECKING:
@@ -79,7 +80,14 @@ def collect_alerts(rows, warns, low: int, live: bool = True) -> list[tuple[str, 
         if live
         else []
     )
-    covered = (": нет связи", ": заряд ", "Нет связи: ")
+    covered = [core(tr("{name}: нет связи")), core(tr("{name}: заряд {pct} %"))] + [
+        core(f)
+        for f in forms(
+            "Нет связи: {n} трекер — {names}",
+            "Нет связи: {n} трекера — {names}",
+            "Нет связи: {n} трекеров — {names}",
+        )
+    ]
     for color, text in warns:  # model messages not covered above (cold start, config errors)
         if any(c in text for c in covered) or any(text == a[1] for a in out):
             continue
@@ -129,12 +137,12 @@ def _clock_column(cv, x0, mid, looks, live, paused, cfg, ui, now, ready, online)
     elif not live and ui.get("kit"):  # 2.0: a SteamVR kit instead of SlimeVR trackers
         line = ui["kit"].get("line", ui["kit"]["label"])
     elif not live:
-        line = "нет связи с SlimeVR"
+        line = tr("нет связи с SlimeVR")
     elif paused:
-        line = "пауза трекинга"
+        line = tr("пауза трекинга")
     else:
-        line = (f"{ready}/{n} готовы" if show_clock else "готовы") + (
-            f" · {minutes_up(warm_left)} мин" if warm_left else ""
+        line = (tr("{ready}/{n} готовы", ready=ready, n=n) if show_clock else tr("готовы")) + (
+            tr(" · {m} мин", m=minutes_up(warm_left)) if warm_left else ""
         )
     dot = (
         rgb(theme.RED)
@@ -161,9 +169,11 @@ def _tracker_strip(cv, looks, live, ui, locked, regions, open_, strip_x0, strip_
     """Eight pillars, or the «Все трекеры» title when the grid below is open."""
     n = len(looks)
     if open_:
-        cv.text((strip_x0 + 8, mid - 14), "Все трекеры", font(21, "bold"), COL["ink"], anchor="lm")
+        cv.text((strip_x0 + 8, mid - 14), tr("Все трекеры"), font(21, "bold"), COL["ink"], anchor="lm")
         sub = (
-            f"{online} на связи · {ready} готовы · {ui.get('alerts', 0)} {warnings_word(ui.get('alerts', 0))}"
+            tr("{online} на связи · {ready} готовы", online=online, ready=ready)
+            + " · "
+            + warnings_count(ui.get("alerts", 0))
         )
         lines = cv.wrap(sub, font(15), strip_x1 - strip_x0 - 12)[:2]
         for i, ln in enumerate(lines):
@@ -310,10 +320,10 @@ def _detail(cv, lk, y, notch_x, extra=0):
     )
     cv.text((tx, cy + 13), cv.fit(lk.state, font(15), x1 - 24 - values_w - tx), font(15), color, anchor="lm")
     bat_x = x1 - 24
-    temp_x = bat_x - 24 - max(cv.tlen("Заряд", font(13)), cv.tlen(lk.bat_short(), font(21, "numeric")))
+    temp_x = bat_x - 24 - max(cv.tlen(tr("Заряд"), font(13)), cv.tlen(lk.bat_short(), font(21, "numeric")))
     for x, title, value, ink in (
-        (temp_x, "Температура", lk.temp_short(), COL["ink"]),
-        (bat_x, "Заряд", lk.bat_short(), rgb(lk.bat_color())),
+        (temp_x, tr("Температура"), lk.temp_short(), COL["ink"]),
+        (bat_x, tr("Заряд"), lk.bat_short(), rgb(lk.bat_color())),
     ):
         cv.text((x, cy - 12), title, font(13), COL["muted"], anchor="rm")
         cv.text((x, cy + 12), value, font(21, "numeric"), ink, anchor="rm")
@@ -375,14 +385,14 @@ def _grid(cv, looks, y, picked, locked, regions, extra=0):
 
 EMPTY = {
     "noserver": (
-        "Запустите SlimeVR Server",
-        "Панель подключится сама, как только сервер заработает на компьютере.",
+        tr("Запустите SlimeVR Server"),
+        tr("Панель подключится сама, как только сервер заработает на компьютере."),
         theme.RED,
-        "Повторить",
+        tr("Повторить"),
     ),
     "notrackers": (
-        "Включите трекеры",
-        "Включайте в тепле и сразу положите неподвижно на 30 секунд.",
+        tr("Включите трекеры"),
+        tr("Включайте в тепле и сразу положите неподвижно на 30 секунд."),
         theme.AMBER,
         "",
     ),
@@ -449,7 +459,12 @@ def _actions(cv, y, enabled, paused, counting, left, hover, flash, regions):
     buttons = (("full", 1.8), ("yaw", 1.3), ("mount", 1.0), ("feet", 1.0))
     total = (x1 - x0) - 16 - 4 * 8 - ACTION_H
     x = x0 + 8
-    labels = {"full": "Полный сброс", "yaw": "Поворот", "mount": "Тело", "feet": "Ступни"}  # as on the PC
+    labels = {
+        "full": tr("Полный сброс"),
+        "yaw": tk("reset.yaw", "Поворот"),
+        "mount": tr("Тело"),
+        "feet": tr("Ступни"),
+    }  # as on the PC
     for bid, weight in buttons + (("pause", 0),):
         w = ACTION_H if bid == "pause" else total * weight / 5.1
         box = (x, y + 8, x + w, y + 8 + ACTION_H)
@@ -480,7 +495,7 @@ def _actions(cv, y, enabled, paused, counting, left, hover, flash, regions):
             text = labels[bid]
             if on:
                 text = (
-                    f"Сброс · {left}"
+                    tr("Сброс · {s}", s=left)
                     if bid == "full"
                     else str(left)
                     if bid in ("mount", "feet")
@@ -517,7 +532,7 @@ def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, 
         alerts = list(ui.get("extra_alerts", []))
         if alerts:
             tone, text, _ = alerts[ui.get("alert", 0) % len(alerts)]
-            more = f"ещё {len(alerts) - 1} ›" if len(alerts) > 1 else ""
+            more = tr("ещё {n} ›", n=len(alerts) - 1) if len(alerts) > 1 else ""
             y += GAP + _alert(cv, y + GAP, text, tone, more, locked, regions, hover)
         text, tone = kit["status"]
         y += GAP + _alert(cv, y + GAP, text, tone, "", True, [], hover)
@@ -525,24 +540,24 @@ def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, 
     alerts = list(ui.get("extra_alerts", [])) + collect_alerts([lk.row for lk in looks], warns, low, live)
     counting, left = countdown(reset, now, ui.get("reset"))
     jobs = {
-        "full": "Полный сброс",
-        "yaw": "Сброс поворота",
-        "mount": "Калибровка Body",
-        "feet": "Калибровка Feet",
+        "full": tr("Полный сброс"),
+        "yaw": tr("Сброс поворота"),
+        "mount": tr("Калибровка Body"),
+        "feet": tr("Калибровка Feet"),
     }
     if counting:
-        text, tone, more = f"{jobs[counting]} через {left} с · держите позу", "info", ""
+        text, tone, more = tr("{job} через {s} с · держите позу", job=jobs[counting], s=left), "info", ""
     elif not live:
         text, tone, more = (
-            ("Нет связи с SlimeVR Server", "bad", "")
+            (tr("Нет связи с SlimeVR Server"), "bad", "")
             if link == "noserver"
-            else ("SlimeVR подключён · трекеров нет", "info", "")
+            else (tr("SlimeVR подключён · трекеров нет"), "info", "")
         )
     elif alerts:
         tone, text, _ = alerts[ui.get("alert", 0) % len(alerts)]
-        more = f"ещё {len(alerts) - 1} ›" if len(alerts) > 1 else ""
+        more = tr("ещё {n} ›", n=len(alerts) - 1) if len(alerts) > 1 else ""
     else:
-        text, tone, more = "Все трекеры в порядке", "calm", ""
+        text, tone, more = tr("Все трекеры в порядке"), "calm", ""
     y += GAP + _alert(cv, y + GAP, text, tone, more, locked or not live, regions, hover)
     online = sum(lk.kind != "off" for lk in looks) if live else 0
     y += GAP + _actions(
@@ -603,7 +618,8 @@ def render(
     )
     open_ = live and (ui.get("open") or cfg.get("vr_panel", "collapsed") == "expanded")
     kit = ui.get("kit") if not live else None  # 2.0: no SlimeVR trackers, a SteamVR kit instead
-    kit_items, kit_open, kit_pick = [], False, None
+    kit_items: list = []
+    kit_open, kit_pick = False, None
     if kit:
         secs = ui.get("sections") or []
         kit_items = secs[0][1] if secs else []
@@ -874,7 +890,7 @@ def render_pill(cfg, text, tone=None, hover=None, flash=None):
     h = PILL_H + 2 * PAD
     cv = Canvas(W, h)
     f, fb = font(17, "semibold"), font(16, "bold")
-    btn_w = cv.tlen("Показать", fb) + 44
+    btn_w = cv.tlen(tr("Показать"), fb) + 44
     text_w = min(cv.tlen(text, f), 360)
     pw = 16 + 28 + 10 + 18 + text_w + 14 + btn_w + 8  # logo, dot, text, button
     x0 = (W - pw) / 2
@@ -901,7 +917,7 @@ def render_pill(cfg, text, tone=None, hover=None, flash=None):
     if flash == "show_panel":
         fill = rgb("#9FDBF7")
     cv.rr(bbox, 24, fill=fill)
-    cv.text(((bbox[0] + bbox[2]) / 2, cy), "Показать", fb, rgb(theme.ON_ACCENT), anchor="mm")
+    cv.text(((bbox[0] + bbox[2]) / 2, cy), tr("Показать"), fb, rgb(theme.ON_ACCENT), anchor="mm")
     global LAST_BOTTOM
     LAST_BOTTOM = h
     return cv.final(), [(tuple(int(v) for v in box), "show_panel")]

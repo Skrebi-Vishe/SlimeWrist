@@ -117,6 +117,22 @@ class TestSettingsPage(unittest.TestCase):
         page.update_version()
         self.assertIn("последняя", page.version_sub.text())
 
+    def test_language_is_saved_and_offers_a_restart(self):
+        page, window = self.page(1920, 900, lang="ru")
+        restarts = []
+        window.restart_app = lambda: restarts.append(True)
+        picker, menu, restart = page.lang_parts
+        self.assertTrue(restart.isHidden())  # the running language: nothing to restart
+        names = [a.text() for a in menu.actions() if not a.isSeparator()]
+        self.assertEqual(len(names), 11)  # «as Windows» and ten languages
+        german = next(a for a in menu.actions() if a.text() == "Deutsch")
+        german.trigger()
+        self.assertEqual(window.panel.cfg.data["lang"], "de")
+        self.assertEqual(picker.text(), "Deutsch")
+        self.assertFalse(restart.isHidden())
+        click(restart)
+        self.assertEqual(restarts, [True])
+
     def test_scrolling_marks_the_section_in_view(self):
         page, _ = self.page(1920, 700)
         bar = page.scroll.verticalScrollBar()

@@ -14,6 +14,7 @@ from __future__ import annotations
 import time
 
 from . import theme
+from .i18n import low, number, tr
 from .steamvr_devices import KITS, ROLES, SteamVRDevices, fmt_left
 
 LOW_DEVICE = 20  # % for controllers and kit trackers
@@ -58,45 +59,50 @@ def _make_item(d, kit_label=None):
 
     b = d.battery
     if kit_label:  # a tracker of a SteamVR kit
-        role = ROLES.get(d.role, (d.role or "Трекер", ""))[0]
+        role = ROLES.get(d.role, (d.role or tr("Трекер"), ""))[0]
         if not d.valid:
             return Dev(
                 f"t{d.index}",
-                f"{kit_label} · {role.lower()}",
+                f"{kit_label} · {low(role)}",
                 role,
                 _icon(d),
                 b,
-                "нет трекинга",
-                "Нет трекинга · проверьте, видит ли его шлем или станции",
-                ("Роль", role),
-                ("Заряд", _pct(b)),
-                "из SteamVR",
+                tr("нет трекинга"),
+                tr("Нет трекинга · проверьте, видит ли его шлем или станции"),
+                (tr("Роль"), role),
+                (tr("Заряд"), _pct(b)),
+                tr("из SteamVR"),
                 p=0.0,
                 tone="bad",
             )
         state = (
-            "Низкий заряд · " if b is not None and b <= LOW_DEVICE else "Отслеживается · "
-        ) + role.lower()
+            tr("Низкий заряд · {role}", role=low(role))
+            if b is not None and b <= LOW_DEVICE
+            else tr("Отслеживается · {role}", role=low(role))
+        )
         return Dev(
             f"t{d.index}",
-            f"{kit_label} · {role.lower()}",
+            f"{kit_label} · {low(role)}",
             role,
             _icon(d),
             b,
             _pct(b),
             state,
-            ("Роль", role),
-            ("Заряд", _pct(b)),
-            "из SteamVR",
+            (tr("Роль"), role),
+            (tr("Заряд"), _pct(b)),
+            tr("из SteamVR"),
         )
     if d.charging:
-        state, prog = "Заряжается", "заряжается"
+        state, prog = tr("Заряжается"), tr("заряжается")
     elif d.minutes_left is not None:
-        state, prog = f"Хватит на {fmt_left(d.minutes_left)}", f"расход {d.rate:.1f} %/мин".replace(".", ",")
+        state, prog = (
+            tr("Хватит на {left}", left=fmt_left(d.minutes_left)),
+            tr("расход {rate} %/мин", rate=number(d.rate)),
+        )
     else:
-        state, prog = ("На связи" if d.valid else "Нет трекинга"), "из SteamVR"
+        state, prog = (tr("На связи") if d.valid else tr("Нет трекинга")), tr("из SteamVR")
     if b is not None and b <= LOW_DEVICE and not d.charging:
-        state = "Скоро сядет · " + state.lower()
+        state = tr("Скоро сядет · {state}", state=low(state))
     return Dev(
         d.kind,
         d.name,
@@ -105,8 +111,8 @@ def _make_item(d, kit_label=None):
         b,
         _pct(b),
         state,
-        ("Хватит ещё", fmt_left(d.minutes_left)),
-        ("Заряд", _pct(b)),
+        (tr("Хватит ещё"), fmt_left(d.minutes_left)),
+        (tr("Заряд"), _pct(b)),
         prog,
     )
 
@@ -148,7 +154,7 @@ class V2:
                 order = list(ROLES)
                 trackers = sorted(trackers, key=lambda d: order.index(d.role) if d.role in order else 99)
                 items = [_dev_item(d, label) for d in trackers]
-                sections.append((f"Трекеры · {label} · из SteamVR", items))
+                sections.append((tr("Трекеры · {kit} · из SteamVR", kit=label), items))
                 ok = sum(1 for d in trackers if d.valid)
                 kit = {
                     "name": name,
@@ -158,19 +164,21 @@ class V2:
                 }
                 for d, it in zip(trackers, items, strict=True):
                     if not d.valid:
-                        alerts.append(("bad", f"{it.name} — нет трекинга", None))
+                        alerts.append(("bad", tr("{name} — нет трекинга", name=it.name), None))
                     elif d.battery is not None and d.battery <= LOW_DEVICE:
-                        alerts.append(("warn", f"{it.name} · заряд {_pct(d.battery)}", None))
+                        alerts.append(
+                            ("warn", tr("{name} · заряд {pct}", name=it.name, pct=_pct(d.battery)), None)
+                        )
         if self.cfg.get("dev_show", True):
             hc = self.devices.headset_and_controllers()
             if hc:
-                sections.append(("Шлем и контроллеры · из SteamVR", [_dev_item(d) for d in hc]))
+                sections.append((tr("Шлем и контроллеры · из SteamVR"), [_dev_item(d) for d in hc]))
                 for d in hc:
                     if d.battery is not None and not d.charging and d.battery <= LOW_DEVICE:
                         alerts.append(
                             (
                                 "bad" if d.battery <= 10 else "warn",
-                                f"{d.name} · заряд {_pct(d.battery)}",
+                                tr("{name} · заряд {pct}", name=d.name, pct=_pct(d.battery)),
                                 None,
                             )
                         )
@@ -178,14 +186,14 @@ class V2:
 
     def _kit_status(self, name):
         if name == "pico":
-            return "Калибровка PICO Motion — в шлеме, приложение Motion Tracker", "info"
+            return tr("Калибровка PICO Motion — в шлеме, приложение Motion Tracker"), "info"
         bases = self.devices.bases()
         if not bases:
-            return "Базовые станции не найдены", "warn"
+            return tr("Базовые станции не найдены"), "warn"
         seen = sum(1 for b in bases if b.valid)
         if seen < len(bases):
-            return f"Базовые станции {seen}/{len(bases)} · трекинг может сбиться", "bad"
-        return f"Базовые станции {seen}/{len(bases)} · трекинг в норме", "ok"
+            return tr("Базовые станции {seen}/{n} · трекинг может сбиться", seen=seen, n=len(bases)), "bad"
+        return tr("Базовые станции {seen}/{n} · трекинг в норме", seen=seen, n=len(bases)), "ok"
 
     # ------------------------------------------------------------ notices
 
@@ -212,7 +220,7 @@ class V2:
             if self._warned.get(d.kind, 999) <= lv:
                 continue
             self._warned[d.kind] = lv
-            left = f"хватит ~{fmt_left(d.minutes_left)}" if d.minutes_left else ""
+            left = tr("хватит ~{left}", left=fmt_left(d.minutes_left)) if d.minutes_left else ""
             out.append(
                 Notice(
                     BATTERY,
@@ -225,8 +233,8 @@ class V2:
             )
             self._log(
                 "bad" if lv <= 10 else "warn",
-                f"{d.name} · заряд {_pct(d.battery)}",
-                left or "низкий заряд",
+                tr("{name} · заряд {pct}", name=d.name, pct=_pct(d.battery)),
+                left or tr("низкий заряд"),
                 now,
             )
         hours = int(self.cfg.get("break_h", 2) or 0)
@@ -239,13 +247,13 @@ class V2:
                 out.append(
                     Notice(
                         BREAK,
-                        f"Вы в VR уже {spent} ч",
-                        "самое время сделать перерыв",
+                        tr("Вы в VR уже {h} ч", h=spent),
+                        tr("самое время сделать перерыв"),
                         COLOR[BREAK],
                         "ui_help_clock",
                     )
                 )
-                self._log("info", f"Вы в VR уже {spent} ч", "перерыв?", now)
+                self._log("info", tr("Вы в VR уже {h} ч", h=spent), tr("перерыв?"), now)
         return out
 
     def _log(self, tone, title, sub, now):

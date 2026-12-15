@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 
 from . import theme
+from .i18n import tk, tr, trn
 from .model import MIN_WARMUP
 from .panel import body_icon_name
 
@@ -51,54 +52,54 @@ TONE = {
 }
 
 ABBR = {
-    "chest": "ГР",
-    "upper_chest": "ГР",
-    "hip": "ТЗ",
-    "waist": "ТЗ",
-    "head": "ГЛ",
-    "neck": "ШЯ",
-    "upper_leg_l": "БЛ",
-    "upper_leg_r": "БП",
-    "lower_leg_l": "ГЛ",
-    "lower_leg_r": "ГП",
-    "foot_l": "СЛ",
-    "foot_r": "СП",
-    "upper_arm_l": "ПЛ",
-    "upper_arm_r": "ПП",
-    "lower_arm_l": "ЛЛ",
-    "lower_arm_r": "ЛП",
-    "hand_l": "КЛ",
-    "hand_r": "КП",
+    "chest": tk("abbr.chest", "ГР"),
+    "upper_chest": tk("abbr.upper_chest", "ГР"),
+    "hip": tk("abbr.hip", "ТЗ"),
+    "waist": tk("abbr.waist", "ТЗ"),
+    "head": tk("abbr.head", "ГЛ"),
+    "neck": tk("abbr.neck", "ШЯ"),
+    "upper_leg_l": tk("abbr.upper_leg_l", "БЛ"),
+    "upper_leg_r": tk("abbr.upper_leg_r", "БП"),
+    "lower_leg_l": tk("abbr.lower_leg_l", "ГЛ"),
+    "lower_leg_r": tk("abbr.lower_leg_r", "ГП"),
+    "foot_l": tk("abbr.foot_l", "СЛ"),
+    "foot_r": tk("abbr.foot_r", "СП"),
+    "upper_arm_l": tk("abbr.upper_arm_l", "ПЛ"),
+    "upper_arm_r": tk("abbr.upper_arm_r", "ПП"),
+    "lower_arm_l": tk("abbr.lower_arm_l", "ЛЛ"),
+    "lower_arm_r": tk("abbr.lower_arm_r", "ЛП"),
+    "hand_l": tk("abbr.hand_l", "КЛ"),
+    "hand_r": tk("abbr.hand_r", "КП"),
 }
 SHORT_NAME = {
-    "chest": "Грудь",
-    "upper_chest": "Грудь",
-    "hip": "Таз",
-    "waist": "Таз",
-    "head": "Голова",
-    "neck": "Шея",
-    "upper_leg_l": "Бедро Л",
-    "upper_leg_r": "Бедро П",
-    "lower_leg_l": "Голень Л",
-    "lower_leg_r": "Голень П",
-    "foot_l": "Ступня Л",
-    "foot_r": "Ступня П",
-    "upper_arm_l": "Плечо Л",
-    "upper_arm_r": "Плечо П",
-    "lower_arm_l": "Предпл. Л",
-    "lower_arm_r": "Предпл. П",
-    "hand_l": "Кисть Л",
-    "hand_r": "Кисть П",
+    "chest": tr("Грудь"),
+    "upper_chest": tr("Грудь"),
+    "hip": tr("Таз"),
+    "waist": tr("Таз"),
+    "head": tr("Голова"),
+    "neck": tr("Шея"),
+    "upper_leg_l": tr("Бедро Л"),
+    "upper_leg_r": tr("Бедро П"),
+    "lower_leg_l": tr("Голень Л"),
+    "lower_leg_r": tr("Голень П"),
+    "foot_l": tr("Ступня Л"),
+    "foot_r": tr("Ступня П"),
+    "upper_arm_l": tk("short.upper_arm_l", "Плечо Л"),
+    "upper_arm_r": tk("short.upper_arm_r", "Плечо П"),
+    "lower_arm_l": tr("Предпл. Л"),
+    "lower_arm_r": tr("Предпл. П"),
+    "hand_l": tr("Кисть Л"),
+    "hand_r": tr("Кисть П"),
 }
 
 
 ADVICE = {
-    "off": "Включите трекер и проверьте заряд. Он появится здесь сам, как только выйдет на связь.",
-    "cold": "Включён холодным. Выключите, подержите 10–15 минут в тепле и включите снова.",
-    "hold": "Не трогайте трекер, пока идёт отсчёт неподвижности.",
-    "warm": "Пусть лежит неподвижно: прогрев закончится сам, приложение покажет, когда готов.",
-    "ready": "Готов к игре. Перед входом в игру сделайте полный сброс.",
-    "ready_low": "Готов, но заряд низкий. Поставьте трекер на зарядку после игры.",
+    "off": tr("Включите трекер и проверьте заряд. Он появится здесь сам, как только выйдет на связь."),
+    "cold": tr("Включён холодным. Выключите, подержите 10–15 минут в тепле и включите снова."),
+    "hold": tr("Не трогайте трекер, пока идёт отсчёт неподвижности."),
+    "warm": tr("Пусть лежит неподвижно: прогрев закончится сам, приложение покажет, когда готов."),
+    "ready": tr("Готов к игре. Перед входом в игру сделайте полный сброс."),
+    "ready_low": tr("Готов, но заряд низкий. Поставьте трекер на зарядку после игры."),
 }
 
 
@@ -119,7 +120,7 @@ class Look:
     def __init__(self, row, live, low, colors=KIND):
         self.row = row
         t = row.t
-        self.name = row.name or "Трекер"
+        self.name = row.name or tr("Трекер")
         self.icon = body_icon_name(t.body_part)
         self.short_name = SHORT_NAME.get(self.icon, self.name)
         words = self.name.split()
@@ -150,43 +151,58 @@ class Look:
         self.seen = seen
         if kind == "ready":
             stable = max(0, int(row.online_min - WARM_MIN))
-            self.state = "Готов · низкий заряд" if self.low_bat else f"Готов · стабилен {stable} мин"
-            self.short = "Низкий заряд" if self.low_bat else "Готов"
-            self.value = f"заряд {self.bat}%" if self.low_bat else self.temp_short()
-            self.p, self.progress = 1.0, "готов"
+            self.state = (
+                tr("Готов · низкий заряд") if self.low_bat else tr("Готов · стабилен {m} мин", m=stable)
+            )
+            self.short = tr("Низкий заряд") if self.low_bat else tr("Готов")
+            self.value = tr("заряд {pct}%", pct=self.bat) if self.low_bat else self.temp_short()
+            self.p, self.progress = 1.0, tr("готов")
         elif kind == "warm":
             adjusting = getattr(row, "thermal_phase", "") == "adjusting"
             left = max(0.0, MIN_WARMUP - seen)
             done = int(min(seen, MIN_WARMUP) // 60)
-            self.state = "Температура меняется" if adjusting else f"Прогрев · осталось {minutes_up(left)} мин"
-            self.short = "Прогрев · стабилизация" if adjusting else f"Прогрев · {minutes_up(left)} мин"
-            self.value = f"{done}/{WARM_MIN} мин"
+            self.state = (
+                tr("Температура меняется")
+                if adjusting
+                else tr("Прогрев · осталось {m} мин", m=minutes_up(left))
+            )
+            self.short = (
+                tr("Прогрев · стабилизация") if adjusting else tr("Прогрев · {m} мин", m=minutes_up(left))
+            )
+            self.value = tr("{done}/{total} мин", done=done, total=WARM_MIN)
             self.p = max(min(1.0, seen / MIN_WARMUP), 0.04)
-            self.progress = f"{done} / {WARM_MIN} мин"
+            self.progress = tr("{done} / {total} мин", done=done, total=WARM_MIN)
         elif kind == "hold":
             digits = "".join(ch for ch in state if ch.isdigit())
             left = int(digits) if digits else HOLD
             self.state, self.short, self.value = (
-                f"Не трогать · ещё {left} с",
-                f"Не трогать · {left} с",
-                f"{left} с",
+                tr("Не трогать · ещё {s} с", s=left),
+                tr("Не трогать · {s} с", s=left),
+                tr("{s} с", s=left),
             )
-            self.p, self.progress = 1 - left / HOLD, f"неподвижность {HOLD - left} / {HOLD} с"
+            self.p, self.progress = (
+                1 - left / HOLD,
+                tr("неподвижность {done} / {total} с", done=HOLD - left, total=HOLD),
+            )
         elif kind == "cold":
             self.state, self.short, self.value = (
-                "Холодный · перезапустите в тепле",
-                "Холодный",
+                tr("Холодный · перезапустите в тепле"),
+                tr("Холодный"),
                 self.temp_short(),
             )
-            self.p, self.progress = 0.08, "ниже 15 °C"
+            self.p, self.progress = 0.08, tr("ниже 15 °C")
         elif kind == "off":
             self.bat = self.temp = None  # old values of a lost tracker would mislead
-            self.state, self.short, self.value = "Нет связи · проверьте питание", "Нет связи", "нет связи"
-            self.p, self.progress = 0.0, "нет данных"
+            self.state, self.short, self.value = (
+                tr("Нет связи · проверьте питание"),
+                tr("Нет связи"),
+                tr("нет связи"),
+            )
+            self.p, self.progress = 0.0, tr("нет данных")
         else:
-            text = "нет данных" if not live else state[:1].upper() + state[1:]
+            text = tr("нет данных") if not live else tr(state[:1].upper() + state[1:])
             self.state, self.short, self.value = text, text, "—"
-            self.p, self.progress = 0.0, "нет данных" if not live else "—"
+            self.p, self.progress = 0.0, tr("нет данных") if not live else "—"
         self.state_color = (
             FAINT
             if not live
@@ -234,30 +250,34 @@ def alerts_for(looks: list[Look]) -> list[tuple[str, int | None, str]]:
             out.append((single(items[0][1]), items[0][0], tone))
         elif items:
             # names would not fit a one-line warning; the count is enough
-            out.append((f"{many} · {len(items)} {trackers_word(len(items))}", items[0][0], tone))
+            out.append((f"{many} · {trackers_count(len(items))}", items[0][0], tone))
 
     indexed = list(enumerate(looks))
-    group([x for x in indexed if x[1].kind == "off"], lambda t: f"{t.name} не на связи", "Нет связи", "bad")
     group(
-        [x for x in indexed if x[1].low_bat], lambda t: f"{t.name} · заряд {t.bat}%", "Низкий заряд", "warn"
+        [x for x in indexed if x[1].kind == "off"],
+        lambda t: tr("{name} не на связи", name=t.name),
+        tr("Нет связи"),
+        "bad",
+    )
+    group(
+        [x for x in indexed if x[1].low_bat],
+        lambda t: tr("{name} · заряд {pct}%", name=t.name, pct=t.bat),
+        tr("Низкий заряд"),
+        "warn",
     )
     group(
         [x for x in indexed if x[1].kind == "cold"],
-        lambda t: f"{t.name} включён холодным — перезапустите в тепле",
-        "Включены холодными",
+        lambda t: tr("{name} включён холодным — перезапустите в тепле", name=t.name),
+        tr("Включены холодными"),
         "cold",
     )
     return out
 
 
-def trackers_word(n: int) -> str:
-    """«трекер» in the form that goes with ``n``: 1 трекер, 2 трекера, 5 трекеров."""
-    if n % 10 == 1 and n % 100 != 11:
-        return "трекер"
-    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
-        return "трекера"
-    return "трекеров"
+def trackers_count(n: int) -> str:
+    """«5 трекеров»: the number with the word in the right form."""
+    return trn(n, "{n}\u00a0трекер", "{n}\u00a0трекера", "{n}\u00a0трекеров")
 
 
-def warnings_word(n: int) -> str:
-    return "предупреждение" if n == 1 else "предупреждения" if 1 < n < 5 else "предупреждений"
+def warnings_count(n: int) -> str:
+    return trn(n, "{n}\u00a0предупреждение", "{n}\u00a0предупреждения", "{n}\u00a0предупреждений")

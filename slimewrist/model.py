@@ -11,6 +11,7 @@ import re
 import time
 
 from . import solarxr as S
+from .i18n import tr, trn
 
 B = S.BodyPart
 BODY_ORDER = [
@@ -38,28 +39,28 @@ BODY_ORDER = [
     B.RIGHT_HAND,
 ]
 BODY_NAMES = {
-    B.HEAD: "Голова",
-    B.NECK: "Шея",
-    B.UPPER_CHEST: "Верх груди",
-    B.CHEST: "Грудь",
-    B.WAIST: "Талия",
-    B.HIP: "Таз",
-    B.LEFT_HIP: "Левый таз",
-    B.RIGHT_HIP: "Правый таз",
-    B.LEFT_UPPER_LEG: "Левое бедро",
-    B.RIGHT_UPPER_LEG: "Правое бедро",
-    B.LEFT_LOWER_LEG: "Левая голень",
-    B.RIGHT_LOWER_LEG: "Правая голень",
-    B.LEFT_FOOT: "Левая ступня",
-    B.RIGHT_FOOT: "Правая ступня",
-    B.LEFT_SHOULDER: "Левое плечо",
-    B.RIGHT_SHOULDER: "Правое плечо",
-    B.LEFT_UPPER_ARM: "Левое плечо (рука)",
-    B.RIGHT_UPPER_ARM: "Правое плечо (рука)",
-    B.LEFT_LOWER_ARM: "Левое предплечье",
-    B.RIGHT_LOWER_ARM: "Правое предплечье",
-    B.LEFT_HAND: "Левая кисть",
-    B.RIGHT_HAND: "Правая кисть",
+    B.HEAD: tr("Голова"),
+    B.NECK: tr("Шея"),
+    B.UPPER_CHEST: tr("Верх груди"),
+    B.CHEST: tr("Грудь"),
+    B.WAIST: tr("Талия"),
+    B.HIP: tr("Таз"),
+    B.LEFT_HIP: tr("Левый таз"),
+    B.RIGHT_HIP: tr("Правый таз"),
+    B.LEFT_UPPER_LEG: tr("Левое бедро"),
+    B.RIGHT_UPPER_LEG: tr("Правое бедро"),
+    B.LEFT_LOWER_LEG: tr("Левая голень"),
+    B.RIGHT_LOWER_LEG: tr("Правая голень"),
+    B.LEFT_FOOT: tr("Левая ступня"),
+    B.RIGHT_FOOT: tr("Правая ступня"),
+    B.LEFT_SHOULDER: tr("Левое плечо"),
+    B.RIGHT_SHOULDER: tr("Правое плечо"),
+    B.LEFT_UPPER_ARM: tr("Левое плечо (рука)"),
+    B.RIGHT_UPPER_ARM: tr("Правое плечо (рука)"),
+    B.LEFT_LOWER_ARM: tr("Левое предплечье"),
+    B.RIGHT_LOWER_ARM: tr("Правое предплечье"),
+    B.LEFT_HAND: tr("Левая кисть"),
+    B.RIGHT_HAND: tr("Правая кисть"),
 }
 
 COLD_C = 15.0  # below this a BMI160 starts a new temperature calibration (firmware v0.5.4)
@@ -304,7 +305,7 @@ class Model:
             return n
         if t.body_part in BODY_NAMES:
             return BODY_NAMES[t.body_part]
-        return n.replace("udp://", "Трекер ") or "Трекер"
+        return n.replace("udp://", tr("Трекер") + " ") or tr("Трекер")
 
     def build(self, trackers, now=None, connected=True):
         """Return (rows for the list, warnings).
@@ -391,11 +392,13 @@ class Model:
         # Report a cold start only if the panel saw the tracker switch on.
         cold_start = bmi160 and w.observed_start and w.first_temp is not None and w.first_temp < COLD_C
         if cold_start:
-            warns.append(("red", f"{name}: включён холодным. Выключите и включите, когда согреется"))
+            warns.append(
+                ("red", tr("{name}: включён холодным. Выключите и включите, когда согреется", name=name))
+            )
         startup_left = w.startup_left(now) if w.observed_start else 0.0
         state, color = tracker_state(t, w, now, startup_left, cold_start)
         if t.battery is not None and t.battery <= low:
-            warns.append(("amber", f"{name}: заряд {t.battery} %"))
+            warns.append(("amber", tr("{name}: заряд {pct} %", name=name, pct=t.battery)))
         ready = (
             w.ready
             and not cold_start
@@ -448,13 +451,24 @@ def offline_warnings(offline, total):
     if not offline:
         return []
     if len(offline) <= 2:
-        return [("red", f"{n}: нет связи") for n in reversed(offline)]
+        return [("red", tr("{name}: нет связи", name=n)) for n in reversed(offline)]
     if len(offline) == total:
-        return [("red", "Ни один трекер не на связи. Включены ли трекеры и та же ли у них Wi‑Fi сеть?")]
-    return [("red", f"Нет связи: {len(offline)} трекеров — " + ", ".join(offline))]
+        return [("red", tr("Ни один трекер не на связи. Включены ли трекеры и та же ли у них Wi‑Fi сеть?"))]
+    return [
+        (
+            "red",
+            trn(
+                len(offline),
+                "Нет связи: {n} трекер — {names}",
+                "Нет связи: {n} трекера — {names}",
+                "Нет связи: {n} трекеров — {names}",
+                names=", ".join(offline),
+            ),
+        )
+    ]
 
 
 def duration_text(seconds: float) -> str:
     minutes = max(0, int(seconds // 60))
     hours, minutes = divmod(minutes, 60)
-    return f'{hours} ч {minutes:02d} мин' if hours else f'{minutes} мин'
+    return tr("{h} ч {m:02d} мин", h=hours, m=minutes) if hours else tr("{m} мин", m=minutes)

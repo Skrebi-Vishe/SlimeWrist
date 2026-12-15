@@ -10,6 +10,7 @@ from PySide6.QtGui import QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from .. import theme
+from ..i18n import tr
 from .common import BOLD, INK, MUTED, font, qcolor
 
 RADIUS = 4  # pictures inside a card: the control radius (see style.py)
@@ -44,7 +45,7 @@ class HeightRow(QWidget):
     One line per value, so it fits a narrow help card.
     """
 
-    VALUES = (("Рекомендуемое", "1,88\u202fм"), ("Текущее", "1,89\u202fм"))
+    VALUES = ((tr("Рекомендуемое"), tr("1,88\u202fм")), (tr("Текущее"), tr("1,89\u202fм")))
 
     def __init__(self):
         super().__init__()
@@ -82,7 +83,7 @@ class HeightRow(QWidget):
 class FloorCheck(QWidget):
     """Three foot tracker axes against the floor: too high, right, too low."""
 
-    CASES = (("Слишком высоко", -1), ("Правильно", 0), ("Слишком низко", 1))
+    CASES = ((tr("Слишком высоко"), -1), (tr("Правильно"), 0), (tr("Слишком низко"), 1))
     GAP = 8
     LABEL = 34
 

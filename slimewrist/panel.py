@@ -9,11 +9,13 @@ stay smooth. Coordinates passed to ``Canvas`` are in final-image pixels.
 from __future__ import annotations
 
 import os
+import re
 from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 from . import theme
+from .i18n import lang
 
 Color = tuple[int, ...]  # RGB or RGBA
 Box = tuple[int, int, int, int]  # x0, y0, x1, y1
@@ -48,11 +50,26 @@ _FONT_FILES = {
     "semibold": ["seguisb.ttf", "segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"],
     "bold": ["segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"],
 }
+# Japanese and Chinese: Segoe UI has no such letters, so their Windows UI fonts are used whole
+# (Noto CJK where there is no Windows, for checks)
+_CJK_FILES = {
+    "ja": {
+        "regular": ["YuGothM.ttc", "meiryo.ttc", "msgothic.ttc", "NotoSansCJK-Regular.ttc"],
+        "semibold": ["YuGothB.ttc", "meiryob.ttc", "NotoSansCJK-Bold.ttc", "NotoSansCJK-Regular.ttc"],
+        "bold": ["YuGothB.ttc", "meiryob.ttc", "NotoSansCJK-Bold.ttc", "NotoSansCJK-Regular.ttc"],
+    },
+    "zh-Hans": {
+        "regular": ["msyh.ttc", "simhei.ttf", "NotoSansCJK-Regular.ttc"],
+        "semibold": ["msyhbd.ttc", "msyh.ttc", "NotoSansCJK-Bold.ttc", "NotoSansCJK-Regular.ttc"],
+        "bold": ["msyhbd.ttc", "msyh.ttc", "NotoSansCJK-Bold.ttc", "NotoSansCJK-Regular.ttc"],
+    },
+}
 _FONT_DIRS = [
     os.path.join(os.environ.get("WINDIR", "C:\\Windows"), "Fonts"),
     "/usr/share/fonts/truetype/dejavu",
     "/usr/share/fonts/truetype/liberation",
     "/usr/share/fonts/TTF",
+    "/usr/share/fonts/opentype/noto",
     "/Library/Fonts",
 ]
 
@@ -67,7 +84,10 @@ def font(size: float, weight: str | bool = "regular") -> ImageFont.FreeTypeFont:
     if k in _FONT_CACHE:
         return _FONT_CACHE[k]
     f = None
-    for name in _FONT_FILES[weight]:
+    cjk = _CJK_FILES.get(lang(), {})
+    # numbers are sometimes followed by words («5° вниз»): Consolas has no CJK letters
+    files = cjk.get("regular" if weight == "numeric" else weight, []) + _FONT_FILES[weight]
+    for name in files:
         for d in _FONT_DIRS:
             p = os.path.join(d, name)
             if os.path.exists(p):
@@ -222,15 +242,22 @@ class Canvas:
         return s + "…"
 
     def wrap(self, s, f, maxw):
+        """Lines by words; a no-break space keeps a number with its word. A word wider than the
+        line (Japanese and Chinese have no spaces) is broken between characters."""
         lines, cur = [], ""
-        for w in s.split():
+        for w in (x for x in re.split(r"[ \t\r\n]+", s) if x):
             t = (cur + " " + w).strip()
             if self.tlen(t, f) <= maxw:
                 cur = t
-            else:
-                if cur:
+                continue
+            if cur:
+                lines.append(cur)
+            cur = ""
+            for ch in w if self.tlen(w, f) > maxw else [w]:
+                if cur and self.tlen(cur + ch, f) > maxw:
                     lines.append(cur)
-                cur = w
+                    cur = ""
+                cur += ch
         if cur:
             lines.append(cur)
         return lines

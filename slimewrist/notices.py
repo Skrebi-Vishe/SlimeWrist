@@ -19,6 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from .i18n import tr
+
 if TYPE_CHECKING:
     from PIL import Image
 
@@ -27,8 +29,13 @@ BATTERY_MARGIN = 3  # % above the threshold before a low battery counts as fixed
 
 LINK, BATTERY, THERMAL, BREAK = "link", "battery", "thermal", "break"
 PRIORITY = {LINK: 0, BATTERY: 1, THERMAL: 2, BREAK: 3}
-TITLE = {LINK: "Нет связи", BATTERY: "Низкий заряд", THERMAL: "Температура меняется", BREAK: "Перерыв"}
-HINT = {LINK: "проверьте питание", BATTERY: "", THERMAL: "подождите"}
+TITLE = {
+    LINK: tr("Нет связи"),
+    BATTERY: tr("Низкий заряд"),
+    THERMAL: tr("Температура меняется"),
+    BREAK: tr("Перерыв"),
+}
+HINT = {LINK: tr("проверьте питание"), BATTERY: "", THERMAL: tr("подождите")}
 # the same colours as the PC window: not connected is grey, a low charge is a problem (red),
 # a changing temperature means wait (amber); the colour sits on the icon and the status only
 COLOR = {
@@ -72,7 +79,7 @@ def _problems(rows, low, previous):
     """Current problems as {key: (kind, row)}."""
     found = {}
     for row in rows or ():
-        name = row.name or "Трекер"
+        name = row.name or tr("Трекер")
         battery = row.t.battery
         if row.state == "нет связи":
             found[f"{LINK}:{name}"] = (LINK, row)
@@ -88,16 +95,16 @@ def _problems(rows, low, previous):
 def _notice(kind, rows, others):
     """One tracker: its name, then «status · hint» (the charge for a low battery).
     Several: «2 трекера», then «status · their names»."""
-    from .looks import trackers_word
+    from .looks import trackers_count
 
-    names = [r.name or "Трекер" for r in rows]
-    more = f" · ещё {others}" if others else ""
+    names = [r.name or tr("Трекер") for r in rows]
+    more = tr(" · ещё {n}", n=others) if others else ""
     if len(rows) == 1:
         row = rows[0]
         value = f"{row.t.battery} %" if kind == BATTERY and row.t.battery is not None else ""
         detail = (value or HINT[kind]) + more
         return Notice(kind, names[0], detail, COLOR[kind], row.t.body_part, value)
-    title = f"{len(rows)} {trackers_word(len(rows))}"
+    title = trackers_count(len(rows))
     parts = tuple(r.t.body_part for r in rows[:3])
     return Notice(kind, title, ", ".join(names) + more, COLOR[kind], None, "", parts)
 
@@ -125,7 +132,7 @@ class Notices:
 
 def sample():
     """Notice used by the «Показать пример» button."""
-    return Notice(BATTERY, "Голень П", "16 %", COLOR[BATTERY], "lower_leg_r", "16 %")
+    return Notice(BATTERY, tr("Голень П"), "16 %", COLOR[BATTERY], "lower_leg_r", "16 %")
 
 
 SMOOTH = 4  # extra supersampling for the thin card and avatar rings: no stair-steps in VR

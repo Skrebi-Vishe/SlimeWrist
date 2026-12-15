@@ -9,7 +9,6 @@ import time
 from PySide6.QtCore import QEasingCurve, QEvent, Qt, QTimer, QUrl, QVariantAnimation
 from PySide6.QtGui import (
     QDesktopServices,
-    QFont,
     QIcon,
 )
 from PySide6.QtWidgets import (
@@ -26,9 +25,10 @@ from PySide6.QtWidgets import (
 from .. import theme
 from ..backdrop_color import BackdropSampler
 from ..desktop_surface import GradientFrame
+from ..i18n import tr
 from ..windows_frame import WindowsFrame
 from . import common, window_state
-from .common import HERE, INK, Size, css, drop_focus, text_font
+from .common import HERE, INK, Size, css, drop_focus, text_font, ui_qfont
 from .help import HelpPage
 from .overview import Overview
 from .settings import SettingsPage
@@ -167,7 +167,7 @@ class Window(QMainWindow):
         self.panel.client.reconnect()
         self.connecting_until = time.monotonic() + 3
         if self.link == "ok":
-            self.overview.say("Переподключение к SlimeVR…", "info", 2)
+            self.overview.say(tr("Переподключение к SlimeVR…"), "info", 2)
         self.refresh(data=False)
 
     def do_action(self, bid):
@@ -175,7 +175,7 @@ class Window(QMainWindow):
             self.panel.do_command(bid, hide_cb=lambda: None)
             self.panel.urgent = True
         except Exception as exc:
-            self.overview.say(f"Команда не выполнена. {exc}", "bad", 5)
+            self.overview.say(tr("Команда не выполнена. {e}", e=exc), "bad", 5)
             self.refresh(data=False)
             return
         # no notice for a pressed button: the button itself shows the countdown or new state
@@ -221,9 +221,9 @@ class Window(QMainWindow):
             f" QMenu::item:selected {{ background: {css('#FFFFFF', 20)}; }}"
             f" QMenu::separator {{ height: 1px; background: {css('#FFFFFF', 26)}; margin: 4px 8px; }}"
         )
-        menu.addAction("Открыть SlimeWrist", self.show_from_tray)
+        menu.addAction(tr("Открыть SlimeWrist"), self.show_from_tray)
         menu.addSeparator()
-        menu.addAction("Выйти", self.quit_app)
+        menu.addAction(tr("Выйти"), self.quit_app)
         tray.setContextMenu(menu)
         tray.activated.connect(self._tray_clicked)
         self._tray_menu = menu
@@ -250,8 +250,8 @@ class Window(QMainWindow):
         if not self._tray_told and self.tray is not None:
             self._tray_told = True  # once per run: where the window went
             self.tray.showMessage(
-                "SlimeWrist работает в трее",
-                "VR-панель продолжает работать. Окно открывается по значку, выход — в его меню.",
+                tr("SlimeWrist работает в трее"),
+                tr("VR-панель продолжает работать. Окно открывается по значку, выход — в его меню."),
                 self.windowIcon(),
                 4000,
             )
@@ -265,6 +265,25 @@ class Window(QMainWindow):
         self.raise_()
         self.activateWindow()
 
+    def restart_app(self):
+        """Start a new SlimeWrist that waits for this one to close, then quit (a new language)."""
+        import subprocess
+
+        if getattr(sys, "frozen", False):
+            args = [sys.executable, *sys.argv[1:]]
+        else:
+            args = [sys.executable, os.path.abspath(sys.argv[0]), *sys.argv[1:]]
+        if "--wait-pid" in args:  # a restart of a restart: drop the old pid
+            i = args.index("--wait-pid")
+            del args[i : i + 2]
+        args = [a for a in args if a != "--autostart"] + ["--wait-pid", str(os.getpid())]
+        try:
+            subprocess.Popen(args, cwd=os.getcwd(), creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+        except OSError as exc:
+            self.overview.say(tr("Не удалось перезапустить: {e}", e=exc), "bad", 5)
+            return
+        self.quit_app()
+
     def quit_app(self):
         self._quitting = True
         self.close()
@@ -275,7 +294,7 @@ class Window(QMainWindow):
         if e.type() == QEvent.Type.WindowStateChange and self.isMinimized() and self.tray_on():
             QTimer.singleShot(0, self.hide_to_tray)  # «Свернуть» goes to the tray, as in SlimeVR
         if e.type() == QEvent.Type.WindowStateChange and hasattr(self, "btn_max"):
-            self.btn_max.setToolTip("Восстановить окно" if self.isMaximized() else "Развернуть окно")
+            self.btn_max.setToolTip(tr("Восстановить окно") if self.isMaximized() else tr("Развернуть окно"))
             self.btn_max.update()
 
     def nativeEvent(self, event_type, message):
@@ -312,10 +331,10 @@ class Window(QMainWindow):
         s = self.size_info()
         self.overview.update_view(rows, paused, reset, now, s, self.link)
         title, detail, dot = {
-            "ok": ("SlimeVR подключён", "обновлено только что", theme.ACCENT),
-            "notrackers": ("SlimeVR подключён", "трекеров пока нет", theme.ACCENT),
-            "connecting": ("Подключение…", "ищу SlimeVR Server", theme.ACCENT),
-            "noserver": ("Нет связи с SlimeVR", "нажмите, чтобы повторить", theme.RED),
+            "ok": (tr("SlimeVR подключён"), tr("обновлено только что"), theme.ACCENT),
+            "notrackers": (tr("SlimeVR подключён"), tr("трекеров пока нет"), theme.ACCENT),
+            "connecting": (tr("Подключение…"), tr("ищу SlimeVR Server"), theme.ACCENT),
+            "noserver": (tr("Нет связи с SlimeVR"), tr("нажмите, чтобы повторить"), theme.RED),
         }[self.link]
         self.sidebar.status.set_state(title, detail, dot, self.link == "noserver")
         if hasattr(self, "updater"):
@@ -418,20 +437,24 @@ class Window(QMainWindow):
         self.sidebar.update_item.setVisible(u.state == "available" and self._update_later and show)
         if u.state == "available" and not self._update_later and show:
             detail = (
-                "Что нового — на странице релиза"
+                tr("Что нового — на странице релиза")
                 if not self._can_install
-                else "Ставится по кнопке, настройки сохранятся"
+                else tr("Ставится по кнопке, настройки сохранятся")
             )
             if u.error:
-                detail = "Не удалось скачать. Попробуйте ещё раз"
-            card.set_state(f"Доступна версия {version}", detail, True)
-            card.update_btn.set_content("Обновить" if self._can_install else "Открыть")
+                detail = tr("Не удалось скачать. Попробуйте ещё раз")
+            card.set_state(tr("Доступна версия {v}", v=version), detail, True)
+            card.update_btn.set_content(tr("Обновить") if self._can_install else tr("Открыть"))
             self._place_update_card()
         elif u.state == "downloading" and show:
-            card.set_state(f"Скачиваю версию {version}", f"{round(u.progress * 100)} %", False, u.progress)
+            card.set_state(
+                tr("Скачиваю версию {v}", v=version), f"{round(u.progress * 100)} %", False, u.progress
+            )
             self._place_update_card()
         elif u.state == "ready":
-            card.set_state(f"Устанавливаю версию {version}", "SlimeWrist перезапустится сам", False, 1.0)
+            card.set_state(
+                tr("Устанавливаю версию {v}", v=version), tr("SlimeWrist перезапустится сам"), False, 1.0
+            )
             self._place_update_card()
             u.state = "installing"
             u.restart_into_update()
@@ -560,7 +583,7 @@ def run(panel, cfg_reload, on_image=None, on_vr_tick=None, on_config=None):
         apply_scale(panel.cfg)
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("SlimeWrist")
-    base = text_font(QFont("Segoe UI"))
+    base = text_font(ui_qfont())
     base.setPixelSize(14)
     app.setFont(base)
     app.setQuitOnLastWindowClosed(True)

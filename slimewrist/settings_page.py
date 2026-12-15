@@ -14,6 +14,7 @@ import time
 from . import theme
 from . import wrist_panel as wp
 from .config import carry_to_hand
+from .i18n import tr
 from .panel import COL, font, paste_icon, paste_ui, with_alpha
 from .settings_spec import fmt
 from .settings_spec import row as spec_row
@@ -50,9 +51,11 @@ def typed(key: str, text: str):
         return None
     v = float(m.group().replace(",", ".").replace("−", "-"))
     words = text[m.end() :].lower()
-    if key == "shift_cm" and "локт" in words:
+    if key == "shift_cm" and ("локт" in words or tr("к локтю").lower() in words):
         v = -abs(v)
-    if key == "ray_pitch" and "вниз" in words:
+    if key == "ray_pitch" and (
+        "вниз" in words or tr("{n}° вниз", n="").replace("°", "").strip().lower() in words
+    ):
         v = -abs(v)
     step, lo, hi = STEPS[key]
     if key == "width_m":
@@ -64,7 +67,7 @@ def typed(key: str, text: str):
 _fmt = fmt  # one format for the PC window and the VR panel (settings_spec)
 
 
-TABS = ("Место", "Наклоны", "Показ", "Вид", "Устройства", "Сеанс")
+TABS = (tr("Место"), tr("Наклоны"), tr("Показ"), tr("Вид"), tr("Устройства"), tr("Сеанс"))
 
 
 def rows_for(cfg) -> list[tuple]:
@@ -73,7 +76,7 @@ def rows_for(cfg) -> list[tuple]:
     Texts come from ``settings_spec``, shared with the PC window; the VR panel uses the short forms.
     """
     place = [
-        spec_row("action", "move", "vr", "Переместить"),
+        spec_row("action", "move", "vr", tr("Переместить")),
         spec_row("seg", "hand", "vr"),
         spec_row("seg", "side", "vr"),
         spec_row("step", "width_m", "vr"),
@@ -92,28 +95,46 @@ def rows_for(cfg) -> list[tuple]:
         (
             "action",
             "notify_page",
-            "Уведомления",
-            "Место и размер" if cfg.get("notify", True) else "Выключены",
-            "Разместить",
+            tr("Уведомления"),
+            tr("Место и размер") if cfg.get("notify", True) else tr("Выключены"),
+            tr("Разместить"),
         ),
     ]
     devices = [
-        ("toggle", "dev_show", "Шлем и контроллеры", "Заряд из SteamVR в раскрытой панели", None),
+        ("toggle", "dev_show", tr("Шлем и контроллеры"), tr("Заряд из SteamVR в раскрытой панели"), None),
         (
             "seg",
             "hmd_warn",
-            "Шлем: предупреждать",
-            "Уведомление о заряде",
-            [("both", "20 и 10 %"), ("10", "10 %"), ("off", "Нет")],
+            tr("Шлем: предупреждать"),
+            tr("Уведомление о заряде"),
+            [("both", tr("20 и 10 %")), ("10", "10 %"), ("off", tr("Нет"))],
         ),
-        ("toggle", "auto_steamvr", "Запуск вместе со SteamVR", "Откроется сам при старте SteamVR", None),
-        ("toggle", "auto_slimevr", "Запуск вместе с SlimeVR", "Помощник в трее ждёт SlimeVR Server", None),
+        (
+            "toggle",
+            "auto_steamvr",
+            tr("Запуск вместе со SteamVR"),
+            tr("Откроется сам при старте SteamVR"),
+            None,
+        ),
+        (
+            "toggle",
+            "auto_slimevr",
+            tr("Запуск вместе с SlimeVR"),
+            tr("Помощник в трее ждёт SlimeVR Server"),
+            None,
+        ),
     ]
     session = [
-        ("step", "break_h", "Перерыв через", "Напомнит снять шлем", None),
-        ("action", "summary_page", "Итог сеанса", "Время в VR, что зарядить, что сбоило", "Показать"),
-        ("action", "sleep_page", "Режим сна", "Тусклая панель, будит по важному", "Включить"),
-        ("action", "history_page", "Уведомления", "Всё, что было за сеанс", "Открыть"),
+        ("step", "break_h", tr("Перерыв через"), tr("Напомнит снять шлем"), None),
+        (
+            "action",
+            "summary_page",
+            tr("Итог сеанса"),
+            tr("Время в VR, что зарядить, что сбоило"),
+            tr("Показать"),
+        ),
+        ("action", "sleep_page", tr("Режим сна"), tr("Тусклая панель, будит по важному"), tr("Включить")),
+        ("action", "history_page", tr("Уведомления"), tr("Всё, что было за сеанс"), tr("Открыть")),
     ]
     return list(zip(TABS, (place, tilt, show, view, devices, session), strict=True))
 
@@ -233,7 +254,7 @@ def _row(cv, cfg, row, x0, x1, y, hover, flash, regions, live):
         _round(cv, minus, "−", hover, flash, regions, f"step:{key}:-", live)
         _round(cv, plus, "+", hover, flash, regions, f"step:{key}:+", live)
         color = rgb(theme.AMBER) if key == "low_battery" else COL["ink"]
-        txt = {"break_h": f"{value} ч" if value else "нет"}.get(key) or _fmt(key, value)
+        txt = _fmt(key, value)
         cv.text((plus[0] - 6 - 48, mid), txt, font(17, "numeric"), color, anchor="mm")
     elif kind == "toggle":
         on = bool(value)
@@ -310,9 +331,9 @@ def render_settings(cfg, hover=None, flash=None, now=None, tab=0, state=((), Tru
             y += ROW_H
         foot = top + 12 + 56 + 4 + MAX_ROWS * ROW_H + extra  # «Готово» stays at the bottom
         cv.line([(gx0, foot), (gx1, foot)], (255, 255, 255, 18), 1)
-        w = cv.tlen("Готово", font(16, "bold")) + 56
+        w = cv.tlen(tr("Готово"), font(16, "bold")) + 56
         _big_button(
-            cv, (gx1 - w, foot + 8, gx1, foot + 60), "Готово", True, hover, flash, regions, "back", live
+            cv, (gx1 - w, foot + 8, gx1, foot + 60), tr("Готово"), True, hover, flash, regions, "back", live
         )
 
     return _page(cfg, now, hover, flash, state, card_h, draw)
@@ -350,10 +371,10 @@ def render_move(cfg, hover=None, flash=None, now=None, state=((), True, False, F
     """Move page: steps, «Готово», «Сбросить» (place and size) and the size handle in the corner."""
     now = now or time.time()
     steps = (
-        "Наведите на панель другой контроллер",
-        "Зажмите кнопку хвата (grip) и двигайте",
-        "За уголок справа внизу — ширина и высота",
-        "Отпустите — положение и размер сохранятся",
+        tr("Наведите на панель другой контроллер"),
+        tr("Зажмите кнопку хвата (grip) и двигайте"),
+        tr("За уголок справа внизу — ширина и высота"),
+        tr("Отпустите — положение и размер сохранятся"),
     )
     card_h = 18 + 28 + 12 + len(steps) * (32 + 12) + 56 + 16
 
@@ -366,8 +387,8 @@ def render_move(cfg, hover=None, flash=None, now=None, state=((), True, False, F
             outline=with_alpha(ACCENT, 140),
             width=1.5,
         )
-        hand = "Левая рука" if cfg.get("hand", "left") == "left" else "Правая рука"
-        cv.text((x0 + 22, top + 18 + 14), "Перемещение панели", font(20, "bold"), COL["ink"], anchor="lm")
+        hand = tr("Левая рука") if cfg.get("hand", "left") == "left" else tr("Правая рука")
+        cv.text((x0 + 22, top + 18 + 14), tr("Перемещение панели"), font(20, "bold"), COL["ink"], anchor="lm")
         cv.text((x1 - 18, top + 18 + 14), hand, font(14), COL["muted"], anchor="rm")
         y = top + 18 + 28 + 12
         for i, text in enumerate(steps):
@@ -381,11 +402,13 @@ def render_move(cfg, hover=None, flash=None, now=None, state=((), True, False, F
         y += extra  # the buttons stay at the bottom of a taller card
         half = (x1 - x0 - 22 - 18 - 10) / 2
         bx = x0 + 22
-        _big_button(cv, (bx, y, bx + half, y + 56), "Готово", True, hover, flash, regions, "move_done", live)
+        _big_button(
+            cv, (bx, y, bx + half, y + 56), tr("Готово"), True, hover, flash, regions, "move_done", live
+        )
         _big_button(
             cv,
             (bx + half + 10, y, x1 - 18, y + 56),
-            "Сбросить",
+            tr("Сбросить"),
             False,
             hover,
             flash,
@@ -405,14 +428,14 @@ NOTIFY_SLOTS = (
     ("bottom", 0.5, 0.8),
     ("bottom_right", 0.82, 0.8),
 )
-NOTIFY_SIZES = (("s", "Мелкий"), ("m", "Средний"), ("l", "Крупный"))
+NOTIFY_SIZES = (("s", tr("Мелкий")), ("m", tr("Средний")), ("l", tr("Крупный")))
 NOTIFY_NAMES = {
-    "top_left": "Сверху слева",
-    "top": "Сверху",
-    "top_right": "Сверху справа",
-    "bottom_left": "Снизу слева",
-    "bottom": "Снизу",
-    "bottom_right": "Снизу справа",
+    "top_left": tr("Сверху слева"),
+    "top": tr("Сверху"),
+    "top_right": tr("Сверху справа"),
+    "bottom_left": tr("Снизу слева"),
+    "bottom": tr("Снизу"),
+    "bottom_right": tr("Снизу справа"),
 }
 
 
@@ -428,7 +451,11 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
         wp.panel_card(cv, (x0, top, x1, top + card_h + extra))
         ix0, ix1 = x0 + 16, x1 - 16
         cv.text(
-            (ix0 + 4, top + 16 + 14), "Где показывать уведомления", font(20, "bold"), COL["ink"], anchor="lm"
+            (ix0 + 4, top + 16 + 14),
+            tr("Где показывать уведомления"),
+            font(20, "bold"),
+            COL["ink"],
+            anchor="lm",
         )
         # on / off: the notices can be turned off altogether (also in the PC window)
         on = bool(cfg.get("notify", True))
@@ -437,10 +464,14 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
         cv.rr(track, 17, fill=ACCENT if on else rgb("#3A4558"))
         cv.circle(track[2] - 4 - 13 if on else track[0] + 4 + 13, tmid, 13, fill=rgb(theme.WHITE))
         cv.text(
-            (track[0] - 12, tmid), "Показывать" if on else "Выключены", font(15), COL["muted"], anchor="rm"
+            (track[0] - 12, tmid),
+            tr("Показывать") if on else tr("Выключены"),
+            font(15),
+            COL["muted"],
+            anchor="rm",
         )
         if live:
-            label_w = cv.tlen("Показывать", font(15)) + 12
+            label_w = cv.tlen(tr("Показывать"), font(15)) + 12
             regions.append(
                 ((int(track[0] - label_w), int(tmid - 22), int(track[2]), int(tmid + 22)), "tog:notify")
             )
@@ -449,7 +480,7 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
         cx, cy = (ix0 + ix1) / 2, vy + 98
         # where you look: an eye in the middle with «взгляд» under it; the places sit around it
         paste_icon(cv, "ui_eye", cx, cy - 7, 22, COL["faint"])
-        cv.text((cx, cy + 13), "взгляд", font(12), COL["faint"], anchor="mm")
+        cv.text((cx, cy + 13), tr("взгляд"), font(12), COL["faint"], anchor="mm")
         chosen = cfg.get("notify_pos", "bottom")
         preview = notices.render(notices.sample())
         scale = {"s": 0.30, "m": 0.36, "l": 0.42}.get(cfg.get("notify_size", "m"), 0.36)
@@ -480,9 +511,11 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
                 regions.append((tuple(int(t) for t in box), rid))
         if not on:  # off: the places stay choosable, but greyed, so the state is clear
             cv.rr((ix0, vy, ix1, vy + 196), 20, fill=(10, 14, 21, 150))
-            cv.text((cx, vy + 22), "Уведомления выключены", font(14, "semibold"), COL["muted"], anchor="mm")
+            cv.text(
+                (cx, vy + 22), tr("Уведомления выключены"), font(14, "semibold"), COL["muted"], anchor="mm"
+            )
         ry = vy + 196 + 12
-        cv.text((ix0 + 8, ry + 27), "Размер", font(17, "semibold"), COL["ink"], anchor="lm")
+        cv.text((ix0 + 8, ry + 27), tr("Размер"), font(17, "semibold"), COL["ink"], anchor="lm")
         f = font(15, "semibold")
         widths = [max(72, cv.tlen(t, f) + 32) for _, t in NOTIFY_SIZES]
         g0 = ix1 - 4 - sum(widths) - 3 * 2 - 6
@@ -500,7 +533,7 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
         _big_button(
             cv,
             (ix0, by, ix0 + half, by + 56),
-            "Показать пример",
+            tr("Показать пример"),
             False,
             hover,
             flash,
@@ -511,7 +544,7 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
         _big_button(
             cv,
             (ix0 + half + 10, by, ix1, by + 56),
-            "Готово",
+            tr("Готово"),
             True,
             hover,
             flash,
@@ -548,9 +581,9 @@ def render_sleep(cfg, hover=None, flash=None, now=None, state=((), True, False, 
         (
             "seg",
             "wake_hmd",
-            "Будить, если шлем ниже",
-            "Остальные уведомления молчат",
-            [("10", "10 %"), ("5", "5 %"), ("off", "Нет")],
+            tr("Будить, если шлем ниже"),
+            tr("Остальные уведомления молчат"),
+            [("10", "10 %"), ("5", "5 %"), ("off", tr("Нет"))],
         ),
     ]
     card_h = 18 + 64 + 18 + len(rows_) * ROW_H + 8 + 52 + 12
@@ -563,8 +596,10 @@ def render_sleep(cfg, hover=None, flash=None, now=None, state=((), True, False, 
         cv.circle(x0 + 24 + 32, cy, 32, fill=with_alpha(purple, 41))
         paste_ui(cv, "help_clock", x0 + 24 + 32, cy, 28, purple)
         tx = x0 + 24 + 64 + 20
-        cv.text((tx, cy - 14), "Режим сна", font(20, "bold"), COL["ink"], anchor="lm")
-        cv.text((tx, cy + 12), "Панель тусклая, будит только по важному", font(15), COL["muted"], anchor="lm")
+        cv.text((tx, cy - 14), tr("Режим сна"), font(20, "bold"), COL["ink"], anchor="lm")
+        cv.text(
+            (tx, cy + 12), tr("Панель тусклая, будит только по важному"), font(15), COL["muted"], anchor="lm"
+        )
         y = top + 18 + 64 + 18
         gx0, gx1 = x0 + 12, x1 - 12
         for row in rows_:
@@ -573,9 +608,17 @@ def render_sleep(cfg, hover=None, flash=None, now=None, state=((), True, False, 
             y += ROW_H
         foot = y + extra
         cv.line([(gx0, foot), (gx1, foot)], (255, 255, 255, 18), 1)
-        w = cv.tlen("Проснуться", font(16, "bold")) + 56
+        w = cv.tlen(tr("Проснуться"), font(16, "bold")) + 56
         _big_button(
-            cv, (gx1 - w, foot + 8, gx1, foot + 60), "Проснуться", True, hover, flash, regions, "wake", live
+            cv,
+            (gx1 - w, foot + 8, gx1, foot + 60),
+            tr("Проснуться"),
+            True,
+            hover,
+            flash,
+            regions,
+            "wake",
+            live,
         )
 
     img, regions = _page(cfg, now, hover, flash, state, card_h, draw)
@@ -591,15 +634,17 @@ def render_history(cfg, hover=None, flash=None, now=None, state=((), True, False
         for t, tone, title, sub in ui.get("history", [])
     ][-6:][::-1]
     if not HISTORY:
-        HISTORY = [("", "ok", "Пока тихо", "уведомлений за сеанс не было")]
+        HISTORY = [("", "ok", tr("Пока тихо"), tr("уведомлений за сеанс не было"))]
     card_h = 18 + 28 + 10 + len(HISTORY) * ROW_H + 8 + 52 + 12
     tones = {"warn": theme.AMBER, "bad": theme.RED, "info": theme.ACCENT, "off": "#B4BDCA", "ok": theme.GREEN}
 
     def draw(cv, top, regions, live, extra=0):
         x0, x1 = PAD, wp.W - PAD
         wp.panel_card(cv, (x0, top, x1, top + card_h + extra))
-        cv.text((x0 + 24, top + 18 + 14), "Уведомления за сеанс", font(20, "bold"), COL["ink"], anchor="lm")
-        cv.text((x1 - 24, top + 18 + 14), f"{len(HISTORY)} шт.", font(14), COL["muted"], anchor="rm")
+        cv.text(
+            (x0 + 24, top + 18 + 14), tr("Уведомления за сеанс"), font(20, "bold"), COL["ink"], anchor="lm"
+        )
+        cv.text((x1 - 24, top + 18 + 14), tr("{n} шт.", n=len(HISTORY)), font(14), COL["muted"], anchor="rm")
         y = top + 18 + 28 + 10
         gx0, gx1 = x0 + 12, x1 - 12
         for n, (t, tone, title, sub) in enumerate(HISTORY):
@@ -613,9 +658,9 @@ def render_history(cfg, hover=None, flash=None, now=None, state=((), True, False
             y += ROW_H
         foot = y + extra
         cv.line([(gx0, foot), (gx1, foot)], (255, 255, 255, 18), 1)
-        w = cv.tlen("Готово", font(16, "bold")) + 56
+        w = cv.tlen(tr("Готово"), font(16, "bold")) + 56
         _big_button(
-            cv, (gx1 - w, foot + 8, gx1, foot + 60), "Готово", True, hover, flash, regions, "back", live
+            cv, (gx1 - w, foot + 8, gx1, foot + 60), tr("Готово"), True, hover, flash, regions, "back", live
         )
 
     return _page(cfg, now, hover, flash, state, card_h, draw)
@@ -628,7 +673,7 @@ def render_summary(cfg, hover=None, flash=None, now=None, state=((), True, False
     ui = _state(state)[6]
     minutes, charge, issues = ui.get("summary") or (0, [], [])
     charge = list(charge)[:3]
-    issues = list(issues)[-3:] or [("ok", "Сбоев не было")]
+    issues = list(issues)[-3:] or [("ok", tr("Сбоев не было"))]
     tones = {"warn": theme.AMBER, "bad": theme.RED, "ok": theme.GREEN, "info": theme.ACCENT}
     LABEL, TILE = 30, 64
     card_h = 18 + 56 + 12 + LABEL + (TILE if charge else 30) + 8 + LABEL + len(issues) * 54 + 12 + 56 + 12
@@ -642,10 +687,10 @@ def render_summary(cfg, hover=None, flash=None, now=None, state=((), True, False
         paste_ui(cv, "help_up", x0 + 22 + 28, cy, 26, green)
         tx = x0 + 22 + 56 + 16
         h_, m_ = divmod(int(minutes), 60)
-        cv.text((tx, cy - 12), "Итог сеанса", font(20, "bold"), COL["ink"], anchor="lm")
+        cv.text((tx, cy - 12), tr("Итог сеанса"), font(20, "bold"), COL["ink"], anchor="lm")
         cv.text(
             (tx, cy + 13),
-            (f"{h_} ч {m_:02d} мин" if h_ else f"{m_} мин") + " в VR",
+            tr("{h} ч {m:02d} мин в VR", h=h_, m=m_) if h_ else tr("{m} мин в VR", m=m_),
             font(15),
             COL["muted"],
             anchor="lm",
@@ -654,7 +699,7 @@ def render_summary(cfg, hover=None, flash=None, now=None, state=((), True, False
         gx0, gx1 = x0 + 18, x1 - 18
         cv.text(
             (gx0 + 4, y + LABEL / 2 + 2),
-            "Поставить на зарядку",
+            tr("Поставить на зарядку"),
             font(13, "semibold"),
             COL["muted"],
             anchor="lm",
@@ -673,10 +718,12 @@ def render_summary(cfg, hover=None, flash=None, now=None, state=((), True, False
                 cv.text((bx + 14, y + 44), f"{int(pct)}%", font(18, "numeric"), col, anchor="lm")
             y += TILE
         else:
-            cv.text((gx0 + 4, y + 15), "Всё заряжено", font(15), COL["ink"], anchor="lm")
+            cv.text((gx0 + 4, y + 15), tr("Всё заряжено"), font(15), COL["ink"], anchor="lm")
             y += 30
         y += 8
-        cv.text((gx0 + 4, y + LABEL / 2 + 2), "Что сбоило", font(13, "semibold"), COL["muted"], anchor="lm")
+        cv.text(
+            (gx0 + 4, y + LABEL / 2 + 2), tr("Что сбоило"), font(13, "semibold"), COL["muted"], anchor="lm"
+        )
         y += LABEL
         for tone, text in issues:
             cv.rr((gx0, y, gx1, y + 48), 16, fill=(255, 255, 255, 8))
@@ -690,6 +737,6 @@ def render_summary(cfg, hover=None, flash=None, now=None, state=((), True, False
             )
             y += 54
         foot = y + 12 + extra
-        _big_button(cv, (gx0, foot, gx1, foot + 56), "Готово", True, hover, flash, regions, "back", live)
+        _big_button(cv, (gx0, foot, gx1, foot + 56), tr("Готово"), True, hover, flash, regions, "back", live)
 
     return _page(cfg, now, hover, flash, state, card_h, draw)

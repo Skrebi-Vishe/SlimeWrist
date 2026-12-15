@@ -19,7 +19,8 @@ from PySide6.QtWidgets import (
 )
 
 from .. import theme
-from ..looks import PC_KIND, Look, advice, minutes_up, warnings_word
+from ..i18n import tk, tr, trn
+from ..looks import PC_KIND, Look, advice, minutes_up
 from ..model import MIN_WARMUP
 from .common import KeyFocus, draw_icon, drop_focus, elide, focus_ring, font, qcolor, screen_ratio, ui_pixmap
 from .style import (
@@ -36,7 +37,6 @@ from .style import (
     ButtonGroup,
     Panel,
     S,
-    of_trackers,
     paint_avatar,
     paint_panel,
     pct_text,
@@ -50,10 +50,10 @@ from .trackers import EmptyState
 ACCENT, AMBER, RED = theme.ACCENT, theme.AMBER, theme.RED
 
 JOB_BUTTON = {  # which command button counts the seconds of a running job
-    "Полный сброс": "full",
-    "Сброс поворота": "yaw",
-    "Калибровка Body": "mount",
-    "Калибровка Feet": "feet",
+    tr("Полный сброс"): "full",
+    tr("Сброс поворота"): "yaw",
+    tr("Калибровка Body"): "mount",
+    tr("Калибровка Feet"): "feet",
 }
 
 
@@ -198,7 +198,7 @@ class Notice(QWidget):
         lay.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignVCenter)
         self.text = NoticeText()
         lay.addWidget(self.text, 1)
-        self.close_btn = CloseButton("Скрыть")
+        self.close_btn = CloseButton(tr("Скрыть"))
         self.close_btn.clicked.connect(lambda: on_close(self.key))
         lay.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignVCenter)
 
@@ -307,22 +307,37 @@ def notice_alerts(looks):
     (key, tone, text, hint, first tracker index)."""
     out = []
     kinds = (
-        ("off", "off", lambda lk: lk.kind == "off", "Не на связи", "Проверьте питание", None),
-        ("low", "warn", lambda lk: lk.low_bat, "Низкий заряд", "Зарядите", "bat"),
-        ("cold", "cold", lambda lk: lk.kind == "cold", "Включены холодными", "Перезапустите в тепле", None),
+        (
+            "off",
+            "off",
+            lambda lk: lk.kind == "off",
+            tr("Не на связи"),
+            (tr("Проверьте питание трекера."), tr("Проверьте питание трекеров.")),
+            None,
+        ),
+        (
+            "low",
+            "warn",
+            lambda lk: lk.low_bat,
+            tr("Низкий заряд"),
+            (tr("Зарядите трекер."), tr("Зарядите трекеры.")),
+            "bat",
+        ),
+        (
+            "cold",
+            "cold",
+            lambda lk: lk.kind == "cold",
+            tr("Включены холодными"),
+            (tr("Перезапустите в тепле."), tr("Перезапустите в тепле.")),
+            None,
+        ),
     )
-    for key, tone, test, title, hint, extra in kinds:
+    for key, tone, test, title, hints, extra in kinds:
         hit = [(i, lk) for i, lk in enumerate(looks) if test(lk)]
         if not hit:
             continue
         names = ", ".join(lk.name + (f" {lk.bat} %" if extra else "") for _i, lk in hit)
-        many = len(hit) > 1
-        if key == "off":
-            hint += " трекеров." if many else " трекера."
-        elif key == "low":
-            hint += " трекеры." if many else " трекер."
-        else:
-            hint += "."
+        hint = hints[1] if len(hit) > 1 else hints[0]
         out.append((f"{key}:{names}", tone, f"{title}: {names}", hint, hit[0][0]))
     return out
 
@@ -482,11 +497,15 @@ class Chart(QWidget):
         else:
             p.setPen(QColor(MUTED))
             p.setFont(font(12))
-            p.drawText(area, Qt.AlignmentFlag.AlignCenter, "Данные появятся через минуту")
+            p.drawText(area, Qt.AlignmentFlag.AlignCenter, tr("Данные появятся через минуту"))
         p.setFont(font(12))
         p.setPen(QColor(FAINT))
         y = area.bottom() + 4
-        labels = (f"−{minutes} мин", f"−{minutes // 2} мин", "сейчас") if minutes >= 2 else ("", "", "сейчас")
+        labels = (
+            (tr("−{m} мин", m=minutes), tr("−{m} мин", m=minutes // 2), tr("сейчас"))
+            if minutes >= 2
+            else ("", "", tr("сейчас"))
+        )
         p.drawText(
             QRectF(area.left(), y, 100, 18),
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
@@ -512,9 +531,9 @@ class Legend(QWidget):
         p = QPainter(self)
         p.setFont(font(12))
         x = 0.0
-        entries = [(self.color, "температура, °C")]
+        entries = [(self.color, tr("температура, °C"))]
         if self.cold:
-            entries.append((MUTED, "15 °C — холодный старт"))
+            entries.append((MUTED, tr("15 °C — холодный старт")))
         for color, text in entries:
             p.fillRect(QRectF(x, 8, 14, 2), QColor(color))
             p.setPen(QColor(MUTED))
@@ -592,7 +611,7 @@ class DetailPanel(Panel):
         bar.setFixedHeight(56)
         bl = QHBoxLayout(bar)
         bl.setContentsMargins(S - 1, 0, S - 1, 0)
-        bl.addWidget(label("Подробно", 14, INK, SEMI))
+        bl.addWidget(label(tr("Подробно"), 14, INK, SEMI))
         lay.addWidget(bar)
         line = QWidget()
         line.setFixedHeight(1)
@@ -605,7 +624,7 @@ class DetailPanel(Panel):
         body.addWidget(self.head)
         grid = QGridLayout()
         grid.setSpacing(s)
-        self.facts = [Fact(t) for t in ("Температура", "Заряд", "На связи", "Порог заряда")]
+        self.facts = [Fact(t) for t in (tr("Температура"), tr("Заряд"), tr("На связи"), tr("Порог заряда"))]
         for i, f in enumerate(self.facts):
             grid.addWidget(f, i // 2, i % 2)
         body.addLayout(grid)
@@ -615,7 +634,7 @@ class DetailPanel(Panel):
         body.addWidget(self.advice)
         chart = QVBoxLayout()  # title, chart and legend sit closer together: s
         chart.setSpacing(s)
-        chart.addWidget(label("Температура за сеанс", 12, MUTED))
+        chart.addWidget(label(tr("Температура за сеанс"), 12, MUTED))
         self.chart = Chart()
         self.chart.setMaximumHeight(240)  # one line of a few degrees: a tall chart is mostly empty
         chart.addWidget(self.chart)
@@ -630,7 +649,7 @@ class DetailPanel(Panel):
         self.facts[0].set_value(temp_text(look.temp))
         self.facts[1].set_value(pct_text(look.bat), RED if look.low_bat else INK)
         seen = getattr(look.row, "observed_seconds", 0)
-        self.facts[2].set_value("—" if look.kind == "off" else f"{max(1, int(seen // 60))} мин")
+        self.facts[2].set_value("—" if look.kind == "off" else tr("{m} мин", m=max(1, int(seen // 60))))
         self.facts[3].set_value(pct_text(low))
         self.advice.setText(advice(look))
         self._fit_advice()
@@ -691,7 +710,7 @@ class Overview(QWidget):
         self.head.setSpacing(S)
         titles = QVBoxLayout()
         titles.setSpacing(0)
-        titles.addWidget(label("Обзор", 22, INK, SEMI))
+        titles.addWidget(label(tr("Обзор"), 22, INK, SEMI))
         self.subtitle = label("", 13, MUTED)
         titles.addWidget(self.subtitle)
         self.head.addLayout(titles)
@@ -701,16 +720,16 @@ class Overview(QWidget):
         # the page's main commands: 40 px, like the primary actions in SlimeVR and Windows
         # (32 px read as small print next to a 22 px title)
         H = 40
-        self.b_full = Button("Полный сброс", "reset_full", "primary", height=H)
-        self.b_full.setToolTip("Полный сброс: встаньте ровно, стопы на ширине плеч, смотрите вперёд")
-        self.b_yaw = Button("Поворот", "reset_yaw", height=H)
-        self.b_yaw.setToolTip("Сброс поворота: если ноги или корпус постепенно уехали в сторону")
-        self.b_body = Button("Тело", "reset_mount", height=H)
-        self.b_body.setToolTip("Калибровка крепления тела (Body): поза лыжника, колени чуть согнуты")
-        self.b_feet = Button("Ступни", "feet", height=H)
-        self.b_feet.setToolTip("Калибровка крепления ступней (Feet): если есть трекеры на стопах")
-        self.b_pause = Button("Пауза", "pause", height=H)
-        self.b_pause.setToolTip("Пауза трекинга: SlimeVR перестаёт передавать движения")
+        self.b_full = Button(tr("Полный сброс"), "reset_full", "primary", height=H)
+        self.b_full.setToolTip(tr("Полный сброс: встаньте ровно, стопы на ширине плеч, смотрите вперёд"))
+        self.b_yaw = Button(tk("reset.yaw", "Поворот"), "reset_yaw", height=H)
+        self.b_yaw.setToolTip(tr("Сброс поворота: если ноги или корпус постепенно уехали в сторону"))
+        self.b_body = Button(tr("Тело"), "reset_mount", height=H)
+        self.b_body.setToolTip(tr("Калибровка крепления тела (Body): поза лыжника, колени чуть согнуты"))
+        self.b_feet = Button(tr("Ступни"), "feet", height=H)
+        self.b_feet.setToolTip(tr("Калибровка крепления ступней (Feet): если есть трекеры на стопах"))
+        self.b_pause = Button(tr("Пауза"), "pause", height=H)
+        self.b_pause.setToolTip(tr("Пауза трекинга: SlimeVR перестаёт передавать движения"))
         self.group = ButtonGroup([self.b_yaw, self.b_body, self.b_feet], H)
         self.sep = QWidget()
         self.sep.setFixedSize(1, 24)
@@ -749,10 +768,10 @@ class Overview(QWidget):
         grid.setVerticalSpacing(S)
         self.cards = [
             # one colour for every icon: colour is kept for meaning (the red number of a problem)
-            StatCard("help_check", ACCENT, "Готовы к игре"),
-            StatCard("help_wifi", ACCENT, "На связи"),
-            StatCard("help_thermo", ACCENT, "Прогрев"),
-            StatCard("power", ACCENT, "Низкий заряд"),
+            StatCard("help_check", ACCENT, tr("Готовы к игре")),
+            StatCard("help_wifi", ACCENT, tr("На связи")),
+            StatCard("help_thermo", ACCENT, tr("Прогрев")),
+            StatCard("power", ACCENT, tr("Низкий заряд")),
         ]
         for i, c in enumerate(self.cards):
             grid.addWidget(c, 0, i)
@@ -856,18 +875,28 @@ class Overview(QWidget):
         if kit_mode:
             n, ok = len(sections[0][1]), sum(1 for it in sections[0][1] if it.p > 0)
             text, _tone = kit["status"]
-            self.subtitle.setText(f"{ok} из {n} трекеров на связи · {kit['label']} · {text}")
+            self.subtitle.setText(
+                trn(
+                    n,
+                    "{ok} из {n} трекера на связи · {kit} · {text}",
+                    "{ok} из {n} трекеров на связи · {kit} · {text}",
+                    "{ok} из {n} трекеров на связи · {kit} · {text}",
+                    ok=ok,
+                    kit=kit["label"],
+                    text=text,
+                )
+            )
             self._info("ok", [], True, now)
             self.empty.setVisible(False)
             self.body.setVisible(True)
             kit_items = sections[0][1]
-            self.cards[0].set_value(str(ok), f"из {n}", ACCENT if n and ok == n else INK)
-            self.cards[1].set_value(str(ok), f"из {n}", INK)
-            self.cards[2].set_value("—", "прогрев не нужен")
+            self.cards[0].set_value(str(ok), tr("из {n}", n=n), ACCENT if n and ok == n else INK)
+            self.cards[1].set_value(str(ok), tr("из {n}", n=n), INK)
+            self.cards[2].set_value("—", tr("прогрев не нужен"))
             low_n = sum(1 for it in kit_items if it.bat is not None and it.bat <= low)
             self.cards[3].set_value(
-                str(low_n) if low_n else "нет",
-                f"ниже {low} %" if low_n else f"порог {low} %",
+                str(low_n) if low_n else tr("нет"),
+                tr("ниже {pct} %", pct=low) if low_n else tr("порог {pct} %", pct=low),
                 RED if low_n else INK,
             )
             self._apply_size(w, False)
@@ -889,20 +918,31 @@ class Overview(QWidget):
     def _subtitle(self, link, paused, ready, n):
         minutes = int((time.monotonic() - self.started) // 60)
         session = (
-            f"сеанс {minutes // 60} ч {minutes % 60:02d} мин" if minutes >= 60 else f"сеанс {minutes} мин"
+            tr("сеанс {h} ч {m:02d} мин", h=minutes // 60, m=minutes % 60)
+            if minutes >= 60
+            else tr("сеанс {m} мин", m=minutes)
         )
         if link != "ok":
             self.subtitle.setText(
                 {
-                    "connecting": "Подключение к SlimeVR…",
-                    "noserver": "Нет связи с SlimeVR Server",
-                    "notrackers": "SlimeVR подключён, трекеров нет",
+                    "connecting": tr("Подключение к SlimeVR…"),
+                    "noserver": tr("Нет связи с SlimeVR Server"),
+                    "notrackers": tr("SlimeVR подключён, трекеров нет"),
                 }[link]
             )
         elif paused:
-            self.subtitle.setText(f"Трекинг на паузе · {session}")
+            self.subtitle.setText(tr("Трекинг на паузе · {session}", session=session))
         else:
-            self.subtitle.setText(f"{ready} {of_trackers(n)} готовы к игре · {session}")
+            self.subtitle.setText(
+                trn(
+                    n,
+                    "{ready} из {n} трекера готовы к игре · {session}",
+                    "{ready} из {n} трекеров готовы к игре · {session}",
+                    "{ready} из {n} трекеров готовы к игре · {session}",
+                    ready=ready,
+                    session=session,
+                )
+            )
 
     def _commands(self, live, paused, reset, now):
         """Reset buttons show the countdown; while it runs only «Пауза» stays enabled."""
@@ -915,7 +955,7 @@ class Overview(QWidget):
         which = JOB_BUTTON.get(self.job[0]) if counting else None
         for key, b in self.commands.items():
             b.set_count(left if key == which else None)
-        self.b_pause.set_content("Продолжить" if paused else "Пауза", "play" if paused else "pause")
+        self.b_pause.set_content(tr("Продолжить") if paused else tr("Пауза"), "play" if paused else "pause")
         for key, b in self.commands.items():
             on = bool(live and (not counting or key == "pause") and (key != "pause" or paused is not None))
             if not on:
@@ -938,8 +978,8 @@ class Overview(QWidget):
                 (
                     "noserver",
                     "bad",
-                    "Нет связи с SlimeVR Server",
-                    "Проверьте, что SlimeVR запущен.",
+                    tr("Нет связи с SlimeVR Server"),
+                    tr("Проверьте, что SlimeVR запущен."),
                     False,
                     None,
                 )
@@ -956,7 +996,9 @@ class Overview(QWidget):
             key, tone, text, hint, closable, index = msgs[0]
             n = len(msgs) - 1
             # the count matters more than the advice (that is in the tooltip and on the tile)
-            hint = f"ещё {n} {warnings_word(n)}"
+            hint = trn(
+                n, "ещё {n}\u00a0предупреждение", "ещё {n}\u00a0предупреждения", "ещё {n}\u00a0предупреждений"
+            )
             msgs = [(key, tone, text, hint, closable, index)]
         self.notices.show_messages(msgs)
         if msgs:
@@ -974,25 +1016,25 @@ class Overview(QWidget):
                 warm_left = max(warm_left, MIN_WARMUP - getattr(lk.row, "observed_seconds", 0))
             elif lk.kind == "hold":
                 warm_left = max(warm_left, MIN_WARMUP)
-        self.cards[0].set_value(str(ready), f"из {n}", ACCENT if n and ready == n else INK)
-        self.cards[1].set_value(str(online), f"из {n}", PC_KIND["off"][0] if online < n else INK)
+        self.cards[0].set_value(str(ready), tr("из {n}", n=n), ACCENT if n and ready == n else INK)
+        self.cards[1].set_value(str(online), tr("из {n}", n=n), PC_KIND["off"][0] if online < n else INK)
         if warm_left > 0:
             # number big, words small — like «3 из 8» in the next card
-            self.cards[2].set_value(f"≈\u202f{minutes_up(warm_left)}", "мин")
+            self.cards[2].set_value(f"≈\u202f{minutes_up(warm_left)}", tr("мин"))
         else:
-            self.cards[2].set_value("Готово", "все прогреты" if n and ready == n else "")
+            self.cards[2].set_value(tr("Готово"), tr("все прогреты") if n and ready == n else "")
         if low_n:
-            self.cards[3].set_value(str(low_n), f"ниже {low} %", RED)
+            self.cards[3].set_value(str(low_n), tr("ниже {pct} %", pct=low), RED)
         else:  # «0 ниже 5 %» read like a measurement: say there is none and what the limit is
-            self.cards[3].set_value("нет", f"порог {low} %")
+            self.cards[3].set_value(tr("нет"), tr("порог {pct} %", pct=low))
 
     def _update_job(self, reset, now, panel):
         rtype, rend = reset or (None, 0)
         if reset and rend > now:
             if rtype == 2:
-                name = "Калибровка Feet" if panel.ui.get("reset") == "feet" else "Калибровка Body"
+                name = tr("Калибровка Feet") if panel.ui.get("reset") == "feet" else tr("Калибровка Body")
             else:
-                name = {1: "Полный сброс", 0: "Сброс поворота"}.get(rtype, "Сброс")
+                name = {1: tr("Полный сброс"), 0: tr("Сброс поворота")}.get(rtype, tr("Сброс"))
             self.job = (name, rend)
         else:  # done: the button gets its icon back, no message (as in VR)
             self.job = None

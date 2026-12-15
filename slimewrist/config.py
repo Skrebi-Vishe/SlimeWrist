@@ -10,8 +10,13 @@ import math
 import os
 from typing import Any
 
+from .i18n import LANGS, tr
+
 DEFAULTS: dict[str, Any] = {
-    "_help": "Эти настройки удобнее менять в SlimeWrist: окно на ПК → «Настройки» или кнопка на VR-панели.",
+    "_help": tr(
+        "Эти настройки удобнее менять в SlimeWrist: окно на ПК → «Настройки» или кнопка на VR-панели."
+    ),
+    "lang": "auto",  # interface language: auto = the Windows language; applies after a restart
     "hand": "left",
     "show_mode": "wrist",
     "button": "menu",
@@ -66,6 +71,7 @@ DEFAULTS: dict[str, Any] = {
 
 
 CHOICES = {
+    "lang": ("auto", *LANGS),
     "hand": ("left", "right"),
     "hmd_warn": ("both", "10", "off"),
     "wake_hmd": ("10", "5", "off"),
@@ -217,7 +223,9 @@ class Config:
             with open(self.path, encoding="utf-8") as f:
                 raw = json.load(f)
             if not isinstance(raw, dict):
-                raise ValueError("файл должен начинаться с { и заканчиваться }")
+                raise ValueError(
+                    tr("файл должен начинаться с {open} и заканчиваться {close}", open="{", close="}")
+                )
             data = _merge(DEFAULTS, raw)
             migrated = False
             for h in ("left", "right"):
@@ -229,10 +237,12 @@ class Config:
             if migrated:
                 self.save()
             self.error = (
-                ("В config.json неверно: " + ", ".join(bad) + " — взяты стандартные значения") if bad else ""
+                tr("В config.json неверно: {keys} — взяты стандартные значения", keys=", ".join(bad))
+                if bad
+                else ""
             )
         except (OSError, ValueError) as e:
-            self.error = f"Ошибка в config.json: {e}"
+            self.error = tr("Ошибка в config.json: {e}", e=e)
             return False
         return True
 

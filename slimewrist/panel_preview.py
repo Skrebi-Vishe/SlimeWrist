@@ -18,6 +18,7 @@ from PIL import Image, ImageDraw
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import notices
+from .i18n import tr
 
 VIEW_W, VIEW_H = 640, 420
 PX_PER_M = 560  # headset view scale: one metre ahead ≈ this many pixels
@@ -83,11 +84,11 @@ class PreviewWindow(QtWidgets.QWidget):
         self.notice, self.notice_until = None, 0.0
         self.image = None
 
-        self.setWindowTitle("SlimeWrist — панель без шлема")
+        self.setWindowTitle(tr("SlimeWrist — панель без шлема"))
         self.setStyleSheet(f"background:{BG}; color:#C6D1E2; font-size:13px;")
         self.view = PanelView(self)
         self.headset = QtWidgets.QLabel()
-        self.status = QtWidgets.QLabel("Мышь — это луч, клик — курок.")
+        self.status = QtWidgets.QLabel(tr("Мышь — это луч, клик — курок."))
         self.source = QtWidgets.QPushButton()
         self.source.setCursor(QtCore.Qt.PointingHandCursor)
         self.source.setStyleSheet(
@@ -98,7 +99,7 @@ class PreviewWindow(QtWidgets.QWidget):
         self.source.clicked.connect(self.switch_source)
 
         right = QtWidgets.QVBoxLayout()
-        right.addWidget(QtWidgets.QLabel("Вид из шлема — здесь появляются уведомления"))
+        right.addWidget(QtWidgets.QLabel(tr("Вид из шлема — здесь появляются уведомления")))
         right.addWidget(self.headset)
         right.addWidget(self.source, alignment=QtCore.Qt.AlignLeft)
         right.addWidget(self.status)
@@ -117,11 +118,11 @@ class PreviewWindow(QtWidgets.QWidget):
 
     def _label_source(self):
         demo = self.panel is self.demo
-        self.source.setText("Показать мой SlimeVR" if demo else "Показать пример трекеров")
+        self.source.setText(tr("Показать мой SlimeVR") if demo else tr("Показать пример трекеров"))
         self.status.setText(
-            "Пример: восемь выдуманных трекеров, настройки не сохраняются."
+            tr("Пример: восемь выдуманных трекеров, настройки не сохраняются.")
             if demo
-            else "Мой SlimeVR: настройки сохраняются в config.json, как в VR."
+            else tr("Мой SlimeVR: настройки сохраняются в config.json, как в VR.")
         )
 
     def switch_source(self):
@@ -132,7 +133,7 @@ class PreviewWindow(QtWidgets.QWidget):
         self.tick(force=True)
 
     def hide_panel(self):
-        self.status.setText("В VR панель сейчас скрылась бы. Здесь она остаётся на месте.")
+        self.status.setText(tr("В VR панель сейчас скрылась бы. Здесь она остаётся на месте."))
 
     def press(self, xy):
         bid = self.panel.press(xy, hide_cb=self.hide_panel)

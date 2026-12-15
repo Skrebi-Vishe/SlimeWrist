@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import theme
+from ..i18n import lang, tr
 
 GUIDE_URL = "https://skrebi-vishe.github.io/Skrebi-Vishe/Slime-VR-setup/"
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the slimewrist folder
@@ -77,9 +78,22 @@ def text_font(f: QFont) -> QFont:
     return f
 
 
+# Japanese and Chinese: Segoe UI has no such letters, Windows' own UI font for them comes next
+CJK_FAMILY = {"ja": "Yu Gothic UI", "zh-Hans": "Microsoft YaHei UI"}
+
+
+def ui_qfont() -> QFont:
+    """Segoe UI, with the Windows UI font of the interface language behind it."""
+    f = QFont("Segoe UI")
+    extra = CJK_FAMILY.get(lang())
+    if extra:
+        f.setFamilies(["Segoe UI", extra])
+    return f
+
+
 def font(size, weight=QFont.Weight.Normal, mono=False):
     """Segoe UI; ``mono`` makes digits equally wide so values do not jump."""
-    f = text_font(QFont("Segoe UI"))
+    f = text_font(ui_qfont())
     f.setPixelSize(int(size))
     f.setWeight(weight)
     if mono:
@@ -366,7 +380,7 @@ class Toggle(Clickable):
         super().__init__()
         self.on, self.on_change = bool(on), on_change
         self.setFixedSize(self.W, self.H)
-        self.setAccessibleName("Переключатель")
+        self.setAccessibleName(tr("Переключатель"))
         self.clicked.connect(self.flip)
 
     def flip(self):
@@ -433,5 +447,14 @@ def ui_pixmap(name, color, size, ratio=None) -> QPixmap:
     return tinted_pixmap(os.path.join(ICON_DIR, f"ui_{name}.png"), color, size, ratio)
 
 
+GUIDE_FOLDER = {"ru": "", "pt-BR": "pt-br/", "zh-Hans": "zh/"}  # others: the language code
+
+
+def guide_url() -> str:
+    """The guide in the interface language (the Russian guide is the site root)."""
+    code = lang()
+    return GUIDE_URL + GUIDE_FOLDER.get(code, code + "/")
+
+
 def open_guide():
-    QDesktopServices.openUrl(QUrl(GUIDE_URL))
+    QDesktopServices.openUrl(QUrl(guide_url()))

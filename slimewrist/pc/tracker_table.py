@@ -8,6 +8,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QStackedWidget, QVBoxLayout, QWidget
 
+from ..i18n import low, tr
 from .common import KeyFocus, draw_problem_icon, elide, font, qcolor
 from .style import (
     ACCENT,
@@ -31,12 +32,12 @@ ROW_H, HEAD_H, BAR_H = 48, 36, 56
 
 # columns: (title, min width, share of the free room, alignment); fixed ones have share 0
 COLUMNS = (
-    ("Трекер", 130, 1.2, "left"),
-    ("Состояние", 160, 1.7, "left"),
-    ("Прогрев", 80, 1.0, "left"),  # minimums fit a 1100 px window without cutting «Заряд»
-    ("Температура", 88, 0, "right"),
-    ("Заряд", 76, 0, "right"),
-    ("Данные", 92, 0, "right"),
+    (tr("Трекер"), 130, 1.2, "left"),
+    (tr("Состояние"), 160, 1.7, "left"),
+    (tr("Прогрев"), 80, 1.0, "left"),  # minimums fit a 1100 px window without cutting «Заряд»
+    (tr("Температура"), 88, 0, "right"),
+    (tr("Заряд"), 76, 0, "right"),
+    (tr("Данные"), 92, 0, "right"),
 )
 
 
@@ -57,7 +58,7 @@ def split_state(look):
     """«Готов · стабилен 79 мин» → («Готов», «стабилен 79 мин»)."""
     head, _sep, tail = look.state.partition(" · ")
     if look.kind == "warm" and not tail:  # «Температура меняется»
-        return "Прогрев", head.lower()
+        return tr("Прогрев"), low(head)
     return head, tail
 
 
@@ -71,7 +72,7 @@ def left_text(look):
         done = look.progress.split("/")[0].strip()
         try:
             total = int(look.progress.split("/")[1].split()[0])
-            return f"{max(0, total - int(done))} мин"
+            return tr("{m} мин", m=max(0, total - int(done)))
         except (ValueError, IndexError):
             return ""
     if look.kind == "hold":
@@ -81,12 +82,12 @@ def left_text(look):
 
 def data_age(look, now):
     if look.kind != "off":
-        return "сейчас"
+        return tr("сейчас")
     updated = getattr(getattr(look.row, "tracker", None), "updated", None)
     if not updated:
-        return "нет данных"
+        return tr("нет данных")
     minutes = int((now - updated) // 60)
-    return "только что" if minutes < 1 else f"{minutes} мин назад"
+    return tr("только что") if minutes < 1 else tr("{m} мин назад", m=minutes)
 
 
 class ColumnHeader(QWidget):
@@ -118,7 +119,7 @@ class Rows(KeyFocus, QWidget):
         self.looks, self.current, self.hover, self.with_data = [], 0, -1, True
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setAccessibleName("Список трекеров")
+        self.setAccessibleName(tr("Список трекеров"))
 
     def set_looks(self, looks, current, with_data):
         self.looks, self.current, self.with_data = looks, current, with_data
@@ -216,7 +217,7 @@ class Rows(KeyFocus, QWidget):
             p.drawText(
                 QRectF(gx, cy - 10, gw, 20),
                 Qt.AlignmentFlag.AlignVCenter,
-                "готов" if look.kind == "ready" else "—",
+                tr("готов") if look.kind == "ready" else "—",
             )
         else:
             p.setPen(Qt.PenStyle.NoPen)
@@ -293,12 +294,12 @@ class TrackersPanel(Panel):
         bl.addStretch(1)
         # 2.0: tile size, right before «Список | Плитки» (only while tiles are shown)
         self.tsize = Segments([("s", "S"), ("m", "M"), ("l", "L")], tile_size, min_w=30.0)
-        self.tsize.setToolTip("Размер плиток")
-        self.tsize.setAccessibleName("Размер плиток")
+        self.tsize.setToolTip(tr("Размер плиток"))
+        self.tsize.setAccessibleName(tr("Размер плиток"))
         if on_tile_size:
             self.tsize.changed.connect(on_tile_size)
         bl.addWidget(self.tsize)
-        self.mode = Segments([("list", "Список"), ("tiles", "Плитки")], mode)
+        self.mode = Segments([("list", tr("Список")), ("tiles", tr("Плитки"))], mode)
         self.mode.changed.connect(on_mode)
         bl.addWidget(self.mode)
         lay.addWidget(bar)
@@ -330,10 +331,10 @@ class TrackersPanel(Panel):
 
     def update_view(self, looks, current, mode, size, with_data, groups=(), kit_label=None):
         self.title.setText(
-            f"<span style='font-size:14px; font-weight:600; color:{INK}'>Трекеры</span>"
+            f"<span style='font-size:14px; font-weight:600; color:{INK}'>{tr('Трекеры')}</span>"
             f"&nbsp;&nbsp;<span style='font-size:13px; color:{MUTED}'>{len(groups[0][1]) if kit_label and groups else len(looks)}</span>"
             + (
-                f"&nbsp;&nbsp;<span style='font-size:12px; color:{MUTED}'>· {kit_label} · из SteamVR</span>"
+                f"&nbsp;&nbsp;<span style='font-size:12px; color:{MUTED}'>· {kit_label} · {tr('из SteamVR')}</span>"
                 if kit_label
                 else ""
             )

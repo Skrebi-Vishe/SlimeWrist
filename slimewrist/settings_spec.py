@@ -9,80 +9,94 @@ Change a text in one place and both stay in step.
 
 from __future__ import annotations
 
+from .i18n import tk, tr
+
 # key -> title, PC hint, VR hint (None: same as PC), choices [(value, PC label, VR label or None)]
 # A VR title may differ: "vr_title".
 SPEC: dict[str, dict] = {
     "move": {
-        "title": "Переместить панель рукой",
-        "vr_title": "Переместить рукой",
-        "pc": "В VR: Настройки → Переместить, затем хват другим контроллером",
-        "vr": "Хват другим контроллером",
+        "title": tr("Переместить панель рукой"),
+        "vr_title": tr("Переместить рукой"),
+        "pc": tr("В VR: Настройки → Переместить, затем хват другим контроллером"),
+        "vr": tr("Хват другим контроллером"),
     },
-    "hand": {"title": "Рука", "pc": "", "opts": [("left", "Левая", None), ("right", "Правая", None)]},
-    "side": {
-        "title": "Где на руке",
+    "hand": {
+        "title": tr("Рука"),
         "pc": "",
-        "opts": [("back", "Как часы", None), ("palm", "На ладони", "Ладонь")],
+        "opts": [("left", tr("Левая"), None), ("right", tr("Правая"), None)],
+    },
+    "side": {
+        "title": tr("Где на руке"),
+        "pc": "",
+        "opts": [("back", tr("Как часы"), None), ("palm", tr("На ладони"), tr("Ладонь"))],
     },
     "width_m": {
-        "title": "Размер панели",
-        "pc": "Ширина на руке; шире и выше — за уголок в VR: Настройки → Переместить",
-        "vr": "Ширина на руке",
+        "title": tr("Размер панели"),
+        "pc": tr("Ширина на руке; шире и выше — за уголок в VR: Настройки → Переместить"),
+        "vr": tr("Ширина на руке"),
     },
-    "shift_cm": {"title": "Сдвиг вдоль руки", "pc": "Ближе к кисти или к локтю", "vr": "К кисти или к локтю"},
-    "tilt_deg": {"title": "Наклон панели", "pc": ""},
+    "shift_cm": {
+        "title": tr("Сдвиг вдоль руки"),
+        "pc": tr("Ближе к кисти или к локтю"),
+        "vr": tr("К кисти или к локтю"),
+    },
+    "tilt_deg": {"title": tr("Наклон панели"), "pc": ""},
     "ray_pitch": {
-        "title": "Наклон луча",
-        "pc": "Если точка не там, куда смотрит контроллер",
-        "vr": "Если точка луча смещена",
+        "title": tr("Наклон луча"),
+        "pc": tr("Если точка не там, куда смотрит контроллер"),
+        "vr": tr("Если точка луча смещена"),
     },
     "show_mode": {
-        "title": "Когда показывать",
-        "pc": "Панель на руке в VR",
+        "title": tr("Когда показывать"),
+        "pc": tr("Панель на руке в VR"),
         "vr": "",
         "opts": [
-            ("wrist", "Поворот руки", "Поворот"),
-            ("always", "Всегда", None),
-            ("button", "По кнопке", "Кнопка"),
+            ("wrist", tr("Поворот руки"), tk("show.turn", "Поворот")),
+            ("always", tr("Всегда"), None),
+            ("button", tr("По кнопке"), tr("Кнопка")),
         ],
     },
     "button": {
-        "title": "Кнопка",
-        "pc": "Двойное нажатие",
+        "title": tr("Кнопка"),
+        "pc": tr("Двойное нажатие"),
         "opts": [
-            ("menu", "Меню", None),
+            ("menu", tr("Меню"), None),
             ("grip", "Grip", None),
             ("a", "A", None),
-            ("trigger", "Курок", None),
+            ("trigger", tr("Курок"), None),
         ],
     },
-    "wrist_angle": {"title": "Угол появления", "pc": "Больше — появляется легче", "vr": "Больше — легче"},
-    "clock": {"title": "Часы и дата", "pc": "В шапке VR-панели", "vr": "В шапке панели"},
+    "wrist_angle": {
+        "title": tr("Угол появления"),
+        "pc": tr("Больше — появляется легче"),
+        "vr": tr("Больше — легче"),
+    },
+    "clock": {"title": tr("Часы и дата"), "pc": tr("В шапке VR-панели"), "vr": tr("В шапке панели")},
     "vr_panel": {
-        "title": "VR-панель",
-        "vr_title": "Панель",
-        "pc": "Свёрнута — раскрывается стрелкой · Всегда раскрыта — все трекеры сразу",
-        "vr": "Свёрнута — раскрывается стрелкой",
-        "opts": [("collapsed", "Свёрнута", None), ("expanded", "Всегда раскрыта", None)],
+        "title": tr("VR-панель"),
+        "vr_title": tr("Панель"),
+        "pc": tr("Свёрнута — раскрывается стрелкой · Всегда раскрыта — все трекеры сразу"),
+        "vr": tr("Свёрнута — раскрывается стрелкой"),
+        "opts": [("collapsed", tr("Свёрнута"), None), ("expanded", tr("Всегда раскрыта"), None)],
     },
     "vr_background": {
-        "title": "Фон в VR",
-        "pc": "Непрозрачный, с мягким оттенком сцены",
-        "vr": "Оттенок сцены",
-        "opts": [("solid", "Обычный", None), ("soft", "Адаптивный", None)],
+        "title": tr("Фон в VR"),
+        "pc": tr("Непрозрачный, с мягким оттенком сцены"),
+        "vr": tr("Оттенок сцены"),
+        "opts": [("solid", tr("Обычный"), None), ("soft", tr("Адаптивный"), None)],
     },
     "order": {
-        "title": "Порядок трекеров",
-        "vr_title": "Порядок",
-        "pc": "И в этом окне, и в VR",
-        "vr": "Трекеров на панели",
-        "opts": [("body", "По телу", None), ("name", "По имени", None)],
+        "title": tr("Порядок трекеров"),
+        "vr_title": tr("Порядок"),
+        "pc": tr("И в этом окне, и в VR"),
+        "vr": tr("Трекеров на панели"),
+        "opts": [("body", tr("По телу"), None), ("name", tr("По имени"), None)],
     },
     "low_battery": {
-        "title": "Предупреждать о заряде",
-        "vr_title": "Заряд",
-        "pc": "Уведомление в VR, когда заряд ниже",
-        "vr": "Предупреждать, когда меньше",
+        "title": tr("Предупреждать о заряде"),
+        "vr_title": tr("Заряд"),
+        "pc": tr("Уведомление в VR, когда заряд ниже"),
+        "vr": tr("Предупреждать, когда меньше"),
     },
 }
 
@@ -103,17 +117,19 @@ def row(kind: str, key: str, where: str = "pc", extra=None) -> tuple:
 def fmt(key: str, v) -> str:
     """A stepper's value the way both the PC window and the VR panel write it."""
     if key == "width_m":
-        return f"{round(v * 100)} см"
+        return tr("{n} см", n=round(v * 100))
     if key == "wrist_angle":
         return f"{int(v)}°"
     if key == "low_battery":
         return f"{int(v)} %"
     if key == "shift_cm":
-        return "0 см" if v == 0 else f"{abs(int(v))} см {'к кисти' if v > 0 else 'к локтю'}"
+        if v == 0:
+            return tr("{n} см", n=0)
+        return tr("{n} см к кисти" if v > 0 else "{n} см к локтю", n=abs(int(v)))
     if key == "ray_pitch":
-        return "0°" if not v else (f"{abs(int(v))}° вниз" if v < 0 else f"{int(v)}° вверх")
+        return "0°" if not v else (tr("{n}° вниз", n=abs(int(v))) if v < 0 else tr("{n}° вверх", n=int(v)))
     if key == "tilt_deg":
         return f"{int(v):+d}°" if v else "0°"
     if key == "break_h":
-        return f"{int(v)} ч" if v else "нет"
+        return tr("{n} ч", n=int(v)) if v else tr("нет")
     return str(v)

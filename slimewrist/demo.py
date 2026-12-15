@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from . import solarxr as S
 from .config import DEFAULTS
+from .i18n import tr
 from .model import Model, Warmup
 
 
@@ -151,16 +152,17 @@ def run():
     from .app import desktop_module
 
     Window = desktop_module().Window
-    from PySide6.QtGui import QFont
     from PySide6.QtWidgets import QApplication
 
     app = QApplication.instance() or QApplication([])
     app.setApplicationName('SlimeWrist Demo')
-    font = QFont('Segoe UI')
+    from .pc.common import ui_qfont
+
+    font = ui_qfont()
     font.setPixelSize(14)
     app.setFont(font)
     window = Window(build_panel(), lambda: False)
-    window.setWindowTitle('SlimeWrist · DEMO · тестовые данные')
+    window.setWindowTitle(tr('SlimeWrist · DEMO · тестовые данные'))
     window.sidebar.name.setText('SlimeWrist · DEMO')
     window.show()
     if '--fake-update' in sys.argv:  # temporary: see the update notice live (nothing installs)
@@ -217,14 +219,15 @@ def shots(folder, sizes=((1440, 900), (1920, 1040), (1100, 700), (800, 600), (64
     import os
 
     from PySide6.QtCore import Qt
-    from PySide6.QtGui import QFont
     from PySide6.QtWidgets import QApplication
 
     from .app import desktop_module
 
     os.makedirs(folder, exist_ok=True)
     app = QApplication.instance() or QApplication([])
-    font = QFont('Segoe UI')
+    from .pc.common import ui_qfont
+
+    font = ui_qfont()
     font.setPixelSize(14)
     app.setFont(font)
     panel = build_panel()

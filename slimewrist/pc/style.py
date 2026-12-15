@@ -57,11 +57,6 @@ def pct_text(value):
     return "—" if value is None else f"{value}{NBSP}%"
 
 
-def of_trackers(n):
-    """«из 1 трекера», «из 5 трекеров», «из 21 трекера» (genitive after «из»)."""
-    return f"из {n} трекера" if n % 10 == 1 and n % 100 != 11 else f"из {n} трекеров"
-
-
 def text_width(text, f):
     return QFontMetrics(f).horizontalAdvance(text)
 

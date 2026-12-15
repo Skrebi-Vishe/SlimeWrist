@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QScrollArea,
     QVBoxLayout,
     QWidget,
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from .. import __version__, settings_page, theme
 from ..config import carry_to_hand
+from ..i18n import LANGS, lang, system_lang, tr, trn
 from ..settings_spec import SPEC, fmt
 from ..settings_spec import row as spec_row
 from .common import (
@@ -40,18 +42,18 @@ from .common import (
     text_label,
     ui_pixmap,
 )
-from .style import CARD, MEDIUM, RADIUS_CONTROL, SECTION_PANEL_W, Button, S, Segments, of_trackers
+from .style import CARD, MEDIUM, RADIUS_CONTROL, SECTION_PANEL_W, Button, S, Segments
 
 # ---------------------------------------------------------------- settings page
 
 SETTINGS_TABS = (
-    ("Положение и луч", "Место на руке, наклон луча"),
-    ("Показ", "Когда и как видна"),
-    ("Окно на ПК", "Вид этого окна"),
-    ("Подключение", "Сервер SlimeVR"),
-    ("Шлем и устройства", "Заряд шлема, контроллеров и трекеров из SteamVR"),
-    ("Сеанс и сон", "Перерывы, режим сна в VR"),
-    ("Автозапуск", "Когда SlimeWrist открывается сам"),
+    (tr("Положение и луч"), tr("Место на руке, наклон луча")),
+    (tr("Показ"), tr("Когда и как видна")),
+    (tr("Окно на ПК"), tr("Вид этого окна")),
+    (tr("Подключение"), tr("Сервер SlimeVR")),
+    (tr("Шлем и устройства"), tr("Заряд шлема, контроллеров и трекеров из SteamVR")),
+    (tr("Сеанс и сон"), tr("Перерывы, режим сна в VR")),
+    (tr("Автозапуск"), tr("Когда SlimeWrist открывается сам")),
 )
 
 
@@ -65,11 +67,16 @@ def notify_join(v, h):
     return ("top" if v == "t" else "bottom") + {"l": "_left", "r": "_right", "c": ""}[h]
 
 
+def chosen_lang(value) -> str:
+    """The language a «lang» setting gives (auto: the Windows language)."""
+    return value if value in LANGS else system_lang()
+
+
 def settings_rows(cfg, tab):
     """Rows of one tab: (kind, key, title, sub, options or value). Texts: ``settings_spec``."""
     if tab == 0:
         return [
-            ("info", "", SPEC["move"]["title"], SPEC["move"]["pc"], "только в VR"),
+            ("info", "", SPEC["move"]["title"], SPEC["move"]["pc"], tr("только в VR")),
             spec_row("seg", "hand"),
             spec_row("seg", "side"),
             *(spec_row("step", k) for k in ("width_m", "shift_cm", "tilt_deg", "ray_pitch")),
@@ -88,113 +95,121 @@ def settings_rows(cfg, tab):
             (
                 "toggle",
                 "notify",
-                "Уведомления в VR",
-                "Плашка перед глазами: трекер без связи, низкий заряд, прогрев",
+                tr("Уведомления в VR"),
+                tr("Плашка перед глазами: трекер без связи, низкий заряд, прогрев"),
                 None,
             ),
             (
                 "seg",
                 "notify_v",
-                "Уведомления: высота",
-                "Где в обзоре VR. Удобнее выбирать на VR-панели",
-                [("t", "Сверху"), ("b", "Снизу")],
+                tr("Уведомления: высота"),
+                tr("Где в обзоре VR. Удобнее выбирать на VR-панели"),
+                [("t", tr("Сверху")), ("b", tr("Снизу"))],
             ),
             (
                 "seg",
                 "notify_h",
-                "Уведомления: сторона",
+                tr("Уведомления: сторона"),
                 "",
-                [("l", "Слева"), ("c", "По центру"), ("r", "Справа")],
+                [("l", tr("Слева")), ("c", tr("По центру")), ("r", tr("Справа"))],
             ),
             (
                 "seg",
                 "notify_size",
-                "Уведомления: размер",
+                tr("Уведомления: размер"),
                 "",
-                [("s", "Мелкий"), ("m", "Средний"), ("l", "Крупный")],
+                [("s", tr("Мелкий")), ("m", tr("Средний")), ("l", tr("Крупный"))],
             ),
         ]
     if tab == 2:
         # «Список / Плитки» lives only on the overview, next to the trackers it changes
         return [
             (
+                "lang",
+                "lang",
+                # the name stays readable for someone who opened a language they do not know
+                tr("Язык") + ("" if lang() == "en" else " · Language"),
+                tr("И в этом окне, и в VR. Применится после перезапуска SlimeWrist"),
+                None,
+            ),
+            (
                 "seg",
                 "desktop_background",
-                "Фон окна",
-                "Мягкий — с цветным оттенком",
-                [("soft", "Мягкий"), ("solid", "Сплошной")],
+                tr("Фон окна"),
+                tr("Мягкий — с цветным оттенком"),
+                [("soft", tr("Мягкий")), ("solid", tr("Сплошной"))],
             ),
             (
                 "seg",
                 "desktop_sampling",
-                "Отрисовка фона",
-                "Видеокарта — плавнее, но нагружает GPU",
-                [("balanced", "Сбалансированно"), ("gpu", "Видеокарта")],
+                tr("Отрисовка фона"),
+                tr("Видеокарта — плавнее, но нагружает GPU"),
+                [("balanced", tr("Сбалансированно")), ("gpu", tr("Видеокарта"))],
             ),
             (
                 "seg",
                 "pc_scale",
-                "Масштаб окна",
-                "Меньше — плотнее. Применится после перезапуска SlimeWrist",
+                tr("Масштаб окна"),
+                tr("Меньше — плотнее. Применится после перезапуска SlimeWrist"),
                 [(80, "80 %"), (90, "90 %"), (100, "100 %"), (110, "110 %")],
             ),
             (
                 "toggle",
                 "tray",
-                "Сворачивать в трей",
-                "Крестик и «Свернуть» прячут окно в трей, VR-панель продолжает работать",
+                tr("Сворачивать в трей"),
+                tr("Крестик и «Свернуть» прячут окно в трей, VR-панель продолжает работать"),
                 None,
             ),
             (
                 "toggle",
                 "check_updates",
-                "Сообщать о новых версиях",
-                "Уведомление в углу окна, когда выходит новая версия",
+                tr("Сообщать о новых версиях"),
+                tr("Уведомление в углу окна, когда выходит новая версия"),
                 None,
             ),
-            ("version", "", "Версия SlimeWrist", "", None),
+            ("version", "", tr("Версия SlimeWrist"), "", None),
         ]
     if tab == 4:  # 2.0
         return [
-            ("toggle", "dev_show", "Шлем и контроллеры", "В «Обзоре» и в раскрытой VR-панели", None),
+            ("toggle", "dev_show", tr("Шлем и контроллеры"), tr("В «Обзоре» и в раскрытой VR-панели"), None),
             (
                 "seg",
                 "hmd_warn",
-                "Шлем: предупреждать",
-                "Уведомление в VR о заряде шлема",
-                [("both", "20 и 10 %"), ("10", "10 %"), ("off", "Нет")],
+                tr("Шлем: предупреждать"),
+                tr("Уведомление в VR о заряде шлема"),
+                [("both", tr("20 и 10 %")), ("10", "10 %"), ("off", tr("Нет"))],
             ),
             (
                 "toggle",
                 "buzz",
-                "Вибрация при важном",
-                "Контроллер с панелью дрогнет вместе с уведомлением",
+                tr("Вибрация при важном"),
+                tr("Контроллер с панелью дрогнет вместе с уведомлением"),
                 None,
             ),
             (
                 "info",
                 "",
-                "Трекеры Vive, Tundra, PICO Motion",
-                "Показываются комплектом, когда трекеры SlimeVR не подключены",
-                "из SteamVR",
+                tr("Трекеры Vive, Tundra, PICO Motion"),
+                tr("Показываются комплектом, когда трекеры SlimeVR не подключены"),
+                tr("из SteamVR"),
             ),
         ]
     if tab == 5:
         return [
-            ("step", "break_h", "Перерыв через", "Напомнит снять шлем уведомлением в VR", None),
+            ("step", "break_h", tr("Перерыв через"), tr("Напомнит снять шлем уведомлением в VR"), None),
             (
                 "seg",
                 "wake_hmd",
-                "Режим сна: будить, если шлем ниже",
-                "Остальные уведомления во сне молчат",
-                [("10", "10 %"), ("5", "5 %"), ("off", "Нет")],
+                tr("Режим сна: будить, если шлем ниже"),
+                tr("Остальные уведомления во сне молчат"),
+                [("10", "10 %"), ("5", "5 %"), ("off", tr("Нет"))],
             ),
             (
                 "info",
                 "",
-                "Итог сеанса и уведомления за сеанс",
-                "Открываются на VR-панели: «Настройки» → «Сеанс»",
-                "в VR",
+                tr("Итог сеанса и уведомления за сеанс"),
+                tr("Открываются на VR-панели: «Настройки» → «Сеанс»"),
+                tr("в VR"),
             ),
         ]
     if tab == 6:
@@ -202,22 +217,24 @@ def settings_rows(cfg, tab):
             (
                 "toggle",
                 "auto_steamvr",
-                "Вместе со SteamVR",
-                "SteamVR сам откроет SlimeWrist при запуске (включится при следующем подключении к SteamVR)",
+                tr("Вместе со SteamVR"),
+                tr(
+                    "SteamVR сам откроет SlimeWrist при запуске (включится при следующем подключении к SteamVR)"
+                ),
                 None,
             ),
             (
                 "toggle",
                 "auto_slimevr",
-                "Вместе с SlimeVR Server",
-                "Маленький помощник стартует с Windows и открывает SlimeWrist, когда запущен SlimeVR",
+                tr("Вместе с SlimeVR Server"),
+                tr("Маленький помощник стартует с Windows и открывает SlimeWrist, когда запущен SlimeVR"),
                 None,
             ),
         ]
     return [
-        ("text", "slimevr_host", "Адрес", "Где запущен SlimeVR Server", None),
-        ("port", "slimevr_port", "Порт", "SolarXR", None),
-        ("state", "", "Состояние", "", None),
+        ("text", "slimevr_host", tr("Адрес"), tr("Где запущен SlimeVR Server"), None),
+        ("port", "slimevr_port", tr("Порт"), "SolarXR", None),
+        ("state", "", tr("Состояние"), "", None),
     ]
 
 
@@ -280,7 +297,7 @@ class SettingsPage(QWidget):
     MAX_W = 2000
     NAV_W = SECTION_PANEL_W  # the same as in «Справка»: switching pages must not jump
     ICONS = ("move", "sliders", "monitor", "help_plug", "help_check", "help_clock", "power")
-    GROUPS = (("VR-панель", (0, 1)), ("Это приложение", (2, 3)), ("SteamVR · 2.0", (4, 5, 6)))
+    GROUPS = ((tr("VR-панель"), (0, 1)), (tr("Это приложение"), (2, 3)), ("SteamVR · 2.0", (4, 5, 6)))
     LINE = "rgba(255,255,255,0.07)"  # between rows: a hairline, no dark bands under the text
 
     def __init__(self, window):
@@ -305,7 +322,7 @@ class SettingsPage(QWidget):
         nav = QVBoxLayout(self.nav)
         nav.setContentsMargins(12, 20, 12, 16)
         nav.setSpacing(2)
-        title = text_label("Настройки", 22, INK, SEMI)
+        title = text_label(tr("Настройки"), 22, INK, SEMI)
         title.setContentsMargins(8, 0, 0, 8)
         nav.addWidget(title)
         self.sections = [None] * len(SETTINGS_TABS)
@@ -320,7 +337,7 @@ class SettingsPage(QWidget):
                 self.sections[i] = b
         nav.addStretch(1)
         self.note = text_label(
-            "Изменения применяются сразу — и в этом окне, и на панели в VR", 12, MUTED, wrap=True
+            tr("Изменения применяются сразу — и в этом окне, и на панели в VR"), 12, MUTED, wrap=True
         )
         self.note.setContentsMargins(8, 0, 4, 0)
         nav.addWidget(self.note)
@@ -495,9 +512,11 @@ class SettingsPage(QWidget):
         elif kind == "state":
             control = info_pill()
             self.state_label, self.state_sub = control, sub_label
+        elif kind == "lang":
+            control = self._lang_picker(value)
         elif kind == "version":
             # the update is always here too, also after «Позже» on the corner notice
-            control = Button("Проверить", None, "normal", height=36)
+            control = Button(tr("Проверить"), None, "normal", height=36)
             control.clicked.connect(self._version_clicked)
             self.version_btn, self.version_sub = control, sub_label
             self.version_shown = None
@@ -505,6 +524,44 @@ class SettingsPage(QWidget):
             control = text_label(opts, 13, MUTED)
         lay.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter)
         return w
+
+    def _lang_picker(self, value):
+        """The language list opens from a button (ten languages do not fit a switch); after a
+        change a «Перезапустить» button appears next to it: the texts are taken at start."""
+        names = {"auto": tr("Как в Windows · {name}", name=LANGS[system_lang()]), **LANGS}
+        box = QWidget()
+        lay = QHBoxLayout(box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        restart = Button(tr("Перезапустить"), "refresh", "primary", height=36)
+        restart.clicked.connect(lambda: self.window_.restart_app())
+        picker = Button(names.get(value, names["auto"]), "chevron_down", "normal", height=36)
+        menu = QMenu(picker)
+        menu.setStyleSheet(
+            f"QMenu {{ background: {css(CARD)}; color: {INK}; border: 1px solid {css('#FFFFFF', 30)};"
+            " border-radius: 8px; padding: 4px; }"
+            " QMenu::item { padding: 6px 20px 6px 12px; border-radius: 4px; }"
+            f" QMenu::item:selected {{ background: {css('#FFFFFF', 20)}; }}"
+            f" QMenu::separator {{ height: 1px; background: {css('#FFFFFF', 26)}; margin: 4px 8px; }}"
+        )
+
+        def choose(code):
+            self.save("lang", code)
+            picker.set_content(names[code], "chevron_down")
+            restart.setVisible(chosen_lang(code) != lang())
+
+        for code, name in names.items():
+            act = menu.addAction(name, lambda c=code: choose(c))
+            act.setCheckable(True)
+            act.setChecked(code == (value if value in names else "auto"))
+            if code == "auto":
+                menu.addSeparator()
+        picker.clicked.connect(lambda: menu.exec(picker.mapToGlobal(picker.rect().bottomLeft())))
+        lay.addWidget(restart)
+        lay.addWidget(picker)
+        restart.setVisible(chosen_lang(value) != lang())
+        self.lang_parts = (picker, menu, restart)  # for the tests
+        return box
 
     def _stepper(self, key):
         """«− 18 см +» as one control: a 36 px dark well with the buttons at its ends and the
@@ -522,7 +579,7 @@ class SettingsPage(QWidget):
         value.setFixedSize(112, 30)  # «15 см к локтю» fits
         value.setAlignment(Qt.AlignmentFlag.AlignCenter)
         value.setFont(font(14, SEMI))
-        value.setToolTip("Можно вписать число")
+        value.setToolTip(tr("Можно вписать число"))
         value.setStyleSheet(
             f"QLineEdit{{color:{INK}; background:transparent; border:none; border-radius:2px; font-size:14px;}}"
             f"QLineEdit:hover{{background:{css('#FFFFFF', 8)};}}"
@@ -530,7 +587,7 @@ class SettingsPage(QWidget):
         )
         value.editingFinished.connect(lambda k=key, v=value: self.type_value(k, v))
         self.fields[key] = value
-        for sign, glyph, name in (("-", "−", "Меньше"), ("+", "+", "Больше")):
+        for sign, glyph, name in (("-", "−", tr("Меньше")), ("+", "+", tr("Больше"))):
             b = RoundButton(glyph)
             b.setAccessibleName(name)
             b.setFixedSize(30, 30)
@@ -581,7 +638,7 @@ class SettingsPage(QWidget):
             cfg.save()
         except OSError as exc:
             cfg.data[key] = previous
-            self.note.setText(f"Не удалось сохранить: {exc}")
+            self.note.setText(tr("Не удалось сохранить: {e}", e=exc))
             self.rebuild()
             return
         self.window_.config_changed()
@@ -598,15 +655,30 @@ class SettingsPage(QWidget):
         u = self.window_.updater
         new = u.release.version if u.release else ""
         if u.state == "available":
-            view = (f"Доступна версия {new}, у вас {__version__}", "Обновить", "primary", True)
+            view = (
+                tr("Доступна версия {new}, у вас {cur}", new=new, cur=__version__),
+                tr("Обновить"),
+                "primary",
+                True,
+            )
         elif u.state in ("downloading", "ready", "installing"):
-            view = (f"Скачиваю версию {new} · {round(u.progress * 100)} %", "", "normal", False)
+            view = (
+                tr("Скачиваю версию {new} · {pct} %", new=new, pct=round(u.progress * 100)),
+                "",
+                "normal",
+                False,
+            )
         elif u.state == "checking":
-            view = ("Проверяю…", "Проверить", "normal", False)
+            view = (tr("Проверяю…"), tr("Проверить"), "normal", False)
         elif u.state == "latest":
-            view = (f"У вас последняя версия, {__version__} · автор Skrebi", "Проверить", "normal", True)
+            view = (
+                tr("У вас последняя версия, {cur} · автор Skrebi", cur=__version__),
+                tr("Проверить"),
+                "normal",
+                True,
+            )
         else:
-            view = (f"У вас версия {__version__} · автор Skrebi", "Проверить", "normal", True)
+            view = (tr("У вас версия {cur} · автор Skrebi", cur=__version__), tr("Проверить"), "normal", True)
         if view == self.version_shown:
             return
         self.version_shown = view
@@ -633,8 +705,8 @@ class SettingsPage(QWidget):
         link = self.window_.link
         looks = self.window_.overview.looks
         online = sum(lk.kind != "off" for lk in looks)
-        text = {"ok": "подключено", "notrackers": "подключено", "connecting": "подключение…"}.get(
-            link, "нет связи"
+        text = {"ok": tr("подключено"), "notrackers": tr("подключено"), "connecting": tr("подключение…")}.get(
+            link, tr("нет связи")
         )
         color = (
             theme.ACCENT
@@ -649,9 +721,15 @@ class SettingsPage(QWidget):
             f" border-radius:4px; padding:0 14px;"
         )
         self.state_sub.setText(
-            f"{online} {of_trackers(len(looks))} на связи"
+            trn(
+                len(looks),
+                "{online} из {n} трекера на связи",
+                "{online} из {n} трекеров на связи",
+                "{online} из {n} трекеров на связи",
+                online=online,
+            )
             if link == "ok"
-            else "Трекеров пока нет"
+            else tr("Трекеров пока нет")
             if link == "notrackers"
-            else "Сервер не отвечает"
+            else tr("Сервер не отвечает")
         )
