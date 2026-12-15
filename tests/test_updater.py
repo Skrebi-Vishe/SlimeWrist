@@ -10,6 +10,19 @@ from unittest.mock import patch
 
 from slimewrist import __version__, updater
 
+# These tests are about checking and unpacking; the signature has its own tests (test_signing).
+# The author's PC has the real public key in assets, so it is switched off here explicitly.
+_no_key = patch.object(updater, "release_key", lambda: None)
+
+
+def setUpModule():
+    _no_key.start()
+
+
+def tearDownModule():
+    _no_key.stop()
+
+
 ZIP_URL = "https://github.com/Skrebi-Vishe/SlimeWrist/releases/download/v99.0.0/SlimeWrist-portable.zip"
 
 

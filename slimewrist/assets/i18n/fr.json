@@ -630,5 +630,6 @@
  "{online} из {n} трекера на связи|{online} из {n} трекеров на связи|{online} из {n} трекеров на связи": [
   "{online} sur {n} tracker connecté",
   "{online} sur {n} trackers connectés"
- ]
+ ],
+ "nav.settings": "Réglages"
 }

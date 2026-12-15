@@ -9,7 +9,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from ..i18n import tr
+from ..i18n import tk, tr
 from .common import (
     HERE,
     KeyFocus,
@@ -375,7 +375,7 @@ class Sidebar(QWidget):
         self.items = {}
         for key, icon, text in (
             ("trackers", "monitor", tr("Обзор")),
-            ("settings", "sliders", tr("Настройки")),
+            ("settings", "sliders", tk("nav.settings", "Настройки")),  # the 88 px menu: a short word
             ("help", "help_check", tr("Справка")),
         ):
             item = NavItem(key, icon, text)
