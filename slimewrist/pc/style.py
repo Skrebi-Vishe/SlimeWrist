@@ -294,7 +294,7 @@ class Segments(KeyFocus, QFrame):
 
     changed = Signal(object)  # the option key: str or int
 
-    def __init__(self, options, value, height=32):
+    def __init__(self, options, value, height=32, min_w=64.0):
         super().__init__()
         self.options, self.value, self._hover = options, value, None
         self.setMouseTracking(True)
@@ -305,7 +305,7 @@ class Segments(KeyFocus, QFrame):
         self.size_ = 13 if height >= 36 else 12
         f = font(self.size_, SEMI)
         pad = 28 if height >= 36 else 20
-        self._widths = [max(64.0, text_width(label, f) + pad) for _k, label in options]
+        self._widths = [max(min_w, text_width(label, f) + pad) for _k, label in options]
         self.setFixedWidth(round(sum(self._widths) + 2 * (len(options) - 1) + 8))
 
     def set_value(self, value):

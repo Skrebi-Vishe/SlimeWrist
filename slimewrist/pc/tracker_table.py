@@ -292,7 +292,7 @@ class TrackersPanel(Panel):
         bl.addWidget(self.title)
         bl.addStretch(1)
         # 2.0: tile size, right before «Список | Плитки» (only while tiles are shown)
-        self.tsize = Segments([("s", "S"), ("m", "M"), ("l", "L")], tile_size)
+        self.tsize = Segments([("s", "S"), ("m", "M"), ("l", "L")], tile_size, min_w=30.0)
         self.tsize.setToolTip("Размер плиток")
         self.tsize.setAccessibleName("Размер плиток")
         if on_tile_size:

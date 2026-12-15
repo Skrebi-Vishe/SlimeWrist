@@ -76,22 +76,24 @@ class TestSettingsPage(unittest.TestCase):
         page, _ = self.page(1920, 700)
         self.assertFalse(page.nav.isHidden())
         bar = page.scroll.verticalScrollBar()
-        for n in (2, 1, 3, 0):
+        for n in (2, 1, 3, 0, 4, 5, 6):
             click(page.sections[n])
             self.assertEqual(page.tab, n)
-            self.assertEqual([b.on for b in page.sections], [i == n for i in range(4)])
+            self.assertEqual([b.on for b in page.sections], [i == n for i in range(7)])
             # the card is at the top of the view, or the scroll is at its end
             self.assertEqual(bar.value(), min(page.cards[n].y(), bar.maximum()))
 
     def test_each_group_is_its_own_page(self):
         page, _ = self.page(1920, 700)
         shown = lambda: [not c.isHidden() for c in page.cards]  # noqa: E731
-        self.assertEqual(shown(), [True, True, False, False])  # «VR-панель»
+        self.assertEqual(shown(), [True, True, False, False, False, False, False])  # «VR-панель»
         click(page.sections[2])
-        self.assertEqual(shown(), [False, False, True, True])  # «Это приложение»
+        self.assertEqual(shown(), [False, False, True, True, False, False, False])  # «Это приложение»
         self.assertEqual(page.scroll.verticalScrollBar().value(), 0)  # its first card at the top
+        click(page.sections[5])
+        self.assertEqual(shown(), [False, False, False, False, True, True, True])  # 2.0: «SteamVR · 2.0»
         click(page.sections[1])
-        self.assertEqual(shown(), [True, True, False, False])
+        self.assertEqual(shown(), [True, True, False, False, False, False, False])
 
     def test_version_row_updates_after_later(self):
         from slimewrist.updater import Release, Updater
