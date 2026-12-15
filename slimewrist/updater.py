@@ -89,6 +89,39 @@ class Release:
         self.zip_url = next(
             (a.get("browser_download_url") for a in data.get("assets", []) if a.get("name") == ASSET), None
         )
+        # the author's signature of the archive (see tools/sign_release.py)
+        self.sig_url = next(
+            (
+                a.get("browser_download_url")
+                for a in data.get("assets", [])
+                if a.get("name") == ASSET + ".sig"
+            ),
+            None,
+        )
+
+
+def release_key() -> bytes | None:
+    """The author's public key shipped with the app; ``None`` in copies made before signing."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "release_key.pub")
+    try:
+        with open(path, encoding="ascii") as f:
+            key = bytes.fromhex(f.read().strip())
+        return key if len(key) == 32 else None
+    except (OSError, ValueError):
+        return None
+
+
+def signature_ok(archive: str, sig_hex: str, key: bytes | None) -> bool:
+    """True if ``archive`` carries the author's signature (always True without a key)."""
+    if key is None:
+        return True
+    from . import ed25519
+
+    try:
+        sig = bytes.fromhex(sig_hex.strip())
+    except ValueError:
+        return False
+    return ed25519.verify(key, ed25519.file_message(archive), sig)
 
 
 class Updater:
@@ -116,7 +149,12 @@ class Updater:
             with _get(API) as r:
                 release = Release(json.loads(r.read().decode("utf-8")))
             self.release = release
-            self.state = "available" if is_newer(release.tag) else "latest"
+            newer = is_newer(release.tag)
+            if newer and release_key() is not None and not release.sig_url:
+                # not signed yet (the author signs right after the build): not offered until it is
+                newer = False
+                self.log(f"Обновления: {release.tag} ещё без подписи автора — жду")
+            self.state = "available" if newer else "latest"
             self.log(f"Обновления: на GitHub {release.tag or '—'}, у вас {__version__}")
         except Exception as e:  # no internet, GitHub down, no releases yet: just stay quiet
             self.state, self.error = "idle", str(e)
@@ -151,6 +189,16 @@ class Updater:
                         raise ValueError("архив слишком большой")
                     if total:
                         self.progress = done / total
+            key = release_key()
+            if key is not None:  # only the author's archive is installed
+                if not trusted_url(self.release.sig_url):
+                    raise ValueError("нет подписи автора")
+                with _get(self.release.sig_url) as r:
+                    if not trusted_url(r.geturl()):
+                        raise ValueError("подпись отдаёт не GitHub")
+                    sig_hex = r.read(1024).decode("ascii", "replace")
+                if not signature_ok(archive, sig_hex, key):
+                    raise ValueError("обновление не подписано автором — не устанавливаю")
             unpacked = os.path.join(work, "SlimeWrist")
             with zipfile.ZipFile(archive) as z:
                 infos = z.infolist()

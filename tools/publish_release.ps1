@@ -51,6 +51,31 @@ if ((Invoke-Gh @("workflow", "run", "release.yml", "--repo", $repo, "--ref", "ma
   throw "Не удалось запустить сборку на GitHub."
 }
 Write-Host ""
-Write-Host "Сборка запущена. Через 5–10 минут версия $version появится здесь:" -ForegroundColor Green
-Write-Host "https://github.com/$repo/releases" -ForegroundColor Green
+Write-Host "Сборка запущена (5–10 минут). Жду её, чтобы подписать архив вашим ключом..." -ForegroundColor DarkCyan
 Write-Host "Ход сборки: https://github.com/$repo/actions/workflows/release.yml"
+Start-Sleep -Seconds 15
+$runId = (& gh run list --repo $repo --workflow release.yml --limit 1 --json databaseId --jq ".[0].databaseId" 2>$null)
+if (-not $runId) { throw "Не нашёл запущенную сборку на GitHub." }
+if ((Invoke-Gh @("run", "watch", "$runId", "--repo", $repo, "--exit-status")) -ne 0) {
+  throw "Сборка на GitHub не прошла. Подробности: https://github.com/$repo/actions"
+}
+
+# The author's signature: the archive is signed here, with the secret key that never leaves this PC.
+# Copies of SlimeWrist that check signatures install only a signed archive.
+$python = (Get-Command python -ErrorAction SilentlyContinue)
+$python = if ($python) { $python.Source } else { "py" }
+$work = Join-Path $env:TEMP "SlimeWrist-sign-$version"
+if (Test-Path $work) { Remove-Item $work -Recurse -Force }
+New-Item -ItemType Directory -Path $work | Out-Null
+if ((Invoke-Gh @("release", "download", "v$version", "--repo", $repo, "--pattern", "SlimeWrist-portable.zip", "--dir", $work)) -ne 0) {
+  throw "Не удалось скачать архив выпуска для подписи."
+}
+$zip = Join-Path $work "SlimeWrist-portable.zip"
+& $python "$root\tools\sign_release.py" sign $zip
+if ($LASTEXITCODE -ne 0) { throw "Архив не подписан. Выпуск есть, но обновление по кнопке его не поставит, пока нет подписи." }
+if ((Invoke-Gh @("release", "upload", "v$version", "$zip.sig", "--repo", $repo, "--clobber")) -ne 0) {
+  throw "Подпись не загрузилась на GitHub."
+}
+Write-Host ""
+Write-Host "Готово: версия $version выпущена и подписана." -ForegroundColor Green
+Write-Host "https://github.com/$repo/releases" -ForegroundColor Green
