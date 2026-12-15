@@ -784,12 +784,20 @@ class VrLoop:
             panel.content_key = None
             panel.urgent = True
         recover_frame = bool(getattr(ov, "needs_frame", lambda: False)())
-        if panel.animating or (panel.moving and ov.visible):  # next frame as soon as SteamVR took the last
-            if getattr(ov, "pending_image", None) is None:
+        if panel.animating or (panel.moving and ov.visible):
+            # Frames in a pipeline: while SteamVR loads one, the next is already drawn and waits
+            # (``queued_image``), so drawing and loading overlap — twice the frames of
+            # «draw, upload, wait, draw…».
+            if getattr(ov, "queued_image", None) is None:
                 image = panel.draw(compose=False)
                 if image is not None:
                     self.upload(image)
+                    if panel.anim is not None or panel.tween:
+                        self._count_frame(panel)
+            if panel.anim is None and not panel.tween:
+                self._count_frame(panel, end=True)
             return
+        self._count_frame(panel, end=True)
         if panel.urgent or recover_frame or now >= self.next_draw:
             # A hidden panel updates less often; once shown, state and temperature
             # stay responsive. The OpenVR queue keeps only the latest frame.
@@ -801,6 +809,21 @@ class VrLoop:
                     ov.fade_next_image()  # a press: the new picture fades in, as in the design
                 self.upload(image)
             self.next_draw = now + (0.7 if ov.visible else 3.0)
+
+    def _count_frame(self, panel, end=False):
+        """Frames per second of each animation, in the log (to check smoothness in the headset)."""
+        st = self.__dict__.get("_fps")
+        now = time.monotonic()
+        if not end:
+            if st is None:
+                self._fps = [now, 0]
+            self._fps[1] += 1
+            return
+        if st is not None:
+            self._fps = None
+            took = now - st[0]
+            if took > 0.3 and st[1] > 2:
+                self.log(f"VR: анимация {st[1]} кадров за {took:.2f} с ({st[1] / took:.0f} к/с)")
 
     def _highlight(self, ov):
         """Hover under the ray (with a haptic tick on a new target) and the press flash."""
