@@ -485,6 +485,20 @@ class WristOverlay:
             self._notice_bar = left_bar
             self._notice_push(notices.with_bar(card, self._notice_color, left_bar))
 
+    def frame_stats(self):
+        """SteamVR's running totals (frames presented, dropped + reprojected), or None if unknown."""
+        try:
+            comp = openvr.VRCompositor()
+            try:
+                st = comp.getCumulativeStats()
+            except TypeError:
+                import ctypes
+
+                st = comp.getCumulativeStats(ctypes.sizeof(openvr.Compositor_CumulativeStats))
+            return int(st.m_nNumFramePresents), int(st.m_nNumDroppedFrames) + int(st.m_nNumReprojectedFrames)
+        except Exception:
+            return None
+
     def update_notifications(self, rows):
         """Announce problems that just appeared; hide the notice when its time is up."""
         now = time.monotonic()

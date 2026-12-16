@@ -63,7 +63,9 @@ DEFAULTS: dict[str, Any] = {
     "dev_show": True,
     "buzz": True,  # vibrate the panel's controller with a 2.0 notice  # headset and controllers in the open VR panel and on the PC
     "hmd_warn": "both",  # headset charge notices: both = 20 and 10 %, 10 = only 10 %, off
-    "break_h": 2,  # break reminder after N hours in VR, 0 = off
+    "break_h": 2,  # break reminder after N hours in VR (quarters of an hour allowed), 0 = off
+    "reset_remind": "off",  # «Давно не было сброса» after 20 / 40 / 60 minutes without a reset
+    "economy": True,  # few frames in VR: the panel drops its animations until there are enough
     "wake_hmd": "10",  # sleep mode: wake up if the headset drops below this charge
     "auto_steamvr": False,  # open SlimeWrist together with SteamVR (SteamVR app manifest)
     "auto_slimevr": False,  # a tray helper starts with Windows and opens SlimeWrist with SlimeVR Server
@@ -76,6 +78,7 @@ CHOICES = {
     "hand": ("left", "right"),
     "hmd_warn": ("both", "10", "off"),
     "wake_hmd": ("10", "5", "off"),
+    "reset_remind": ("off", "20", "40", "60"),
     "tile_size": ("s", "m", "l"),
     "show_mode": ("wrist", "always", "button"),
     "button": ("menu", "grip", "a", "trigger"),
@@ -94,7 +97,7 @@ NUMBERS = {  # key: (minimum, maximum, integer?)
     "wrist_angle": (5, 89, False),
     "width_m": (0.03, 0.6, False),
     "low_battery": (0, 100, True),
-    "break_h": (0, 6, True),
+    "break_h": (0, 6, False),
     "slimevr_port": (1, 65535, True),
     "shift_cm": (-15, 15, True),
     "tilt_deg": (-60, 60, True),
@@ -102,7 +105,7 @@ NUMBERS = {  # key: (minimum, maximum, integer?)
     "layout_w": (700, 1100, True),
     "layout_h": (0, 1400, True),
 }
-BOOLS = ("poke", "ray", "laser", "clock", "vr_compact", "notify", "tray", "warmup_all")
+BOOLS = ("poke", "ray", "laser", "clock", "vr_compact", "notify", "tray", "warmup_all", "economy")
 OLD_OFFSETS = {  # first version's default position (palm side) — replaced with the new one
     "left": {"pos": [0.03, -0.01, 0.15], "rot": [0, 90, 0]},
     "right": {"pos": [-0.03, -0.01, 0.15], "rot": [0, -90, 0]},

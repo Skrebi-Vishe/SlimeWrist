@@ -37,7 +37,7 @@ STEPS = {
     "width_m": (0.01, 0.08, 0.20),
     "wrist_angle": (5, 30, 80),
     "low_battery": (5, 5, 50),
-    "break_h": (1, 0, 6),
+    "break_h": (0.25, 0, 6),  # quarters of an hour: «своё время»
     "shift_cm": (1, -15, 15),
     "tilt_deg": (5, -60, 60),
     "ray_pitch": (5, -90, 90),
@@ -65,6 +65,13 @@ def typed(key: str, text: str):
     step, lo, hi = STEPS[key]
     if key == "width_m":
         v /= 100
+    if key == "break_h":  # «1 ч 30 мин», «90 мин», «1,5»: hours, in quarters
+        low = text.lower()
+        h = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:ч|h|時間|小时|год)", low)
+        mins = re.search(r"(\d+)\s*(?:мин|min|分)", low)
+        if h or mins:
+            v = (float(h.group(1).replace(",", ".")) if h else 0) + (int(mins.group(1)) / 60 if mins else 0)
+        v = round(v * 4) / 4
     v = max(lo, min(hi, v))
     return round(v, 2) if isinstance(step, float) else round(v)
 

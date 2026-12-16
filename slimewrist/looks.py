@@ -128,6 +128,9 @@ class Look:
             (words[1][0] + words[0][0]).upper() if len(words) >= 2 else self.name[:2].upper()
         )
         self.bat = t.battery
+        from .session_watch import FORECAST
+
+        self.left = FORECAST.left_min(getattr(t, "key", None)) if live and self.bat is not None else None
         self.low_bat = live and self.bat is not None and self.bat <= low
         self.temp = None if not row.temp_txt else float(row.temp_txt.rstrip("°"))
         state = row.state or ""

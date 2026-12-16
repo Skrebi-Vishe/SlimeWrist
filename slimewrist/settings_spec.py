@@ -96,6 +96,10 @@ SPEC: dict[str, dict] = {
         "title": tr("Прогрев для всех трекеров"),
         "pc": tr("Отсчёт 20 минут прогрева и для LSM6DSV, ICM и других. Нужен он только BMI160 и BMI270"),
     },
+    "economy": {
+        "title": tr("Экономия при малом числе кадров"),
+        "pc": tr("Если SteamVR пропускает кадры, панель отключает анимации, пока кадров снова не хватит"),
+    },
     "low_battery": {
         "title": tr("Предупреждать о заряде"),
         "vr_title": tr("Заряд"),
@@ -135,5 +139,10 @@ def fmt(key: str, v) -> str:
     if key == "tilt_deg":
         return f"{int(v):+d}°" if v else "0°"
     if key == "break_h":
-        return tr("{n} ч", n=int(v)) if v else tr("нет")
+        if not v:
+            return tr("нет")
+        m = int(round(float(v) * 60))
+        if m % 60 == 0:
+            return tr("{n} ч", n=m // 60)
+        return tr("{h} ч {m} мин", h=m // 60, m=m % 60) if m >= 60 else tr("{m} мин", m=m)
     return str(v)

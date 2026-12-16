@@ -6,7 +6,7 @@ import os
 import sys
 import time
 
-from . import log, motion, settings_page, wrist_panel
+from . import log, motion, session_watch, settings_page, wrist_panel
 from .config import Config
 from .i18n import tr
 from .model import Model
@@ -35,6 +35,7 @@ class Panel:
     endless = None  # pulses and spins over the finished picture
     press_fx = None  # (box, start, the button before the press): .vr-btn:active
     spin_from = 0.0  # reconnect pressed: its icon turns for 2 s
+    economy = False  # few frames in VR: no in-between frames (``VrLoop._economy``)
     wave: list = []
     next_frame = 0.0
     _pulse_start = 0.0
@@ -100,6 +101,8 @@ class Panel:
         trackers, connected, paused, reset = self.client.snapshot()
         rows, warns = self.model.build(trackers, now, connected=connected)
         self.last_rows, self.last_warns = tuple(rows), tuple(warns)
+        session_watch.FORECAST.update(trackers, now)
+        self._drops().update(rows)
         locked = bool(getattr(self, "vr_locked", False))
         ckey = self._content_key(rows, warns, connected, paused, reset, now, locked)
         # new tracker data redraws at most once a second (temperature changes all the time);
@@ -246,7 +249,7 @@ class Panel:
 
         struct = self._structure()
         self._struct = struct
-        if old is None or old_struct is None or struct == old_struct or not self.urgent:
+        if old is None or old_struct is None or struct == old_struct or not self.urgent or self.economy:
             return
         new, new_split = self.base, self.base_split
         if struct[:3] == old_struct[:3] and new.height == old.height:
@@ -342,12 +345,12 @@ class Panel:
                 self._render_raw(state, now)
         finally:
             motion.MOTION.end()
-        self.tween = motion.MOTION.busy()
+        self.tween = motion.MOTION.busy() and not self.economy
         pulses, spins = list(motion.PULSES), list(motion.SPINS)
         self.wave = list(settings_page.WAVE)
         self.endless = None
-        if self.tween:
-            pulses = []  # pulses wait while something moves: no second drawing per frame
+        if self.tween or self.economy:
+            pulses, spins = [], []  # pulses wait while something moves (and in economy, always)
         if pulses or spins:
             self.endless = motion.Endless(
                 self.base, self._faded(pulses, state, now), pulses, spins, start=self._pulse_start
@@ -372,6 +375,62 @@ class Panel:
             for box in crops:
                 cache[box] = (crops[box], dim.crop(box))
         return lambda box: cache.get(box, (None, None))[1]
+
+    def set_economy(self, on):
+        """Economy: pictures change at once — no transitions, moving values, pulses or press."""
+        self.economy = bool(on)
+        motion.MOTION.enabled = not on
+        if on:
+            self.anim = self.endless = self.press_fx = None
+            self.tween = False
+            self.content_key = None  # draw the finished picture now
+
+    def _drops(self):
+        if "drops" not in self.__dict__:
+            self.drops = session_watch.LinkDrops()
+            self.v2.drops = self.drops  # «Итог сеанса» lists the trackers that lost their link most
+            self.reset_watch = session_watch.ResetReminder()
+            self.pre_game_done = False
+        return self.drops
+
+    def watch_notices(self, now=None):
+        """2.0 reminders about the SlimeVR trackers: charge them before playing (once, when they
+        first come up) and «Давно не было сброса» (``reset_remind`` minutes, off by default)."""
+        from .notices import BATTERY, COLOR, RESET, Notice
+
+        now = time.time() if now is None else now
+        self._drops()
+        rows = list(self.last_rows)
+        live = bool(rows) and bool(getattr(self.client, "connected", True))
+        out = []
+        if live and not self.pre_game_done:
+            self.pre_game_done = True  # at the start only: later, low charge has its own notices
+            low = session_watch.pre_game(rows, int(self.cfg.get("low_battery", 20)))
+            if low:
+                parts = tuple(r.t.body_part for r in rows if any(r.name == n for n, _b in low))[:4]
+                out.append(
+                    Notice(
+                        BATTERY,
+                        tr("Зарядите перед игрой"),
+                        " · ".join(f"{n} {b}%" for n, b in low[:3]),
+                        COLOR[BATTERY],
+                        parts[0] if parts else None,
+                        parts=parts if len(parts) > 1 else (),
+                    )
+                )
+        value = str(self.cfg.get("reset_remind", "off"))
+        minutes = int(value) if value.isdigit() else 0
+        if self.reset_watch.check(minutes, getattr(self.client, "last_reset", 0.0), live, now):
+            out.append(
+                Notice(
+                    RESET,
+                    tr("Давно не было сброса"),
+                    tr("{m} мин · если аватар уплыл, сделайте сброс", m=minutes),
+                    COLOR[RESET],
+                    "ui_refresh",
+                )
+            )
+        return out
 
     def _render_strip(self, state, now, img, band):
         """Draw rows ``band`` of the page and lay them over ``img``; False if the page changed size."""
@@ -493,7 +552,7 @@ class Panel:
             return None
         self.urgent = True
         box = next((b for b, r in (self.regions if regions is None else regions) if r == bid), None)
-        if box is not None and self.base is not None:  # .vr-btn:active — scale(.97), colour .2s
+        if box is not None and self.base is not None and not self.economy:  # .vr-btn:active — scale(.97)
             self.press_fx = (box, time.monotonic(), self.base.crop(tuple(int(v) for v in box)))
         try:
             self.do_command(bid, hide_cb)
@@ -781,6 +840,7 @@ class VrLoop:
                 # press: apply here, or size, shift, tilt and hand change only after a restart
                 self.on_config()
         self._v2(ov)
+        self._economy(now, ov)
         self._draw_if_due(now, ov)
         if hasattr(ov, "update_notifications"):
             ov.update_notifications(getattr(panel, "last_rows", ()))
@@ -802,10 +862,51 @@ class VrLoop:
                         ov.show_notice(notice)
                         if self.cfg.get("buzz", True):
                             self._buzz(ov)
+                self._watch(ov)
         except Exception as e:
             self.errors_v2 = getattr(self, "errors_v2", 0) + 1
             if self.errors_v2 <= 3:
                 self.log(f"Устройства SteamVR: {type(e).__name__}: {e}")
+
+    ECO_ON, ECO_OFF = 0.25, 0.08  # share of frames SteamVR had to drop or reproject
+
+    def _economy(self, now, ov):
+        """Few frames in VR (the game or the PC can't keep up): the panel drops its in-between
+        frames (animations, pulses) until SteamVR has enough again. Checked once a second."""
+        st = self.__dict__.setdefault("_eco", {"at": 0.0, "last": None, "bad": 0, "good": 0})
+        if now - st["at"] < 1.0:
+            return
+        st["at"] = now
+        panel = self.panel
+        if not self.cfg.get("economy", True):
+            if panel.economy:
+                panel.set_economy(False)
+            return
+        stats = ov.frame_stats() if hasattr(ov, "frame_stats") else None
+        if stats is None:
+            return
+        last, st["last"] = st["last"], stats
+        if last is None or stats[0] <= last[0]:
+            return
+        share = max(0, stats[1] - last[1]) / (stats[0] - last[0])
+        st["bad"], st["good"] = (
+            (st["bad"] + 1, 0)
+            if share >= self.ECO_ON
+            else (0, st["good"] + 1 if share <= self.ECO_OFF else 0)
+        )
+        if not panel.economy and st["bad"] >= 3:
+            panel.set_economy(True)
+            self.log(f"VR: мало кадров ({share:.0%} пропущено) — панель без анимаций")
+        elif panel.economy and st["good"] >= 8:
+            panel.set_economy(False)
+            self.log("VR: кадров снова хватает — анимации панели включены")
+
+    def _watch(self, ov):
+        """2.0: reminders about the SlimeVR trackers themselves (``session_watch``)."""
+        for notice in self.panel.watch_notices():
+            if self.cfg.get("notify", True) and self.panel.page != "sleep":
+                ov.show_notice(notice)
+                self.panel.v2._log("info", notice.title, notice.detail, time.time())
 
     def _buzz(self, ov):
         """2.0: a short vibration of the controller wearing the panel (best effort: the old

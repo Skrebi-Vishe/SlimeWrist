@@ -93,6 +93,7 @@ def settings_rows(cfg, tab):
             spec_row("seg", "order"),
             spec_row("step", "low_battery"),
             spec_row("toggle", "warmup_all"),
+            spec_row("toggle", "economy"),
             (
                 "toggle",
                 "notify",
@@ -198,6 +199,18 @@ def settings_rows(cfg, tab):
     if tab == 5:
         return [
             ("step", "break_h", tr("Перерыв через"), tr("Напомнит снять шлем уведомлением в VR"), None),
+            (
+                "seg",
+                "reset_remind",
+                tr("Напоминать о сбросе"),
+                tr("Если долго не было сброса — уведомление в VR"),
+                [
+                    ("off", tr("Нет")),
+                    ("20", tr("{m} мин", m=20)),
+                    ("40", tr("{m} мин", m=40)),
+                    ("60", tr("{n} ч", n=1)),
+                ],
+            ),
             (
                 "seg",
                 "wake_hmd",

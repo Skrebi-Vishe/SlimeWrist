@@ -22,6 +22,7 @@ from .. import theme
 from ..i18n import tk, tr, trn
 from ..looks import PC_KIND, Look, advice, minutes_up
 from ..model import MIN_WARMUP
+from ..steamvr_devices import fmt_left
 from .common import KeyFocus, draw_icon, drop_focus, elide, focus_ring, font, qcolor, screen_ratio, ui_pixmap
 from .style import (
     CARD,
@@ -624,7 +625,7 @@ class DetailPanel(Panel):
         body.addWidget(self.head)
         grid = QGridLayout()
         grid.setSpacing(s)
-        self.facts = [Fact(t) for t in (tr("Температура"), tr("Заряд"), tr("На связи"), tr("Порог заряда"))]
+        self.facts = [Fact(t) for t in (tr("Температура"), tr("Заряд"), tr("На связи"), tr("Хватит ещё"))]
         for i, f in enumerate(self.facts):
             grid.addWidget(f, i // 2, i % 2)
         body.addLayout(grid)
@@ -650,7 +651,9 @@ class DetailPanel(Panel):
         self.facts[1].set_value(pct_text(look.bat), RED if look.low_bat else INK)
         seen = getattr(look.row, "observed_seconds", 0)
         self.facts[2].set_value("—" if look.kind == "off" else tr("{m} мин", m=max(1, int(seen // 60))))
-        self.facts[3].set_value(pct_text(low))
+        # 2.0: how long the charge lasts, from how fast it drops (needs a few minutes of data)
+        left = getattr(look, "left", None)
+        self.facts[3].set_value(fmt_left(left) if left else "—", RED if left and left < 30 else INK)
         self.advice.setText(advice(look))
         self._fit_advice()
         self.chart.set_data(getattr(look.row, "history", ()), look.color)
@@ -870,6 +873,7 @@ class Overview(QWidget):
         self._info(link, looks, live, now)
 
         # empty state or data
+        self.subtitle.setToolTip("")
         for b in self.commands.values():  # SlimeVR's resets mean nothing to a SteamVR kit
             b.setVisible(not kit_mode)
         if kit_mode:
@@ -882,10 +886,11 @@ class Overview(QWidget):
                     "{ok} из {n} трекеров на связи · {kit} · {text}",
                     "{ok} из {n} трекеров на связи · {kit} · {text}",
                     ok=ok,
-                    kit=kit["label"],
+                    kit=tr("{kit} · бета", kit=kit["label"]),
                     text=text,
                 )
             )
+            self.subtitle.setToolTip(kit.get("beta", ""))
             self._info("ok", [], True, now)
             self.empty.setVisible(False)
             self.body.setVisible(True)
@@ -900,7 +905,9 @@ class Overview(QWidget):
                 RED if low_n else INK,
             )
             self._apply_size(w, False)
-            self.trackers.update_view([], 0, "tiles", size, False, sections, kit["label"])
+            self.trackers.update_view(
+                [], 0, "tiles", size, False, sections, tr("{kit} · бета", kit=kit["label"])
+            )
             return
         self.empty.setVisible(not live)
         self.body.setVisible(live)

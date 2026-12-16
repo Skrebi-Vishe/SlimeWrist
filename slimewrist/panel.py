@@ -44,11 +44,19 @@ COL = {
 }
 
 _FONT_CACHE: dict = {}
+# The design's fonts, shipped with the app (assets/fonts, SIL OFL): Inter for text, JetBrains Mono
+# for numbers; Windows fonts after them only in case the files are missing
 _FONT_FILES = {
-    "regular": ["segoeui.ttf", "arial.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"],
-    "numeric": ["consola.ttf", "DejaVuSansMono.ttf", "LiberationMono-Regular.ttf"],
-    "semibold": ["seguisb.ttf", "segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"],
-    "bold": ["segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"],
+    "regular": [
+        "Inter-Regular.otf",
+        "segoeui.ttf",
+        "arial.ttf",
+        "DejaVuSans.ttf",
+        "LiberationSans-Regular.ttf",
+    ],
+    "numeric": ["JetBrainsMono-Bold.ttf", "consola.ttf", "DejaVuSansMono.ttf", "LiberationMono-Regular.ttf"],
+    "semibold": ["Inter-SemiBold.otf", "seguisb.ttf", "segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"],
+    "bold": ["Inter-Bold.otf", "segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"],
 }
 # Japanese and Chinese: Segoe UI has no such letters, so their Windows UI fonts are used whole
 # (Noto CJK where there is no Windows, for checks)
@@ -65,6 +73,7 @@ _CJK_FILES = {
     },
 }
 _FONT_DIRS = [
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "fonts"),
     os.path.join(os.environ.get("WINDIR", "C:\\Windows"), "Fonts"),
     "/usr/share/fonts/truetype/dejavu",
     "/usr/share/fonts/truetype/liberation",
@@ -230,11 +239,12 @@ class Canvas:
 
     def text(self, xy, s, f, fill, anchor="la"):
         x, y = xy[0] * K, xy[1] * K
+        s = _safe(s, f)
         bb = ImageDraw.Draw(self.img).textbbox((x, y), s, font=f, anchor=anchor)
         self._draw(bb, lambda d, ox, oy: d.text((x - ox, y - oy), s, font=f, fill=fill, anchor=anchor))
 
     def tlen(self, s, f):
-        return ImageDraw.Draw(self.img).textlength(s, font=f) / K
+        return ImageDraw.Draw(self.img).textlength(_safe(s, f), font=f) / K
 
     def fit(self, s, f, maxw):
         if self.tlen(s, f) <= maxw:
@@ -266,6 +276,13 @@ class Canvas:
 
     def final(self):
         return self.img.resize((self.w, self.h), Image.Resampling.LANCZOS)
+
+
+def _safe(s, f):
+    """JetBrains Mono has no thin spaces (``\u2009``, ``\u202f``): a plain no-break space there."""
+    if ("\u202f" in s or "\u2009" in s) and "JetBrainsMono" in str(getattr(f, "path", "")):
+        return s.replace("\u202f", "\u00a0").replace("\u2009", "\u00a0")
+    return s
 
 
 class _BandImage:
@@ -325,11 +342,12 @@ class BandCanvas(Canvas):
         x, y = xy[0] * K, xy[1] * K
         if y < (self.y0 - 80) * K or y > (self.y1 + 80) * K:
             return  # far from the strip
+        s = _safe(s, f)
         bb = ImageDraw.Draw(self._scratch).textbbox((x, y), s, font=f, anchor=anchor)
         self._draw(bb, lambda d, ox, oy: d.text((x - ox, y - oy), s, font=f, fill=fill, anchor=anchor))
 
     def tlen(self, s, f):
-        return ImageDraw.Draw(self._scratch).textlength(s, font=f) / K
+        return ImageDraw.Draw(self._scratch).textlength(_safe(s, f), font=f) / K
 
     def glow(self, box, r, color, blur):
         if box[3] + blur * 2 < self.y0 or box[1] - blur * 2 > self.y1:

@@ -151,16 +151,18 @@ class V2:
             trackers = self.devices.kit_trackers()
             if name and trackers:
                 label = KITS[name]
+                beta = tr("{kit} · бета", kit=label)  # no hardware to test them on: a beta
                 order = list(ROLES)
                 trackers = sorted(trackers, key=lambda d: order.index(d.role) if d.role in order else 99)
                 items = [_dev_item(d, label) for d in trackers]
-                sections.append((tr("Трекеры · {kit} · из SteamVR", kit=label), items))
+                sections.append((tr("Трекеры · {kit} · из SteamVR", kit=beta), items))
                 ok = sum(1 for d in trackers if d.valid)
                 kit = {
                     "name": name,
                     "label": label,
                     "status": self._kit_status(name),
-                    "line": f"{ok}/{len(trackers)} · {label}",
+                    "line": f"{ok}/{len(trackers)} · {beta}",
+                    "beta": tr("Бета: поддержка {kit} пока тестовая и может работать неточно", kit=label),
                 }
                 for d, it in zip(trackers, items, strict=True):
                     if not d.valid:
@@ -237,7 +239,7 @@ class V2:
                 left or tr("низкий заряд"),
                 now,
             )
-        hours = int(self.cfg.get("break_h", 2) or 0)
+        hours = float(self.cfg.get("break_h", 2) or 0)
         if hours and self.session_start:
             if self._break_at is None:
                 self._break_at = self.session_start + hours * 3600
@@ -274,7 +276,12 @@ class V2:
             for d in self.devices.headset_and_controllers()
             if d.battery is not None and d.battery <= 35
         ]
-        issues = [(tone, title) for _t, tone, title, _s in self.history if tone == "bad"][-3:]
+        drops = getattr(self, "drops", None)
+        lost = [
+            ("bad", tr("{name} · обрывов связи: {n}", name=n, n=c))
+            for n, c in (drops.worst() if drops else [])
+        ]
+        issues = (lost + [(tone, title) for _t, tone, title, _s in self.history if tone == "bad"][-3:])[:3]
         return minutes, charge, issues
 
     def end_session(self):

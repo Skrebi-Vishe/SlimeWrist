@@ -108,6 +108,12 @@ def collect_alerts(rows, warns, low: int, live: bool = True) -> list[tuple[str, 
     return out
 
 
+def short_left(minutes) -> str:
+    """«2 ч» or «40 мин»: how long a charge lasts, short enough for a label."""
+    m = int(minutes)
+    return tr("{n} ч", n=round(m / 60)) if m >= 90 else tr("{m} мин", m=m)
+
+
 def off_strip(cv, y0, y1) -> bool:
     """True when ``cv`` draws only a strip (``BandCanvas``) and rows y0..y1 are outside it."""
     return isinstance(cv, BandCanvas) and (y1 < cv.y0 or y0 > cv.y1)
@@ -368,10 +374,12 @@ def _detail(cv, lk, y, notch_x, extra=0):
     )
     cv.text((tx, cy + 13), cv.fit(lk.state, font(15), x1 - 24 - values_w - tx), font(15), color, anchor="lm")
     bat_x = x1 - 24
-    temp_x = bat_x - 24 - max(cv.tlen(tr("Заряд"), font(13)), cv.tlen(lk.bat_short(), font(21, "numeric")))
+    left = getattr(lk, "left", None)  # 2.0: how long the charge lasts, once its rate is known
+    bat_title = tr("Заряд · ~{left}", left=short_left(left)) if left else tr("Заряд")
+    temp_x = bat_x - 24 - max(cv.tlen(bat_title, font(13)), cv.tlen(lk.bat_short(), font(21, "numeric")))
     for x, title, value, ink in (
         (temp_x, tr("Температура"), lk.temp_short(), COL["ink"]),
-        (bat_x, tr("Заряд"), lk.bat_short(), rgb(lk.bat_color())),
+        (bat_x, bat_title, lk.bat_short(), rgb(lk.bat_color())),
     ):
         cv.text((x, cy - 12), title, font(13), COL["muted"], anchor="rm")
         cv.text((x, cy + 12), value, font(21, "numeric"), ink, anchor="rm")
@@ -593,6 +601,8 @@ def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, 
             y += GAP + _alert(cv, y + GAP, text, tone, more, locked, regions, hover)
         text, tone = kit["status"]
         y += GAP + _alert(cv, y + GAP, text, tone, "", True, [], hover)
+        if kit.get("beta"):  # Vive, Tundra, PICO: untested on real hardware, said plainly
+            y += GAP + _alert(cv, y + GAP, kit["beta"], "calm", "", True, [], hover)
         return y
     alerts = list(ui.get("extra_alerts", [])) + collect_alerts([lk.row for lk in looks], warns, low, live)
     counting, left = countdown(reset, now, ui.get("reset"))

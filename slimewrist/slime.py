@@ -50,6 +50,7 @@ class SlimeClient(threading.Thread):
         self.connected = False
         self.paused = None  # True/False when known
         self.reset = None  # (type, countdown_end) while a reset countdown runs
+        self.last_reset = 0.0  # when the last reset (any: from here, SlimeVR or a gesture) finished
         self.last_error = ""
         self.last_data_at = 0.0
         self._last_stale_reconnect = 0.0
@@ -151,6 +152,8 @@ class SlimeClient(threading.Thread):
                         self.reset = (m.resetType, time.time() + left)
                     else:
                         self.reset = None
+                        if m.status == S.ResetStatus.FINISHED:
+                            self.last_reset = time.time()
                 changed = True
             elif h.messageType == S.RpcMessage.TrackingPauseStateResponse:
                 with self.lock:

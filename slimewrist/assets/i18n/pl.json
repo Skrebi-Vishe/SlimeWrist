@@ -641,5 +641,17 @@
  "Прогрев для всех трекеров": "Rozgrzewanie dla wszystkich trackerów",
  "Отсчёт 20 минут прогрева и для LSM6DSV, ICM и других. Нужен он только BMI160 и BMI270": "Odliczanie 20 minut rozgrzewania także dla LSM6DSV, ICM i innych. Potrzebują go tylko BMI160 i BMI270",
  "сразу после включения; BMI160 и BMI270 потом ещё минимум 20 минут прогреваются, остальные датчики готовы сразу.": "zaraz po włączeniu; potem BMI160 i BMI270 rozgrzewają się co najmniej 20 minut, pozostałe czujniki są gotowe od razu.",
- "Для VR-панели и окна на ПК · меняется после перезапуска": "Dla panelu VR i okna na PC · po ponownym uruchomieniu"
+ "Для VR-панели и окна на ПК · меняется после перезапуска": "Dla panelu VR i okna na PC · po ponownym uruchomieniu",
+ "{h} ч {m} мин": "{h} godz. {m} min",
+ "{kit} · бета": "{kit} · beta",
+ "{m} мин · если аватар уплыл, сделайте сброс": "{m} min · jeśli awatar odpłynął, zresetuj",
+ "{name} · обрывов связи: {n}": "{name} · utrata połączenia: {n}",
+ "Бета: поддержка {kit} пока тестовая и может работать неточно": "Beta: obsługa {kit} jest jeszcze testowa i może działać niedokładnie",
+ "Давно не было сброса": "Dawno nie było resetu",
+ "Если SteamVR пропускает кадры, панель отключает анимации, пока кадров снова не хватит": "Gdy SteamVR gubi klatki, panel wyłącza animacje, aż klatek znów wystarczy",
+ "Если долго не было сброса — уведомление в VR": "Powiadomienie w VR, gdy długo nie było resetu",
+ "Заряд · ~{left}": "Bateria · ~{left}",
+ "Зарядите перед игрой": "Naładuj przed grą",
+ "Напоминать о сбросе": "Przypominaj o resecie",
+ "Экономия при малом числе кадров": "Oszczędzanie przy niskiej liczbie klatek"
 }
