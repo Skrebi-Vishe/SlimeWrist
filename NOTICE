@@ -12,4 +12,5 @@ as made by someone else. A modified version can say, for example:
 Third-party parts:
 - SlimeVR body and reset icons — SlimeVR, MIT (slimewrist/icons/LICENSE-SlimeVR-MIT.txt)
 - Lucide interface icons — ISC (slimewrist/icons/UI_ICONS.md)
+- Inter and JetBrains Mono fonts — SIL Open Font License 1.1 (slimewrist/assets/fonts/)
 - SolarXR protocol code (slimewrist/solarxr.py) — generated from SolarXR-Protocol
