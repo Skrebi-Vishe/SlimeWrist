@@ -3,7 +3,7 @@
 """2.0: charge forecast, link drops, the reset reminder, charge before playing, own break time."""
 
 import unittest
-from types import SimpleNamespace as NS
+from types import SimpleNamespace
 
 from slimewrist import session_watch as W
 from slimewrist.settings_page import typed
@@ -11,11 +11,11 @@ from slimewrist.settings_spec import fmt
 
 
 def tracker(key, battery):
-    return NS(key=key, battery=battery)
+    return SimpleNamespace(key=key, battery=battery)
 
 
 def row(name, state="готов", battery=50, key=None):
-    return NS(name=name, state=state, t=NS(key=key or name, battery=battery, body_part=0))
+    return SimpleNamespace(name=name, state=state, t=SimpleNamespace(key=key or name, battery=battery, body_part=0))
 
 
 class TestSessionWatch(unittest.TestCase):
