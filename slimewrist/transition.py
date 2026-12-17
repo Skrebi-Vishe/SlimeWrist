@@ -271,5 +271,7 @@ class Transition:
             im = img.resize((tw, th), Image.Resampling.BILINEAR) if (tw, th) != img.size else img.copy()
             if op < 1:
                 im.putalpha(im.getchannel("A").point(lambda v, op=op: int(v * op)))
-            out.alpha_composite(im, ((w - tw) // 2, round((h - th) / 2 + dy)))
+            # bottom-aligned: the panel keeps its bottom edge in VR, so the pill is born where it
+            # will stay (centred, it showed up mid-panel and then jumped down to the bottom)
+            out.alpha_composite(im, ((w - tw) // 2, round(h - th - (img.height - th) / 2 + dy)))
         return out
