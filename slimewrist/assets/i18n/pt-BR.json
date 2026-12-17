@@ -646,5 +646,6 @@
  "Заряд · ~{left}": "Bateria · ~{left}",
  "Зарядите перед игрой": "Carregue antes de jogar",
  "Напоминать о сбросе": "Lembrar do reset",
- "Экономия при малом числе кадров": "Economia com poucos FPS"
+ "Экономия при малом числе кадров": "Economia com poucos FPS",
+ "Свернуть": "Recolher"
 }

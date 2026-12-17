@@ -144,21 +144,18 @@ def draw_header(cv, looks, live, paused, cfg, ui, now, hover, flash, locked, reg
     online = sum(lk.kind != "off" for lk in looks) if live else 0
     col = _clock_column(cv, x0, mid, looks, live, paused, cfg, ui, now, ready, online)
 
-    icons_x = x1 - 12 - (2 * ICON_BTN + 4)
-    div2 = icons_x - 12
-    toggle_x = div2 - 12 - 56
+    # The header only shows: the buttons (open, reconnect, lock, hide, settings) live in the row at
+    # the panel's bottom, which never moves — the panel keeps its bottom edge as it grows or shrinks.
+    global LAST_EXPAND
     expandable = n and live and cfg.get("vr_panel", "collapsed") != "expanded" and not ui.get("active")
+    LAST_EXPAND = (bool(expandable), bool(open_))
     strip_x0 = x0 + col + 13
-    strip_x1 = (toggle_x - 12) if expandable else (div2 - 12)
-    cv.line([(div2, mid - 32), (div2, mid + 32)], (255, 255, 255, 31), 1)
+    strip_x1 = x1 - 14
     LAST_STRIP = (int(strip_x0), int(y0 + 2), int(strip_x1), int(y0 + HEADER_H - 2))
     if not ui.get("_nostrip"):  # a transition draws the pillars and the title itself
         _tracker_strip(
             cv, looks, live, ui, locked, regions, open_, strip_x0, strip_x1, y0, mid, ready, online
         )
-    if expandable:
-        _expand_button(cv, toggle_x, mid, open_, hover, locked, regions)
-    _header_controls(cv, icons_x, mid, ui, hover, flash, locked, regions)
     return strip_x0, strip_x1
 
 
@@ -240,31 +237,50 @@ def _tracker_strip(cv, looks, live, ui, locked, regions, open_, strip_x0, strip_
                 )
 
 
-def _expand_button(cv, toggle_x, mid, open_, hover, locked, regions):
-    """The round arrow that opens and closes the grid of all trackers."""
-    box = (toggle_x, mid - 28, toggle_x + 56, mid + 28)
+LAST_EXPAND = (False, False)  # (the grid can open, it is open) — set by the header, used by the bottom row
+CONTROL_H = 8 + ICON_BTN + 8  # the row of controls at the bottom
+
+
+def _expand_button(cv, x, y, w, open_, hover, flash, locked, regions):
+    """«Все трекеры ⌄» / «Свернуть ⌃»: opens and closes the grid of all trackers."""
+    box = (x, y, x + w, y + ICON_BTN)
     bg = with_alpha(rgb(theme.ACCENT), 51) if open_ else (255, 255, 255, 15)
     if hover == "expand" and not locked:
         bg = with_alpha(rgb(theme.ACCENT), 70) if open_ else (255, 255, 255, 30)
-    cv.rr(box, 28, fill=bg, outline=(255, 255, 255, 36))
-    paste_ui(
-        cv,
-        "chevron_up" if open_ else "chevron_down",
-        toggle_x + 28,
-        mid,
-        24,
-        COL["faint"] if locked else COL["ink"],
-    )
+    if flash == "expand" and not locked:
+        bg = COL["pressed"]
+    cv.rr(box, ICON_BTN / 2, fill=bg, outline=(255, 255, 255, 36))
+    ink = COL["faint"] if locked else (rgb(theme.ACCENT) if open_ else COL["ink"])
+    f = font(16, "semibold")
+    label = tr("Свернуть") if open_ else tr("Все трекеры")
+    tw = cv.tlen(label, f)
+    gx = x + (w - (tw + 8 + 22)) / 2
+    cv.text((gx, y + ICON_BTN / 2), label, f, ink, anchor="lm")
+    paste_ui(cv, "chevron_up" if open_ else "chevron_down", gx + tw + 8 + 11, y + ICON_BTN / 2, 22, ink)
     if not locked:
         regions.append((tuple(int(v) for v in box), "expand"))
 
 
-def _header_controls(cv, icons_x, mid, ui, hover, flash, locked, regions):
-    """Reconnect, lock, hide and settings in a 2×2 block."""
-    controls = (("reconnect", 0, 0), ("lock", 1, 0), ("hide", 0, 1), ("settings", 1, 1))
-    for bid, col, line_ in controls:
-        bx = icons_x + col * (ICON_BTN + 4)
-        by = mid - ICON_BTN - 2 + line_ * (ICON_BTN + 4)
+def control_row(cv, y, ui, hover, flash, locked, regions):
+    """The panel's controls in one row at its very bottom: open/close the grid on the left;
+    reconnect, lock, hide and settings on the right. The bottom edge stays in place in VR, so
+    a button pressed here is still under the ray when the panel changes size."""
+    x0, x1 = PAD, W - PAD
+    panel_card(cv, (x0, y, x1, y + CONTROL_H), radius=24)
+    by = y + 8
+    icons_w = 4 * ICON_BTN + 3 * 6
+    icons_x = x1 - 8 - icons_w
+    expandable, open_ = LAST_EXPAND
+    if expandable:
+        _expand_button(cv, x0 + 8, by, icons_x - 14 - (x0 + 8), open_, hover, flash, locked, regions)
+    _header_controls(cv, icons_x, by, ui, hover, flash, locked, regions)
+
+
+def _header_controls(cv, icons_x, top, ui, hover, flash, locked, regions):
+    """Reconnect, lock, hide and settings in a row."""
+    for col, bid in enumerate(("reconnect", "lock", "hide", "settings")):
+        bx = icons_x + col * (ICON_BTN + 6)
+        by = top
         box = (bx, by, bx + ICON_BTN, by + ICON_BTN)
         cx, cy = bx + ICON_BTN / 2, by + ICON_BTN / 2
         dim = locked and bid != "lock"
@@ -612,7 +628,8 @@ def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, 
         y += GAP + _alert(cv, y + GAP, text, tone, "", True, [], hover)
         if kit.get("beta"):  # Vive, Tundra, PICO: untested on real hardware, said plainly
             y += GAP + _alert(cv, y + GAP, kit["beta"], "calm", "", True, [], hover)
-        return y
+        control_row(cv, y + GAP, ui, hover, flash, locked, regions)
+        return y + GAP + CONTROL_H
     alerts = list(ui.get("extra_alerts", [])) + collect_alerts([lk.row for lk in looks], warns, low, live)
     counting, left = countdown(reset, now, ui.get("reset"))
     jobs = {
@@ -643,7 +660,8 @@ def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, 
     y += GAP + _actions(
         cv, y + GAP, bool(live and online and not locked), paused, counting, left, hover, flash, regions
     )
-    return y
+    control_row(cv, y + GAP, ui, hover, flash, locked, regions)
+    return y + GAP + CONTROL_H
 
 
 LAST_BOTTOM = 0  # set by bottom(): top of the alert line and buttons of the last drawn page

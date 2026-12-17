@@ -646,5 +646,6 @@
  "Заряд · ~{left}": "Akku · ~{left}",
  "Зарядите перед игрой": "Vor dem Spielen laden",
  "Напоминать о сбросе": "An Reset erinnern",
- "Экономия при малом числе кадров": "Sparen bei niedriger Bildrate"
+ "Экономия при малом числе кадров": "Sparen bei niedriger Bildrate",
+ "Свернуть": "Einklappen"
 }
