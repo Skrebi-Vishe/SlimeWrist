@@ -987,7 +987,7 @@ def _cell(cv, item, cx0, cy0, cell_w, cell_h, on, regions, rid, locked, ghost=Fa
 
 
 CELL_H = 10 + 56 + 6 + 20 + 4 + 18 + 8  # a tracker's tile (compact)
-PILL_H = 52  # a SteamVR device in one thin line: icon, name, charge
+PILL_H = 56  # a SteamVR device in one line, in the trackers' columns: ring and icon, name over value
 
 
 def grid_sections_height(n_looks, sections):
@@ -997,8 +997,8 @@ def grid_sections_height(n_looks, sections):
     h = 12 + lines * cell_h + max(0, lines - 1) * 4 + 12 if n_looks else 6
     for _label, items in sections:
         if items:
-            n = (len(items) + 2) // 3
-            h += SECTION_H + n * PILL_H + (n - 1) * 6 + 10
+            n = (len(items) + cols - 1) // cols
+            h += SECTION_H + n * PILL_H + (n - 1) * 4 + 8
     return h
 
 
@@ -1037,33 +1037,49 @@ def _grid2(cv, looks, y, picked, dev_picked, sections, locked, regions, ghost=Fa
             cv.line([(x0 + 24, yy + 8), (x1 - 24, yy + 8)], (255, 255, 255, 18), 1)
         cv.text((x0 + 24, yy + 8 + 14), label, font(13, "semibold"), COL["muted"], anchor="lm")
         yy += SECTION_H
-        pw = (x1 - x0 - 24 - 2 * 8) / 3
-        for i, it in enumerate(items):
-            px0 = x0 + 12 + (i % 3) * (pw + 8)
-            py0 = yy + (i // 3) * (PILL_H + 6)
-            _dev_pill(cv, it, px0, py0, pw, dev_picked == it.id, regions, f"dev:{it.id}", locked)
-        n = (len(items) + 2) // 3
-        yy += n * PILL_H + (n - 1) * 6 + 10
+        for i, it in enumerate(items):  # in the same columns as the trackers above
+            px0 = x0 + 12 + (i % cols) * (cell_w + 4)
+            py0 = yy + (i // cols) * (PILL_H + 4)
+            _dev_pill(cv, it, px0, py0, cell_w, dev_picked == it.id, regions, f"dev:{it.id}", locked)
+        n = (len(items) + cols - 1) // cols
+        yy += n * PILL_H + (n - 1) * 4 + 8
     return h
 
 
 def _dev_pill(cv, it, x, y, w, on, regions, rid, locked):
-    """A headset or controller in one line: its icon, short name and charge (that is all it has)."""
+    """A headset or controller in one tracker column: a small charge ring with its icon, and next
+    to it the name over the value — the same parts and colours as a tracker tile, laid out flat."""
     if off_strip(cv, y, y + PILL_H):
         return
     box = (x, y, x + w, y + PILL_H)
-    fill = (255, 255, 255, 22) if on else (255, 255, 255, 9)
-    cv.rr(box, PILL_H / 2, fill=fill, outline=(255, 255, 255, 20))
-    cy = y + PILL_H / 2
+    if on:
+        cv.rr(box, 16, fill=(255, 255, 255, 15))  # as a picked tile
+    r = 19
+    fn, fv = font(15, "semibold"), font(14, "numeric")
+    text_w = min(w - 2 * r - 22, max(cv.tlen(it.short_name, fn), cv.tlen(it.value, fv)))
+    gx = x + (w - (2 * r + 10 + text_w)) / 2  # centred in its column, as the tracker tiles above
+    cx, cy = gx + r, y + PILL_H / 2
     color = rgb(it.color)
-    cv.circle(x + 26, cy, 17, outline=(255, 255, 255, 26), width=3)
+    cv.circle(cx, cy, r, outline=(255, 255, 255, 26), width=3)
     if it.p:
-        cv.arc(x + 26, cy, 17, -90, -90 + 360 * min(1.0, it.p), color, 3)
-    _badge(cv, x + 26, cy, 13, it, 16)
-    f, fv = font(15, "semibold"), font(14, "numeric")
-    vw = cv.tlen(it.value, fv)
-    cv.text((x + 52, cy), cv.fit(it.short_name, f, w - 52 - vw - 20), f, COL["ink"], anchor="lm")
-    cv.text((x + w - 16, cy), it.value, fv, rgb(it.value_color), anchor="rm")
+        cv.arc(cx, cy, r, -90, -90 + 360 * min(1.0, it.p), color, 3)
+    _badge(cv, cx, cy, 15, it, 18)
+    tx = cx + r + 10
+    tw = x + w - 6 - tx
+    cv.text(
+        (tx, cy - 10),
+        cv.fit(it.short_name, font(15, "semibold"), tw),
+        font(15, "semibold"),
+        COL["ink"],
+        anchor="lm",
+    )
+    cv.text(
+        (tx, cy + 11),
+        cv.fit(it.value, font(14, "numeric"), tw),
+        font(14, "numeric"),
+        rgb(it.value_color),
+        anchor="lm",
+    )
     if not locked:
         regions.append(((int(x), int(y), int(x + w), int(y + PILL_H)), rid))
 
