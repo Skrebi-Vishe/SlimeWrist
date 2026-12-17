@@ -980,6 +980,11 @@ class VrLoop:
         panel = self.panel
         if panel.flash and time.time() > panel.flash_until:
             panel.flash = None
+        if getattr(panel, "anim", None) is not None:
+            # the layout is moving (opening the grid, a page change): buttons slide under the ray,
+            # so the highlight would jump and blink — it waits until the picture settles
+            ov.set_highlight(None, None)
+            return
         hov = panel.hit(ov.hover_xy(), regions=getattr(ov, "presented_regions", None))
         if hov and hov != self.last_hover:
             ov.tick()

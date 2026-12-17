@@ -539,10 +539,11 @@ def corner_handle_image(lit: bool) -> Image.Image:
     s = 4
     n = CORNER_IMG * s
     c = 60 * s  # the panel's corner circle centre in the picture
-    gap, tail = 7, 46  # px out from the panel's edge; px along each straight edge
+    gap, tail = 6, 40  # px out from the panel's edge; px along each straight edge
     r = (40 + gap) * s
     acc = (113, 200, 242)
-    line_w, line_a, glow_w, glow_a, blur = (4.5, 255, 12, 200, 7) if lit else (3.0, 200, 8, 90, 5)
+    # crisp, like the panel's own accent outlines; only the lit state gets a small tight glow
+    line_w, line_a, glow_w, glow_a, blur = (4.0, 255, 6, 110, 2.5) if lit else (3.0, 175, 0, 0, 0)
 
     # the path: up the right edge, round the corner, along the bottom edge (points, 0..1 along)
     pts = []
@@ -562,15 +563,18 @@ def corner_handle_image(lit: bool) -> Image.Image:
         wpx = width * s
         for i in range(total):
             u = i / total
-            fade = min(1.0, u / 0.28, (1 - u) / 0.28)  # the ends fade into the panel's edge
+            fade = min(1.0, u / 0.18, (1 - u) / 0.18)  # the ends fade into the panel's edge
             a = int(alpha * fade * fade * (3 - 2 * fade) if fade < 1 else alpha)
             (x0, y0), (x1, y1) = pts[i], pts[i + 1]
             d.line([(x0, y0), (x1, y1)], fill=acc + (a,), width=max(1, int(wpx)))
             d.ellipse((x1 - wpx / 2, y1 - wpx / 2, x1 + wpx / 2, y1 + wpx / 2), fill=acc + (a,))
         return lay
 
-    img = stroke(glow_w, glow_a).filter(ImageFilter.GaussianBlur(blur * s))
-    img.alpha_composite(stroke(line_w, line_a))
+    if glow_w:
+        img = stroke(glow_w, glow_a).filter(ImageFilter.GaussianBlur(blur * s))
+        img.alpha_composite(stroke(line_w, line_a))
+    else:
+        img = stroke(line_w, line_a)
     return img.resize((CORNER_IMG * 2, CORNER_IMG * 2), Image.Resampling.LANCZOS)
 
 
