@@ -335,11 +335,7 @@ def render_settings(cfg, hover=None, flash=None, now=None, tab=0, state=((), Tru
             y += ROW_H
         foot = top + 12 + 56 + 4 + MAX_ROWS * ROW_H + extra  # «Готово» stays at the bottom
         cv.line([(gx0, foot), (gx1, foot)], (255, 255, 255, 18), 1)
-        w = cv.tlen(tr("Готово"), font(16, "bold")) + 56
-        _big_button(
-            cv, (gx1 - w, foot + 8, gx1, foot + 60), tr("Готово"), True, hover, flash, regions, "back", live
-        )
-        _lang_button(cv, cfg, (gx0, foot + 8), hover, flash, regions, live)
+        _lang_button(cv, cfg, (gx0, foot + 8), hover, flash, regions, live)  # «← Назад» is below
 
     return _page(cfg, now, hover, flash, state, card_h, draw)
 
@@ -395,9 +391,10 @@ def render_lang(cfg, hover=None, flash=None, now=None, state=((), True, False, F
     codes = ["auto", *LANGS]
     cols, ph, gap = 3, 52, 8
     rows_n = (len(codes) + 1 + cols - 1) // cols  # the first one is twice as wide
-    card_h = 18 + 28 + 6 + 20 + 14 + rows_n * (ph + gap) - gap + 16 + 8 + 52 + 12
     value = cfg.get("lang", "auto")
     value = value if value in codes else "auto"
+    need = value != getattr(cfg, "_lang_started", value)
+    card_h = 18 + 28 + 6 + 20 + 14 + rows_n * (ph + gap) - gap + 16 + ((8 + 52 + 12) if need else 0)
     need_restart = chosen_lang(value) != lang()
 
     def draw(cv, top, regions, live, extra=0):
@@ -447,9 +444,7 @@ def render_lang(cfg, hover=None, flash=None, now=None, state=((), True, False, F
             if live:
                 regions.append((tuple(int(v) for v in box), rid))
         foot = top + card_h + extra - 12 - 52
-        w = cv.tlen(tr("Готово"), font(16, "bold")) + 56
-        done = (gx1 - w, foot, gx1, foot + 52)
-        _big_button(cv, done, tr("Готово"), not need_restart, hover, flash, regions, "lang_done", live)
+        done = (gx1 + 10, foot, gx1, foot + 52)  # «Перезапустить» sits at the right edge
         if need_restart:
             w2 = cv.tlen(tr("Перезапустить"), font(16, "bold")) + 56
             _big_button(
@@ -533,14 +528,10 @@ def render_move(cfg, hover=None, flash=None, now=None, state=((), True, False, F
             cv.text((x0 + 22 + 32 + 14, cy), text, font(16, "semibold"), COL["ink"], anchor="lm")
             y += 32 + 12
         y += extra  # the buttons stay at the bottom of a taller card
-        half = (x1 - x0 - 22 - 18 - 10) / 2
         bx = x0 + 22
         _big_button(
-            cv, (bx, y, bx + half, y + 56), tr("Готово"), True, hover, flash, regions, "move_done", live
-        )
-        _big_button(
             cv,
-            (bx + half + 10, y, x1 - 18, y + 56),
+            (bx, y, x1 - 18, y + 56),
             tr("Сбросить"),
             False,
             hover,
@@ -665,10 +656,9 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
                 regions.append((tuple(int(t) for t in box), rid))
             bx += w + 3
         by = ry + 54 + 12 + extra  # the buttons stay at the bottom of a taller card
-        half = (ix1 - ix0 - 10) / 2
         _big_button(
             cv,
-            (ix0, by, ix0 + half, by + 56),
+            (ix0, by, ix1, by + 56),
             tr("Показать пример"),
             False,
             hover,
@@ -677,17 +667,7 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
             "notify_test",
             live,
         )
-        _big_button(
-            cv,
-            (ix0 + half + 10, by, ix1, by + 56),
-            tr("Готово"),
-            True,
-            hover,
-            flash,
-            regions,
-            "notify_done",
-            live,
-        )
+
 
     return _page(cfg, now, hover, flash, state, card_h, draw)
 
@@ -773,7 +753,7 @@ def render_history(cfg, hover=None, flash=None, now=None, state=((), True, False
     ][-6:][::-1]
     if not HISTORY:
         HISTORY = [("", "ok", tr("Пока тихо"), tr("уведомлений за сеанс не было"))]
-    card_h = 18 + 28 + 10 + len(HISTORY) * ROW_H + 8 + 52 + 12
+    card_h = 18 + 28 + 10 + len(HISTORY) * ROW_H + 12
     tones = {"warn": theme.AMBER, "bad": theme.RED, "info": theme.ACCENT, "off": "#B4BDCA", "ok": theme.GREEN}
 
     def draw(cv, top, regions, live, extra=0):
@@ -799,12 +779,6 @@ def render_history(cfg, hover=None, flash=None, now=None, state=((), True, False
             cv.text((gx0 + 96, mid - 10), title, font(17, "semibold"), COL["ink"], anchor="lm")
             cv.text((gx0 + 96, mid + 13), sub, font(13), COL["muted"], anchor="lm")
             y += ROW_H
-        foot = y + extra
-        cv.line([(gx0, foot), (gx1, foot)], (255, 255, 255, 18), 1)
-        w = cv.tlen(tr("Готово"), font(16, "bold")) + 56
-        _big_button(
-            cv, (gx1 - w, foot + 8, gx1, foot + 60), tr("Готово"), True, hover, flash, regions, "back", live
-        )
 
     return _page(cfg, now, hover, flash, state, card_h, draw)
 
@@ -819,7 +793,7 @@ def render_summary(cfg, hover=None, flash=None, now=None, state=((), True, False
     issues = list(issues)[-3:] or [("ok", tr("Сбоев не было"))]
     tones = {"warn": theme.AMBER, "bad": theme.RED, "ok": theme.GREEN, "info": theme.ACCENT}
     LABEL, TILE = 30, 64
-    card_h = 18 + 56 + 12 + LABEL + (TILE if charge else 30) + 8 + LABEL + len(issues) * 54 + 12 + 56 + 12
+    card_h = 18 + 56 + 12 + LABEL + (TILE if charge else 30) + 8 + LABEL + len(issues) * 54 + 12
 
     def draw(cv, top, regions, live, extra=0):
         x0, x1 = PAD, wp.W - PAD
@@ -891,7 +865,5 @@ def render_summary(cfg, hover=None, flash=None, now=None, state=((), True, False
                 anchor="lm",
             )
             y += 54
-        foot = y + 12 + extra
-        _big_button(cv, (gx0, foot, gx1, foot + 56), tr("Готово"), True, hover, flash, regions, "back", live)
 
     return _page(cfg, now, hover, flash, state, card_h, draw)

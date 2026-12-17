@@ -611,6 +611,14 @@ class Panel:
             self.page = "main" if self.page in SUBPAGES else "settings"
         elif bid == "back":
             self.page = "main"
+        elif bid == "nav_back":  # «← Назад» in the bottom row: one level up
+            if self.page in ("notify", "lang", "move"):
+                self.page = "settings"
+            elif self.page == "sleep":
+                self.do_command("wake", hide_cb)
+                return
+            else:
+                self.page = "main"
         elif bid.startswith("tab:"):
             self.settings_tab = int(bid.split(":")[1])
         elif bid == "move":

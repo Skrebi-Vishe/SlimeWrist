@@ -238,11 +238,33 @@ def _tracker_strip(cv, looks, live, ui, locked, regions, open_, strip_x0, strip_
 
 
 LAST_EXPAND = (False, False)  # (the grid can open, it is open) — set by the header, used by the bottom row
-CONTROL_H = 8 + ICON_BTN + 8  # the row of controls at the bottom
+CTRL_BTN = 60  # the bottom row's buttons: the size Meta and Apple give for main controls in VR
+CTRL_GAP = 10  # between them, so a shaky ray does not catch the neighbour
+CONTROL_H = 8 + CTRL_BTN + 8  # the row of controls at the bottom
+CONTROL_SEP = 16  # a wider gap above it: a slip upwards does not land on «Полный сброс»
+
+
+def _back_button(cv, x, y, w, hover, flash, locked, regions):
+    """«← Назад»: the way back from any page, always in the same place."""
+    box = (x, y, x + w, y + CTRL_BTN)
+    bg = (255, 255, 255, 30) if hover == "nav_back" and not locked else (255, 255, 255, 15)
+    if flash == "nav_back" and not locked:
+        bg = COL["pressed"]
+    cv.rr(box, CTRL_BTN / 2, fill=bg, outline=(255, 255, 255, 36))
+    ink = COL["faint"] if locked else COL["ink"]
+    f = font(16, "semibold")
+    label = tr("Назад")
+    tw = cv.tlen(label, f)
+    gx = x + (w - (tw + 8 + 22)) / 2
+    paste_ui(cv, "chevron_left", gx + 11, y + CTRL_BTN / 2, 22, ink)
+    cv.text((gx + 22 + 8, y + CTRL_BTN / 2), label, f, ink, anchor="lm")
+    if not locked:
+        regions.append((tuple(int(v) for v in box), "nav_back"))
 
 
 def _expand_button(cv, x, y, w, open_, hover, flash, locked, regions):
-    """«Все трекеры ⌄» / «Свернуть ⌃»: opens and closes the grid of all trackers."""
+    """«Все трекеры ⌃» / «Свернуть ⌄»: opens and closes the grid of all trackers."""
+    ICON_BTN = CTRL_BTN
     box = (x, y, x + w, y + ICON_BTN)
     bg = with_alpha(rgb(theme.ACCENT), 51) if open_ else (255, 255, 255, 15)
     if hover == "expand" and not locked:
@@ -269,18 +291,22 @@ def control_row(cv, y, ui, hover, flash, locked, regions):
     x0, x1 = PAD, W - PAD
     panel_card(cv, (x0, y, x1, y + CONTROL_H), radius=24)
     by = y + 8
-    icons_w = 4 * ICON_BTN + 3 * 6
+    icons_w = 4 * CTRL_BTN + 3 * CTRL_GAP
     icons_x = x1 - 8 - icons_w
     expandable, open_ = LAST_EXPAND
-    if expandable:
-        _expand_button(cv, x0 + 8, by, icons_x - 14 - (x0 + 8), open_, hover, flash, locked, regions)
+    left_w = icons_x - 16 - (x0 + 8)
+    if ui.get("active"):  # any page but the main one: the way back, in the same place
+        _back_button(cv, x0 + 8, by, left_w, hover, flash, locked, regions)
+    elif expandable:
+        _expand_button(cv, x0 + 8, by, left_w, open_, hover, flash, locked, regions)
     _header_controls(cv, icons_x, by, ui, hover, flash, locked, regions)
 
 
 def _header_controls(cv, icons_x, top, ui, hover, flash, locked, regions):
     """Reconnect, lock, hide and settings in a row."""
+    ICON_BTN = CTRL_BTN
     for col, bid in enumerate(("reconnect", "lock", "hide", "settings")):
-        bx = icons_x + col * (ICON_BTN + 6)
+        bx = icons_x + col * (ICON_BTN + CTRL_GAP)
         by = top
         box = (bx, by, bx + ICON_BTN, by + ICON_BTN)
         cx, cy = bx + ICON_BTN / 2, by + ICON_BTN / 2
@@ -629,8 +655,8 @@ def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, 
         y += GAP + _alert(cv, y + GAP, text, tone, "", True, [], hover)
         if kit.get("beta"):  # Vive, Tundra, PICO: untested on real hardware, said plainly
             y += GAP + _alert(cv, y + GAP, kit["beta"], "calm", "", True, [], hover)
-        control_row(cv, y + GAP, ui, hover, flash, locked, regions)
-        return y + GAP + CONTROL_H
+        control_row(cv, y + CONTROL_SEP, ui, hover, flash, locked, regions)
+        return y + CONTROL_SEP + CONTROL_H
     alerts = list(ui.get("extra_alerts", [])) + collect_alerts([lk.row for lk in looks], warns, low, live)
     counting, left = countdown(reset, now, ui.get("reset"))
     jobs = {
@@ -661,8 +687,8 @@ def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, 
     y += GAP + _actions(
         cv, y + GAP, bool(live and online and not locked), paused, counting, left, hover, flash, regions
     )
-    control_row(cv, y + GAP, ui, hover, flash, locked, regions)
-    return y + GAP + CONTROL_H
+    control_row(cv, y + CONTROL_SEP, ui, hover, flash, locked, regions)
+    return y + CONTROL_SEP + CONTROL_H
 
 
 LAST_BOTTOM = 0  # set by bottom(): top of the alert line and buttons of the last drawn page
