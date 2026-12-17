@@ -138,6 +138,7 @@ class SteamVRDevices:
         self.forecast = Forecast()
         self.next_poll = 0.0
         self._icons: dict = {}
+        self._described: set = set()  # devices already written to the journal
 
     def poll(self, system, poses=None, now=None):
         now = now if now is not None else time.monotonic()
@@ -213,6 +214,21 @@ class SteamVRDevices:
             if kind == "tracker":
                 d.role = self._role(sprop(V.Prop_ControllerType_String))
             d.icon = self._icon(sprop(V.Prop_NamedIconPathDeviceReady_String))
+            key = (kind, d.serial or i)
+            if kind != "base" and key not in self._described:
+                # once per device: what SteamVR says it is (a stream like Virtual Desktop may present
+                # one headset's controllers as another's — this shows what we can tell them by)
+                self._described.add(key)
+                props = {
+                    "модель": d.model,
+                    "производитель": sprop(V.Prop_ManufacturerName_String),
+                    "система": d.driver,
+                    "3D-модель": sprop(V.Prop_RenderModelName_String),
+                    "тип": sprop(V.Prop_ControllerType_String),
+                    "профиль": sprop(V.Prop_InputProfilePath_String),
+                    "значок": sprop(V.Prop_NamedIconPathDeviceReady_String),
+                }
+                print(f"SteamVR: {kind} · " + " · ".join(f"{k}: {v}" for k, v in props.items() if v))
             out.append(d)
         return out
 
