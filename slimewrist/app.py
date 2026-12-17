@@ -867,6 +867,7 @@ class VrLoop:
                 self.on_config()
         self._v2(ov)
         self._economy(now, ov)
+        self._reset_watch(now)
         self._draw_if_due(now, ov)
         if hasattr(ov, "update_notifications"):
             ov.update_notifications(getattr(panel, "last_rows", ()))
@@ -952,6 +953,21 @@ class VrLoop:
             unlock = next((box for box, bid in self._regions(ov) if bid == "lock"), None)
             ov.set_input_lock(locked, unlock)
 
+    def _reset_watch(self, now):
+        """A reset's countdown: shown the moment it starts, and each second as it ticks."""
+        c, panel = self.panel.client, self.panel
+        due = False
+        if getattr(c, "reset_event", False):
+            c.reset_event = False
+            due = True
+        reset = getattr(c, "reset", None)
+        if reset and reset[1] > time.time() - 0.5 and now >= getattr(self, "_reset_tick", 0):
+            self._reset_tick = now + 0.25  # the number changes on time, not up to a second late
+            due = True
+        if due:  # redraw now — as fresh data, not as a press (no press fade)
+            panel.base_time = 0.0
+            self.next_draw = now
+
     def _draw_if_due(self, now, ov):
         panel = self.panel
         if getattr(ov, "layout_changed", False):  # the corner was pulled: draw at the new size
@@ -980,8 +996,18 @@ class VrLoop:
             # stay responsive. The OpenVR queue keeps only the latest frame.
             panel.data_interval = 1.0 if ov.visible else 3.0
             pressed = panel.urgent and not recover_frame
+            alert_was = wrist_panel.LAST_ALERT
             image = panel.draw(force=recover_frame, compose=False)
             if image is not None:
+                alert_new = alert_was is not None and wrist_panel.LAST_ALERT != alert_was
+                if (
+                    alert_new
+                    and not pressed
+                    and ov.visible
+                    and not panel.moving
+                    and hasattr(ov, "fade_next_image")
+                ):
+                    ov.fade_next_image()  # a new alert line fades in, not pops
                 if pressed and ov.visible and not panel.moving and hasattr(ov, "fade_next_image"):
                     ov.fade_next_image()  # a press: the new picture fades in, as in the design
                 self.upload(image)

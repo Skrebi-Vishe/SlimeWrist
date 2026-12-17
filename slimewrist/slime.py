@@ -50,6 +50,8 @@ class SlimeClient(threading.Thread):
         self.connected = False
         self.paused = None  # True/False when known
         self.reset = None  # (type, countdown_end) while a reset countdown runs
+        self.reset_delay: dict = {}  # type → seconds SlimeVR counted last time (its own setting)
+        self.reset_event = False  # a reset started or ended: the panel redraws at once
         self.last_reset = 0.0  # when the last reset (any: from here, SlimeVR or a gesture) finished
         self.last_error = ""
         self.last_data_at = 0.0
@@ -113,7 +115,13 @@ class SlimeClient(threading.Thread):
         r = S.ResetRequestT()
         r.resetType = rtype
         r.bodyParts = parts or []
-        return self._rpc(S.RpcMessage.ResetRequest, r)
+        ok = self._rpc(S.RpcMessage.ResetRequest, r)
+        if ok:
+            # the countdown shows at once; SlimeVR's own answer (a moment later) corrects it
+            with self.lock:
+                self.reset = (rtype, time.time() + self.reset_delay.get(rtype, 3.0))
+                self.reset_event = True
+        return ok
 
     def set_paused(self, paused):
         r = S.SetPauseTrackingRequestT()
@@ -150,10 +158,12 @@ class SlimeClient(threading.Thread):
                     if m.status == S.ResetStatus.STARTED and (m.duration or 0) > 0:
                         left = max(0, (m.duration or 0) - (m.progress or 0)) / 1000.0
                         self.reset = (m.resetType, time.time() + left)
+                        self.reset_delay[m.resetType] = (m.duration or 0) / 1000.0
                     else:
                         self.reset = None
                         if m.status == S.ResetStatus.FINISHED:
                             self.last_reset = time.time()
+                    self.reset_event = True
                 changed = True
             elif h.messageType == S.RpcMessage.TrackingPauseStateResponse:
                 with self.lock:

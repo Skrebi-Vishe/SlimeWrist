@@ -634,6 +634,8 @@ def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, 
         more = tr("ещё {n} ›", n=len(alerts) - 1) if len(alerts) > 1 else ""
     else:
         text, tone, more = tr("Все трекеры в порядке"), "calm", ""
+    global LAST_ALERT
+    LAST_ALERT = (tone, "".join(ch for ch in text if not ch.isdigit()))
     y += GAP + _alert(
         cv, y + GAP, text, tone, more, locked or not live, regions, hover, pulsing=bool(counting)
     )
@@ -649,6 +651,7 @@ LAST_STRIP = (0, 0, 0, 0)  # the pillars / «Все трекеры» area of the
 HEAD_SPLIT = PAD + HEADER_H + GAP // 2  # transitions keep everything above this line in place
 
 
+LAST_ALERT: tuple | None = None  # (tone, text without digits) of the alert line last drawn
 BAND: tuple | None = None  # (y0, y1): draw only this strip of the page (``panel.BandCanvas``)
 
 
