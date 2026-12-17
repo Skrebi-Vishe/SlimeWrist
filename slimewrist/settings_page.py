@@ -668,7 +668,6 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
             live,
         )
 
-
     return _page(cfg, now, hover, flash, state, card_h, draw)
 
 

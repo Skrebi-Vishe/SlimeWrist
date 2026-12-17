@@ -159,6 +159,37 @@ def draw_header(cv, looks, live, paused, cfg, ui, now, hover, flash, locked, reg
     return strip_x0, strip_x1
 
 
+HEADER_SLIM = 72  # the header while the grid is open: one line, the grid says the rest
+
+
+def draw_header_slim(cv, looks, live, paused, cfg, ui, now):
+    """Clock and «3/8 готовы · 20 мин» in one line — no title, no counts said twice."""
+    global LAST_EXPAND, LAST_STRIP
+    x0, y0, x1 = PAD, PAD, W - PAD
+    LAST_EXPAND = (True, True)
+    if off_strip(cv, y0 - 24, y0 + HEADER_SLIM + 24):
+        return
+    panel_card(cv, (x0, y0, x1, y0 + HEADER_SLIM))
+    mid = y0 + HEADER_SLIM / 2
+    n = len(looks)
+    ready = sum(lk.kind == "ready" for lk in looks)
+    online = sum(lk.kind != "off" for lk in looks) if live else 0
+    warm_left = max([_warm_left(lk) for lk in looks] or [0])
+    clock = time.strftime("%H:%M", time.localtime(now))
+    fc = font(28, "bold")
+    cv.text((x0 + 20, mid), clock, fc, rgb(theme.AMBER) if paused else COL["ink"], anchor="lm")
+    tx = x0 + 20 + cv.tlen(clock, fc) + 18
+    dot = rgb(theme.GREEN) if ready == n else rgb(theme.RED) if online < n else rgb(theme.AMBER)
+    cv.circle(tx + 4, mid, 4, fill=dot)
+    line = tr("{ready}/{n} готовы", ready=ready, n=n)
+    if warm_left:
+        line += tr(" · {m} мин", m=minutes_up(warm_left))
+    if ui.get("alerts", 0):
+        line += " · " + warnings_count(ui.get("alerts", 0))
+    cv.text((tx + 16, mid), cv.fit(line, font(16), x1 - 20 - tx - 16), font(16), COL["muted"], anchor="lm")
+    LAST_STRIP = (int(tx), int(y0 + 2), int(x1 - 14), int(y0 + HEADER_SLIM - 2))
+
+
 def _clock_column(cv, x0, mid, looks, live, paused, cfg, ui, now, ready, online):
     """Clock and status line; returns the column width (the line is never cut)."""
     n = len(looks)
@@ -680,9 +711,10 @@ def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, 
         text, tone, more = tr("Все трекеры в порядке"), "calm", ""
     global LAST_ALERT
     LAST_ALERT = (tone, "".join(ch for ch in text if not ch.isdigit()))
-    y += GAP + _alert(
-        cv, y + GAP, text, tone, more, locked or not live, regions, hover, pulsing=bool(counting)
-    )
+    if tone != "calm":  # «всё в порядке» is said by the green colours: the line shows only with news
+        y += GAP + _alert(
+            cv, y + GAP, text, tone, more, locked or not live, regions, hover, pulsing=bool(counting)
+        )
     online = sum(lk.kind != "off" for lk in looks) if live else 0
     y += GAP + _actions(
         cv, y + GAP, bool(live and online and not locked), paused, counting, left, hover, flash, regions
@@ -776,7 +808,8 @@ def render(
     else:
         body_h = _detail(probe, looks[ui["picked"]], 0, None) + 9
     bottom_h = measure_bottom(looks, warns, live, cfg, ui, reset, now)
-    H = PAD + HEADER_H + GAP + body_h + bottom_h + PAD
+    head_h = HEADER_SLIM if (open_ and not kit) else HEADER_H
+    H = PAD + head_h + GAP + body_h + bottom_h + PAD
     extra = extra_height(cfg, H)  # a panel made taller by its corner: the middle card grows
     H += extra
 
@@ -786,9 +819,12 @@ def render(
         hlooks = [_KitLook(it) for it in kit_items]
         kui = dict(ui, picked=next((i for i, it in enumerate(kit_items) if it.id == kit_pick), -1))
         strip = draw_header(cv, hlooks, True, False, cfg, kui, now, hover, flash, locked, regions, kit_open)
+    elif open_:
+        draw_header_slim(cv, looks, live, paused, cfg, ui, now)
+        strip = (0, 0)
     else:
         strip = draw_header(cv, looks, live, paused, cfg, ui, now, hover, flash, locked, regions, open_)
-    y = PAD + HEADER_H + GAP
+    y = PAD + head_h + GAP
     if kit:
         secs = ui.get("sections") or []
         dp = ui.get("dev_picked")
@@ -919,27 +955,28 @@ def _cell(cv, item, cx0, cy0, cell_w, cell_h, on, regions, rid, locked, ghost=Fa
         return
     if on:
         cv.rr((cx0, cy0, cx0 + cell_w, cy0 + cell_h), 20, fill=(255, 255, 255, 15))
-    cx, cy = cx0 + cell_w / 2, cy0 + 12 + 34
+    R = 25  # compact: a 56 px ring (was 68) — reads the same, takes less height
+    cx, cy = cx0 + cell_w / 2, cy0 + 10 + R + 3
     color = rgb(item.color)
-    cv.circle(cx, cy, 31, outline=(255, 255, 255, 26), width=5)
+    cv.circle(cx, cy, R, outline=(255, 255, 255, 26), width=4)
     if ghost == "noarc":  # the transition draws the ring itself, filling up
         RINGS.append(
             ((int(cx0), int(cy0), int(cx0 + cell_w), int(cy0 + cell_h)), (cx, cy), color, min(1.0, item.p))
         )
     else:  # design: stroke-dasharray .6s ease
-        arc = MOTION.value(f"ring:{rid}", min(1.0, item.p), 0.6, area=(cy - 36, cy + 36))
+        arc = MOTION.value(f"ring:{rid}", min(1.0, item.p), 0.6, area=(cy - 30, cy + 30))
         if arc > 0.002:
-            cv.arc(cx, cy, 31, -90, -90 + 360 * arc, color, 5)
-    _badge(cv, cx, cy, 24, item, 26)
+            cv.arc(cx, cy, R, -90, -90 + 360 * arc, color, 4)
+    _badge(cv, cx, cy, 20, item, 22)
     cv.text(
-        (cx, cy0 + 12 + 68 + 6 + 10),
+        (cx, cy0 + 10 + 56 + 6 + 10),
         cv.fit(item.short_name, font(16, "semibold"), cell_w - 8),
         font(16, "semibold"),
         COL["ink"],
         anchor="mm",
     )
     cv.text(
-        (cx, cy0 + 12 + 68 + 6 + 20 + 6 + 9),
+        (cx, cy0 + 10 + 56 + 6 + 20 + 4 + 9),
         item.value,
         font(15, "numeric"),
         rgb(item.value_color),
@@ -949,22 +986,26 @@ def _cell(cv, item, cx0, cy0, cell_w, cell_h, on, regions, rid, locked, ghost=Fa
         regions.append(((int(cx0), int(cy0), int(cx0 + cell_w), int(cy0 + cell_h)), rid))
 
 
+CELL_H = 10 + 56 + 6 + 20 + 4 + 18 + 8  # a tracker's tile (compact)
+PILL_H = 52  # a SteamVR device in one thin line: icon, name, charge
+
+
 def grid_sections_height(n_looks, sections):
     cols = grid_cols()
-    cell_h = 12 + 68 + 6 + 20 + 6 + 18 + 10
+    cell_h = CELL_H
     lines = (n_looks + cols - 1) // cols
     h = 12 + lines * cell_h + max(0, lines - 1) * 4 + 12 if n_looks else 6
     for _label, items in sections:
         if items:
-            n = (len(items) + cols - 1) // cols
-            h += SECTION_H + n * cell_h + (n - 1) * 4 + 8
+            n = (len(items) + 2) // 3
+            h += SECTION_H + n * PILL_H + (n - 1) * 6 + 10
     return h
 
 
 def _grid2(cv, looks, y, picked, dev_picked, sections, locked, regions, ghost=False):
     """All trackers, then the SteamVR sections («Шлем и контроллеры», «Другие трекеры»)."""
     cols = grid_cols()
-    cell_h = 12 + 68 + 6 + 20 + 6 + 18 + 10
+    cell_h = CELL_H
     h = grid_sections_height(len(looks), sections)
     x0, x1 = PAD, W - PAD
     panel_card(cv, (x0, y, x1, y + h))
@@ -996,15 +1037,35 @@ def _grid2(cv, looks, y, picked, dev_picked, sections, locked, regions, ghost=Fa
             cv.line([(x0 + 24, yy + 8), (x1 - 24, yy + 8)], (255, 255, 255, 18), 1)
         cv.text((x0 + 24, yy + 8 + 14), label, font(13, "semibold"), COL["muted"], anchor="lm")
         yy += SECTION_H
+        pw = (x1 - x0 - 24 - 2 * 8) / 3
         for i, it in enumerate(items):
-            cx0 = x0 + 12 + (i % cols) * (cell_w + 4)
-            cy0 = yy + (i // cols) * (cell_h + 4)
-            _cell(
-                cv, it, cx0, cy0, cell_w, cell_h, dev_picked == it.id, regions, f"dev:{it.id}", locked, ghost
-            )
-        n = (len(items) + cols - 1) // cols
-        yy += n * cell_h + (n - 1) * 4 + 8
+            px0 = x0 + 12 + (i % 3) * (pw + 8)
+            py0 = yy + (i // 3) * (PILL_H + 6)
+            _dev_pill(cv, it, px0, py0, pw, dev_picked == it.id, regions, f"dev:{it.id}", locked)
+        n = (len(items) + 2) // 3
+        yy += n * PILL_H + (n - 1) * 6 + 10
     return h
+
+
+def _dev_pill(cv, it, x, y, w, on, regions, rid, locked):
+    """A headset or controller in one line: its icon, short name and charge (that is all it has)."""
+    if off_strip(cv, y, y + PILL_H):
+        return
+    box = (x, y, x + w, y + PILL_H)
+    fill = (255, 255, 255, 22) if on else (255, 255, 255, 9)
+    cv.rr(box, PILL_H / 2, fill=fill, outline=(255, 255, 255, 20))
+    cy = y + PILL_H / 2
+    color = rgb(it.color)
+    cv.circle(x + 26, cy, 17, outline=(255, 255, 255, 26), width=3)
+    if it.p:
+        cv.arc(x + 26, cy, 17, -90, -90 + 360 * min(1.0, it.p), color, 3)
+    _badge(cv, x + 26, cy, 13, it, 16)
+    f, fv = font(15, "semibold"), font(14, "numeric")
+    vw = cv.tlen(it.value, fv)
+    cv.text((x + 52, cy), cv.fit(it.short_name, f, w - 52 - vw - 20), f, COL["ink"], anchor="lm")
+    cv.text((x + w - 16, cy), it.value, fv, rgb(it.value_color), anchor="rm")
+    if not locked:
+        regions.append(((int(x), int(y), int(x + w), int(y + PILL_H)), rid))
 
 
 def _dev_detail(cv, it, y):
