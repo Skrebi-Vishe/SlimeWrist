@@ -486,7 +486,8 @@ def draw_background(cv: Canvas, alpha: int = 218, tint=None, radius: float = 4) 
     if key not in _BG_CACHE:
         tmp = Canvas(cv.w, cv.h)
         _background_draw(tmp, alpha, tint, radius)
-        _BG_CACHE.clear()
+        if len(_BG_CACHE) >= 6:  # a few sizes (old and new page of a transition, the pill…)
+            _BG_CACHE.pop(next(iter(_BG_CACHE)))
         _BG_CACHE[key] = tmp.img
     cv.img.paste(_BG_CACHE[key])
 

@@ -298,6 +298,8 @@ class Panel:
                 (box for box, bid in self.regions if bid.startswith(("pick:", "dev:"))),
                 key=lambda b: (b[1], b[0]),
             )
+        pressed = getattr(self, "pressed_at", None)
+        start = pressed if pressed is not None and 0 <= time.monotonic() - pressed < 0.25 else None
         try:
             self.anim = Transition(
                 old,
@@ -311,6 +313,7 @@ class Panel:
                 rings=rings,
                 header=header,
                 wave=wave,
+                start=start,
             )
             self.press_fx = None  # the whole picture moves: no separate press
         except Exception as e:  # never let an animation break the panel
@@ -552,6 +555,8 @@ class Panel:
         if not bid:
             return None
         self.urgent = True
+        self.pressed_at = time.monotonic()  # the animation it starts counts from here, not from
+        # when its pictures are ready: it does not begin late by the time they take to draw
         box = next((b for b, r in (self.regions if regions is None else regions) if r == bid), None)
         if box is not None and self.base is not None and not self.economy:  # .vr-btn:active — scale(.97)
             self.press_fx = (box, time.monotonic(), self.base.crop(tuple(int(v) for v in box)))
@@ -938,7 +943,9 @@ class VrLoop:
             # Frames in a pipeline: while SteamVR loads one, the next is already drawn and waits
             # (``queued_image``), so drawing and loading overlap — twice the frames of
             # «draw, upload, wait, draw…».
-            if getattr(ov, "queued_image", None) is None:
+            if getattr(ov, "queued_image", None) is None or panel.urgent:
+                # a press does not wait behind a frame already in the queue: its picture
+                # replaces that frame (only the newest one is kept)
                 image = panel.draw(compose=False)
                 if image is not None:
                     self.upload(image)
