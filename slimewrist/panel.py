@@ -529,52 +529,26 @@ CORNER_IMG = 160  # px (panel px) of the size handle picture; the panel's corner
 
 
 def corner_handle_image(lit: bool) -> Image.Image:
-    """The size handle: a thin accent line that follows the panel's own bottom-right corner
-    (radius 40) a few px outside it — round the corner and a little along both edges, fading
-    out at its ends — with a soft blurred glow. Lit (brighter, wider glow) under the ray."""
-    import math
-
-    from PIL import ImageFilter
-
+    """The size handle, drawn like the window-corner grabber of visionOS: a short, even arc with
+    round caps that follows the panel's rounded corner (radius 40) 9 px outside it. No blur and no
+    fading ends — a solid, quiet shape. Resting it is soft white; under the ray it turns the
+    accent colour and a little thicker, so the change reads at a glance."""
     s = 4
     n = CORNER_IMG * s
     c = 60 * s  # the panel's corner circle centre in the picture
-    gap, tail = 6, 40  # px out from the panel's edge; px along each straight edge
-    r = (40 + gap) * s
-    acc = (113, 200, 242)
-    # crisp, like the panel's own accent outlines; only the lit state gets a small tight glow
-    line_w, line_a, glow_w, glow_a, blur = (4.0, 255, 6, 110, 2.5) if lit else (3.0, 175, 0, 0, 0)
+    gap = 9
+    width, color = (7.0, (113, 200, 242, 255)) if lit else (6.0, (233, 238, 245, 150))
+    r = (40 + gap + width / 2) * s  # the stroke's middle line
+    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    half = width * s / 2
+    a0, a1 = 4, 86  # the curved part of the corner only
+    d.arc((c - r - half, c - r - half, c + r + half, c + r + half), a0, a1, fill=color, width=int(width * s))
+    import math
 
-    # the path: up the right edge, round the corner, along the bottom edge (points, 0..1 along)
-    pts: list[tuple[float, float]] = []
-    steps = 90
-    for i in range(steps + 1):  # straight bit on the right edge, going down
-        pts.append((c + r, c - tail * s * (1 - i / steps)))
-    for i in range(1, steps + 1):  # the corner arc, 0° → 90°
-        ang = math.radians(90 * i / steps)
-        pts.append((c + r * math.cos(ang), c + r * math.sin(ang)))
-    for i in range(1, steps + 1):  # straight bit on the bottom edge, going left
-        pts.append((c - tail * s * i / steps, c + r))
-    total = len(pts) - 1
-
-    def stroke(width, alpha):
-        lay = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-        d = ImageDraw.Draw(lay)
-        wpx = width * s
-        for i in range(total):
-            u = i / total
-            fade = min(1.0, u / 0.18, (1 - u) / 0.18)  # the ends fade into the panel's edge
-            a = int(alpha * fade * fade * (3 - 2 * fade) if fade < 1 else alpha)
-            (x0, y0), (x1, y1) = pts[i], pts[i + 1]
-            d.line([(x0, y0), (x1, y1)], fill=acc + (a,), width=max(1, int(wpx)))
-            d.ellipse((x1 - wpx / 2, y1 - wpx / 2, x1 + wpx / 2, y1 + wpx / 2), fill=acc + (a,))
-        return lay
-
-    if glow_w:
-        img = stroke(glow_w, glow_a).filter(ImageFilter.GaussianBlur(blur * s))
-        img.alpha_composite(stroke(line_w, line_a))
-    else:
-        img = stroke(line_w, line_a)
+    for ang in (a0, a1):  # round caps
+        x, y = c + r * math.cos(math.radians(ang)), c + r * math.sin(math.radians(ang))
+        d.ellipse((x - half, y - half, x + half, y + half), fill=color)
     return img.resize((CORNER_IMG * 2, CORNER_IMG * 2), Image.Resampling.LANCZOS)
 
 
