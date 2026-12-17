@@ -546,7 +546,7 @@ def corner_handle_image(lit: bool) -> Image.Image:
     line_w, line_a, glow_w, glow_a, blur = (4.0, 255, 6, 110, 2.5) if lit else (3.0, 175, 0, 0, 0)
 
     # the path: up the right edge, round the corner, along the bottom edge (points, 0..1 along)
-    pts = []
+    pts: list[tuple[float, float]] = []
     steps = 90
     for i in range(steps + 1):  # straight bit on the right edge, going down
         pts.append((c + r, c - tail * s * (1 - i / steps)))
