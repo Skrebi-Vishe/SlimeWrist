@@ -44,6 +44,13 @@ RAY_MAX = 1.5  # laser hits beyond this are ignored
 
 
 class WristOverlay:
+    # defaults for state added in 2.0 (tests build the overlay without __init__)
+    override_h = None
+    corner_hover = False
+    corner_h = None
+    corner_on = None
+    corner_placed = None
+
     def __init__(self, cfg, log=print):
         self.cfg, self.log = cfg, log
         self.sys = openvr.init(openvr.VRApplication_Overlay)
@@ -224,7 +231,7 @@ class WristOverlay:
 
     def _attach_buffers(self, hand):
         for i, h in enumerate(self.handles):
-            m = self.centre(self.img_h[i] or self.size[1])
+            m = self.centre(self.__dict__.get("img_h", [None, None])[i] or self.size[1])
             mat = openvr.HmdMatrix34_t()
             for r in range(3):
                 for c in range(4):
@@ -305,7 +312,7 @@ class WristOverlay:
             if material is not None:
                 material.resize(size)
             self.size = size
-            self.img_h[new] = size[1]
+            self.__dict__.setdefault("img_h", [None, None])[new] = size[1]
             self.ov.setOverlayWidthInMeters(
                 self.handles[new], self.panel_w()
             )  # a wider panel is wider on the arm
