@@ -104,6 +104,12 @@ class WristOverlay:
         self.grab = None  # while held: panel pose relative to the grabbing controller
         self.grip_prev = False
         self.rel_override = None  # pose while dragging (before saving)
+        self.override_h = None  # the picture height (px) ``rel_override`` is the centre of
+        self.img_h = [None, None]  # the height of each buffer's picture, px
+        self.corner_hover = False  # the ray is on the size handle outside the corner
+        self.corner_h = None  # the size handle overlays (normal, lit) and where they were put
+        self.corner_on = None
+        self.corner_placed = None
         self.resize = None  # the corner is being pulled: anchor, start point, start size
         self.layout_changed = False  # the size changed while pulling: the app redraws
         self.material = None
@@ -196,6 +202,35 @@ class WristOverlay:
         tilt = float(self.cfg.get("tilt_deg", 0))
         return M.compose(base, M.from_pose([sx, 0, 0], [tilt, 0, 0]))
 
+    REF_H = 450  # px: the picture height an old saved place (without «ref_h») was set for
+
+    def _ref_h(self):
+        if self.rel_override is not None:
+            return getattr(self, "override_h", None) or self.size[1]
+        h = "left" if self.cfg.get("hand", "left") == "left" else "right"
+        o = self.cfg[offset_key(self.cfg)].get(h) or {}
+        try:
+            return float(o.get("ref_h") or self.REF_H)
+        except (TypeError, ValueError):
+            return self.REF_H
+
+    def centre(self, h_px=None):
+        """Where the middle of a picture ``h_px`` tall goes (hand space). The panel keeps its
+        bottom edge: a taller page (all trackers open) grows upwards, away from the controller."""
+        h_px = self.size[1] if h_px is None else h_px
+        mpp = self.panel_w() / self.size[0]
+        dy = (h_px - self._ref_h()) / 2 * mpp
+        return M.compose(self.rel_matrix(), M.from_pose([0, dy, 0], [0, 0, 0]))
+
+    def _attach_buffers(self, hand):
+        for i, h in enumerate(self.handles):
+            m = self.centre(self.img_h[i] or self.size[1])
+            mat = openvr.HmdMatrix34_t()
+            for r in range(3):
+                for c in range(4):
+                    mat.m[r][c] = m[r][c]
+            self.ov.setOverlayTransformTrackedDeviceRelative(h, hand, mat)
+
     # ---------- images ----------
     def set_image(self, img, regions=()):
         """Stage one frame; keep the currently displayed image until ImageLoaded.
@@ -270,9 +305,17 @@ class WristOverlay:
             if material is not None:
                 material.resize(size)
             self.size = size
+            self.img_h[new] = size[1]
             self.ov.setOverlayWidthInMeters(
                 self.handles[new], self.panel_w()
             )  # a wider panel is wider on the arm
+            hand = getattr(self, "hand", None)
+            if hand is not None and self.grab is None and getattr(self, "resize", None) is None:
+                if self.attached_to == hand:
+                    self._attach_buffers(hand)  # the new height keeps the bottom edge in place
+                if self.material is not None:
+                    self.material.attach(hand, self.centre())
+                self.hl_placed.clear()
             self.has_image[new] = True
             self.ov.setOverlaySortOrder(self.handles[new], 10)
             if old != new:
@@ -534,7 +577,7 @@ class WristOverlay:
 
     def _place(self, handle, x, y, z, width):
         """Place a small overlay at panel point (x, y) in metres, slightly in front of it."""
-        m = M.compose(self.rel_matrix(), M.from_pose([x, y, z], [0, 0, 0]))
+        m = M.compose(self.centre(), M.from_pose([x, y, z], [0, 0, 0]))
         mat = openvr.HmdMatrix34_t()
         for i in range(3):
             for j in range(4):
@@ -715,15 +758,9 @@ class WristOverlay:
             self.attached_to = None
         if self.grab is None and getattr(self, "resize", None) is None and self.attached_to != hand:
             # while held it rides the other hand; while resized its corner is placed by _resizing
-            m = self.rel_matrix()
-            mat = openvr.HmdMatrix34_t()
-            for i in range(3):
-                for j in range(4):
-                    mat.m[i][j] = m[i][j]
-            for h in self.handles:
-                self.ov.setOverlayTransformTrackedDeviceRelative(h, hand, mat)
+            self._attach_buffers(hand)
             if self.material is not None:
-                self.material.attach(hand, m)
+                self.material.attach(hand, self.centre())
             self.attached_to = hand
             self.hl_placed.clear()
         self.sys.getDeviceToAbsoluteTrackingPose(openvr.TrackingUniverseStanding, self._predict(), self.poses)
@@ -732,11 +769,11 @@ class WristOverlay:
             self._tracking_missing()
             return None, quit_now
         self._last_tracking_valid = time.monotonic()
-        panel = M.compose(_mat(hp.mDeviceToAbsoluteTracking), self.rel_matrix())
+        panel = M.compose(_mat(hp.mDeviceToAbsoluteTracking), self.centre())
         head = M.origin(_mat(hm.mDeviceToAbsoluteTracking))
         if self.material is not None:
             # The material is separate from text/cards, so no full panel redraw.
-            self.material.attach(hand, self.rel_matrix())
+            self.material.attach(hand, self.centre())
             self.material.update(panel, _mat(hm.mDeviceToAbsoluteTracking))
 
         mode = self.cfg.get("show_mode", "wrist")
@@ -744,8 +781,14 @@ class WristOverlay:
         if self.move_mode:
             self._show(True)  # while moving, the panel is always visible
             if self._move(hand, hp):
+                self._corner_show()
                 return None, quit_now
-            return self._pointer(panel) or self._laser_press(), quit_now
+            press = self._pointer(panel) or self._laser_press()
+            self._corner_show()
+            return press, quit_now
+        if self.corner_on is not None:
+            self.corner_hover = False
+            self._corner_show()  # left the move page: hide the handle
         if mode == "button":
             self._button(hand)
             want = self.toggled
@@ -822,7 +865,7 @@ class WristOverlay:
         elif grip and not self.grip_prev and self.grab is None and self.hover_point is not None:
             # grabbed: the panel rides on the grabbing controller. SteamVR moves it there every
             # frame by itself, so it stays smooth even when a heavy game (VRChat) slows this loop
-            panel_w = M.compose(hand_w, self.rel_matrix())
+            panel_w = M.compose(hand_w, self.centre())
             self.grab = M.compose(M.inverse(other_w), panel_w)
             mat = openvr.HmdMatrix34_t()
             for i in range(3):
@@ -839,6 +882,7 @@ class WristOverlay:
         if self.grab is not None and grip:
             # held: only remember where it is on the wrist; the transform is SteamVR's job
             self.rel_override = M.compose(M.inverse(hand_w), M.compose(other_w, self.grab))
+            self.override_h = self.size[1]
         elif self.grab is not None:
             # released: save the new pose to config.json and hang it back on the wrist
             self.grab = None
@@ -850,19 +894,78 @@ class WristOverlay:
 
     # ---- resize by the corner: the top-left corner stays, the panel follows the hand ----
 
-    CORNER = 110  # px from the bottom-right corner where the grip takes the size, not the place
+    CORNER_OUT = 56  # px the size handle reaches outside the panel's bottom-right corner
+    CORNER_IN = 26  # px of the panel's own edge that still counts as the handle
+    CORNER_LEN = 96  # px along each edge from the corner
 
     def _at_corner(self):
-        p = self.hover_point
-        if p is None or not self.move_mode:
+        return bool(self.move_mode and getattr(self, "corner_hover", False))
+
+    def _in_corner(self, px, py):
+        """Whether a point (panel px, may be outside the picture) is on the size handle:
+        an L along the bottom-right corner, mostly outside the panel."""
+        w, h = self.size
+        if px > w + self.CORNER_OUT or py > h + self.CORNER_OUT:
             return False
-        return p[0] > self.size[0] - self.CORNER and p[1] > self.size[1] - self.CORNER
+        if px < w - self.CORNER_LEN or py < h - self.CORNER_LEN:
+            return False
+        return px > w - self.CORNER_IN or py > h - self.CORNER_IN
+
+    def _corner_overlays(self):
+        if self.corner_h is None:
+            from .panel import corner_handle_image
+
+            self.corner_h = []
+            for lit in (False, True):
+                hd = self.ov.createOverlay(f"slimewrist.corner.{int(lit)}", "SlimeWrist — уголок размера")
+                self.ov.setOverlaySortOrder(hd, 12)
+                self.ov.setOverlayInputMethod(hd, openvr.VROverlayInputMethod_None)
+                self._upload(hd, corner_handle_image(lit))
+                self.corner_h.append(hd)
+        return self.corner_h
+
+    def _corner_show(self):
+        """The size handle outside the corner: shown on the move page, lit when the ray is on it."""
+        want = None
+        if self.move_mode and self.visible and self.grab is None and self.hand is not None:
+            want = 1 if (self.corner_hover or getattr(self, "resize", None) is not None) else 0
+        try:
+            hds = self._corner_overlays() if want is not None else self.corner_h
+        except Exception as e:
+            self.log(f"Уголок размера недоступен: {e}")
+            self.corner_h = []
+            return
+        if want is not None and hds:
+            from .panel import CORNER_IMG
+
+            # the picture's box in panel px: its corner circle is the panel's (radius 40)
+            w, h = self.size
+            side = CORNER_IMG
+            cx_px, cy_px = w - 40 + side / 2 - 60, h - 40 + side / 2 - 60
+            key = (
+                want,
+                self.size,
+                round(self.panel_w(), 4),
+                id(self.rel_override),
+                self.override_h,
+                self.attached_to,
+            )
+            if key != self.corner_placed:
+                x, y = self._px_to_m(cx_px, cy_px)
+                width = side / self.size[0] * self.panel_w()
+                for hd in hds:
+                    self._place(hd, x, y, 0.0008, width)
+                self.corner_placed = key
+        if want != self.corner_on:
+            for i, hd in enumerate(hds or []):
+                (self.ov.showOverlay if i == want else self.ov.hideOverlay)(hd)
+            self.corner_on = want
 
     def _top_left(self):
         """The panel's top-left corner in hand space (the anchor while resizing)."""
         w = self.panel_w()
         h = w * self.size[1] / self.size[0]
-        return M.compose(self.rel_matrix(), M.from_pose([-w / 2, h / 2, 0], [0, 0, 0]))
+        return M.compose(self.centre(), M.from_pose([-w / 2, h / 2, 0], [0, 0, 0]))
 
     def _start_resize(self, hand_w, other_w):
         anchor = self._top_left()
@@ -875,7 +978,7 @@ class WristOverlay:
             "scale": scale,
             "placed": None,
         }
-        self.rel_override = self.rel_matrix()
+        self.rel_override, self.override_h = self.centre(), self.size[1]
 
     def _resizing(self, hand_w, other_w, hand):
         r = self.resize
@@ -894,7 +997,7 @@ class WristOverlay:
         key = (round(w, 4), round(h, 4))
         if key != r["placed"]:
             r["placed"] = key
-            self.rel_override = rel
+            self.rel_override, self.override_h = rel, self.size[1]
             mat = openvr.HmdMatrix34_t()
             for i in range(3):
                 for j in range(4):
@@ -915,10 +1018,18 @@ class WristOverlay:
         h = "left" if self.cfg.get("hand", "left") == "left" else "right"
         pos, rot = M.to_pose(rel)
         places = self.cfg.data[offset_key(self.cfg)]
-        places[h] = {"pos": [round(v, 4) for v in pos], "rot": [round(v, 2) for v in rot], "own": True}
+        ref = int(
+            round(getattr(self, "override_h", None) or self.size[1])
+        )  # the bottom edge stays where it was let go
+        places[h] = {
+            "pos": [round(v, 4) for v in pos],
+            "rot": [round(v, 2) for v in rot],
+            "own": True,
+            "ref_h": ref,
+        }
         other = "right" if h == "left" else "left"
         if not (isinstance(places.get(other), dict) and places[other].get("own")):
-            places[other] = mirror_offset(places[h])  # the same place on the other hand, until set there
+            places[other] = dict(mirror_offset(places[h]), ref_h=ref)  # the same place, until set there
         self.cfg.data["shift_cm"] = 0  # shift and tilt are already part of the new pose
         self.cfg.data["tilt_deg"] = 0
         self.cfg.save()
@@ -1035,14 +1146,18 @@ class WristOverlay:
             if oz > 0 and d[2] < -1e-4:
                 t = -oz / d[2]
                 hx, hy = ox + d[0] * t, oy + d[1] * t
-                if t < RAY_MAX and inside(hx, hy):
+                if t < RAY_MAX and (inside(hx, hy) or (self.move_mode and self._in_corner(*to_px(hx, hy)))):
                     hit = (hx, hy, t)
         trig = self._trigger(other)
+        self.corner_hover = bool(hit and self.move_mode and self._in_corner(*to_px(hit[0], hit[1])))
         if hit:
             self.hover_point = to_px(hit[0], hit[1])
             self._cursor(hit[0], hit[1], hit[2], ray=(other, other_w, tip_local, panel))
             self._beam(other, other_w, tip_local, hit[2])
-            if trig and not self.trig_prev and time.time() > self.poke_cool:
+            outside = not (
+                0 <= self.hover_point[0] <= self.size[0] and 0 <= self.hover_point[1] <= self.size[1]
+            )
+            if trig and not self.trig_prev and time.time() > self.poke_cool and not outside:
                 press = self.hover_point
                 self.poke_cool = time.time() + 0.25
                 if self._allowed_press(press):

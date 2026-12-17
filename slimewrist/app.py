@@ -498,7 +498,8 @@ class Panel:
                 self.cfg, now=now, tab=self.settings_tab, state=state
             )
         elif self.page == "move":
-            self.base, self.regions = settings_page.render_move(self.cfg, now=now, state=state)
+            full = wrist_panel.full_height(rows, warns, connected, reset, self.cfg, ui=vui, now=now)
+            self.base, self.regions = settings_page.render_move(self.cfg, now=now, state=state, min_h=full)
         elif self.page == "notify":
             self.base, self.regions = settings_page.render_notify(self.cfg, now=now, state=state)
         elif self.page == "lang":

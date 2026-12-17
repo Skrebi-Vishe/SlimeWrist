@@ -519,6 +519,7 @@ class TestResizeByCorner(unittest.TestCase):
         ov.size = (700, 423)
         ov.move_mode = True
         ov.hover_point = (690, 415)
+        ov.corner_hover = True  # the ray is on the size handle outside the corner
         ov.rel_override = None
         ov.resize = None
         ov.layout_changed = False

@@ -15,7 +15,9 @@ def tracker(key, battery):
 
 
 def row(name, state="готов", battery=50, key=None):
-    return SimpleNamespace(name=name, state=state, t=SimpleNamespace(key=key or name, battery=battery, body_part=0))
+    return SimpleNamespace(
+        name=name, state=state, t=SimpleNamespace(key=key or name, battery=battery, body_part=0)
+    )
 
 
 class TestSessionWatch(unittest.TestCase):

@@ -161,7 +161,7 @@ def _state(state):
     return list(rows), connected, paused, locked, warns or (), reset, dict(ui or {})
 
 
-def _page(cfg, now, hover, flash, state, card_h, draw_card, corner=False):
+def _page(cfg, now, hover, flash, state, card_h, draw_card, corner=False, min_h=0):
     """Header, the page's own card and the shared bottom; returns (image, regions)."""
     rows, connected, paused, locked, warns, reset, ui = _state(state)
     looks, live = wp.looks_for(rows, connected, cfg)
@@ -170,7 +170,7 @@ def _page(cfg, now, hover, flash, state, card_h, draw_card, corner=False):
     wp.set_layout(cfg)
     bottom_h = wp.measure_bottom(looks, warns, live, cfg, ui, reset, now)
     height = PAD + HEADER_H + GAP + card_h + bottom_h + PAD
-    extra = wp.extra_height(cfg, height)  # a taller panel: the page's card grows
+    extra = max(wp.extra_height(cfg, height), min_h - height)  # a taller panel: the page's card grows
     height += extra
     card_h += extra
     cv = wp.panel_canvas(cfg, height)
@@ -182,8 +182,6 @@ def _page(cfg, now, hover, flash, state, card_h, draw_card, corner=False):
     wp.bottom(
         cv, top + card_h, looks, warns, live, link, paused, reset, cfg, ui, now, hover, flash, locked, regions
     )
-    if corner and not locked:
-        _corner_handle(cv, wp.W, height)
     if locked:
         regions = [r for r in regions if r[1] == "lock"]
     return cv.final(), regions
@@ -305,15 +303,6 @@ def _row(cv, cfg, row, x0, x1, y, hover, flash, regions, live):
 
 
 # ---------------------------------------------------------------- pages
-
-
-def _corner_handle(cv, w, h):
-    """The bottom-right corner drawn as a handle: a bright stroke along the rounded edge
-    (radius 40, as the panel) with a soft glow — pull it with the grip to change the size."""
-    r = 40
-    cx, cy = w - r, h - r
-    cv.arc(cx, cy, r - 4, -8, 98, with_alpha(ACCENT, 60), 14)  # glow
-    cv.arc(cx, cy, r - 4, -4, 94, ACCENT, 6)
 
 
 def render_settings(cfg, hover=None, flash=None, now=None, tab=0, state=((), True, False, False)):
@@ -510,8 +499,9 @@ def apply(cfg, rid: str) -> bool:
     return True
 
 
-def render_move(cfg, hover=None, flash=None, now=None, state=((), True, False, False)):
-    """Move page: steps, «Готово», «Сбросить» (place and size) and the size handle in the corner."""
+def render_move(cfg, hover=None, flash=None, now=None, state=((), True, False, False), min_h=0):
+    """Move page: steps, «Готово», «Сбросить» (place and size). It is drawn as tall as the
+    fully open panel (``min_h``); the size handle is its own overlay outside the corner."""
     now = now or time.time()
     steps = (
         tr("Наведите на панель другой контроллер"),
@@ -560,7 +550,7 @@ def render_move(cfg, hover=None, flash=None, now=None, state=((), True, False, F
             live,
         )
 
-    return _page(cfg, now, hover, flash, state, card_h, draw, corner=True)
+    return _page(cfg, now, hover, flash, state, card_h, draw, corner=True, min_h=min_h)
 
 
 NOTIFY_SLOTS = (

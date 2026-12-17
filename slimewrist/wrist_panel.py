@@ -769,6 +769,36 @@ def render(
     return cv.final(), regions
 
 
+def full_height(rows, warns, connected, reset, cfg, ui=None, now=None) -> int:
+    """The tallest the main page gets: all trackers open with a card under the grid.
+    The move page is drawn this tall, so the panel is placed knowing where its bottom will be."""
+    ui = dict(ui or {})
+    now = now or time.time()
+    set_layout(cfg)
+    rows = list(rows)
+    looks, live = looks_for(rows, connected, cfg)
+    ui["picked"] = min(ui.get("picked", 0), max(0, len(rows) - 1))
+    ui["alerts"] = len(collect_alerts(rows, warns, int(cfg.get("low_battery", 25)), live)) + len(
+        ui.get("extra_alerts", [])
+    )
+    secs = ui.get("sections") or []
+    card = GAP + 18 + 46 + 14 + 8 + 18  # a device's card under the grid
+    probe = DryCanvas(W, 10)
+    if ui.get("kit") and not live:
+        body_h = grid_sections_height(0, secs) + card
+    elif not live:
+        body_h = _empty(probe, 0, "noserver" if not connected else "notrackers", None, [], True)
+    else:
+        tracker = GAP + _detail(probe, looks[ui["picked"]], 0, None) if looks else 0
+        body_h = grid_sections_height(len(looks), secs) + max(card, tracker)
+    for key in ("open", "tr_detail", "dev_picked"):
+        ui.pop(key, None)
+    ui["open"] = True
+    bottom_h = measure_bottom(looks, warns, live, cfg, ui, reset, now)
+    natural = PAD + HEADER_H + GAP + body_h + bottom_h + PAD
+    return natural + extra_height(cfg, natural)
+
+
 # ---------------------------------------------------------------- 2.0 prototype: SteamVR devices
 
 

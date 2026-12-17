@@ -525,6 +525,44 @@ def highlight_image(w: int, h: int, kind: str) -> Image.Image:
     return lay
 
 
+CORNER_IMG = 160  # px (panel px) of the size handle picture; the panel's corner circle is at (60, 60)
+
+
+def corner_handle_image(lit: bool) -> Image.Image:
+    """The size handle outside the panel's bottom-right corner: an accent arc around the rounded
+    corner (radius 40), 14 px out from the edge, with a soft glow that fades out (a blur, not a
+    second hard stroke); lit (brighter, wider glow) when the ray is on it."""
+    import math
+
+    from PIL import ImageFilter
+
+    s = 3
+    n = CORNER_IMG * s
+    c, r = 60 * s, (40 + 14) * s
+    acc = (113, 200, 242)
+    line_w, glow_w, blur, glow_a, line_a = (7, 16, 9, 230, 255) if lit else (5, 10, 6, 120, 220)
+
+    def stroke(width, alpha):
+        lay = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+        d = ImageDraw.Draw(lay)
+        half = width * s / 2  # PIL draws the width inwards: centre it on the radius
+        d.arc(
+            (c - r - half, c - r - half, c + r + half, c + r + half),
+            -4,
+            94,
+            fill=acc + (alpha,),
+            width=int(width * s),
+        )
+        for ang in (-4, 94):  # rounded ends
+            x, y = c + r * math.cos(math.radians(ang)), c + r * math.sin(math.radians(ang))
+            d.ellipse((x - half, y - half, x + half, y + half), fill=acc + (alpha,))
+        return lay
+
+    img = stroke(glow_w, glow_a).filter(ImageFilter.GaussianBlur(blur * s))
+    img.alpha_composite(stroke(line_w, line_a))
+    return img.resize((CORNER_IMG * 2, CORNER_IMG * 2), Image.Resampling.LANCZOS)
+
+
 def highlight(img: Image.Image, box: Box, kind: str) -> None:
     """Highlight a button over the finished image (hover or press); takes a fraction of a millisecond."""
     x0, y0, x1, y1 = box
