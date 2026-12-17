@@ -465,6 +465,7 @@ class Panel:
         if time.monotonic() < self.spin_from + 2:
             vui["_spin"] = self.spin_from
         state = (rows, connected, paused, locked, warns, reset, vui)
+        self._full_height(state, now)
         if self.page == "pill":
             alerts = wrist_panel.collect_alerts(list(rows), list(warns), int(self.cfg.get("low_battery", 25)))
             alerts = list(vui.get("extra_alerts", [])) + list(alerts)
@@ -493,6 +494,25 @@ class Panel:
         else:
             self._render_page(state, now, vui)
         self.base_split = wrist_panel.LAST_BOTTOM
+
+    def _full_height(self, state, now):
+        """The tallest the main page gets (``wrist_panel.FULL_NATURAL``): the panel's height the
+        user set is measured against it. Worked out again only when what it depends on changes."""
+        rows, connected, _p, _l, warns, reset, vui = state
+        key = (
+            len(rows),
+            bool(connected),
+            tuple(len(x[1]) for x in (vui.get("sections") or ())),
+            bool(vui.get("kit")),
+            len(warns),
+            len(vui.get("extra_alerts", ())),
+            reset is not None,
+            self.cfg.get("lang"),
+        )
+        if key != getattr(self, "_full_key", None) or wrist_panel.FULL_NATURAL is None:
+            self._full_key = key
+            wrist_panel.FULL_NATURAL = None
+            wrist_panel.full_height(rows, warns, connected, reset, self.cfg, ui=vui, now=now)
 
     def _render_page(self, state, now, vui):
         rows, connected, paused, locked, warns, reset, _ui = state

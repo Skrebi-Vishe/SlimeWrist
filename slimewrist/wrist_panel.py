@@ -73,12 +73,21 @@ def set_layout(cfg) -> None:
         W = W_BASE
 
 
+FULL_NATURAL: int | None = None  # px: the tallest the main page gets (all open + a card), set by the app
+
+
 def extra_height(cfg, natural: int) -> int:
-    """How much taller than its content the user made the panel, px."""
+    """How much taller than its content the user made the panel, px.
+
+    The height is set on the move page, which is as tall as the fully open panel: «layout_h» is
+    that tallest height. Only what goes beyond it is added — every page gets the same extra, so a
+    short page is not padded out to the tall one's size."""
     try:
-        return max(0, int(cfg.get("layout_h", 0)) - natural)
+        h = int(cfg.get("layout_h", 0))
     except (TypeError, ValueError):
         return 0
+    base = FULL_NATURAL if FULL_NATURAL else natural
+    return max(0, h - base)
 
 
 def panel_card(cv, box, radius=CARD_R, outline=EDGE, width=1):
@@ -796,6 +805,8 @@ def full_height(rows, warns, connected, reset, cfg, ui=None, now=None) -> int:
     ui["open"] = True
     bottom_h = measure_bottom(looks, warns, live, cfg, ui, reset, now)
     natural = PAD + HEADER_H + GAP + body_h + bottom_h + PAD
+    global FULL_NATURAL
+    FULL_NATURAL = natural
     return natural + extra_height(cfg, natural)
 
 

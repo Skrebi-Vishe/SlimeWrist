@@ -585,7 +585,15 @@ class TestPanelLayoutSize(unittest.TestCase):
                 p.page = page
             p.cfg.data["layout_w"], p.cfg.data["layout_h"] = 1000, 1200
             img = p.draw(force=True)
-            self.assertEqual(img.size, (1000, 1200), page)
+            # the height is that of the tallest page (the move page); the others grow by the same
+            # amount, not up to it
+            extra = 1200 - wrist_panel.FULL_NATURAL
+            self.assertEqual(img.width, 1000, page)
+            if page == "move":
+                self.assertEqual(img.height, 1200)
+            else:
+                self.assertGreaterEqual(img.height, base.height + extra - 2, page)
+                self.assertLess(img.height, 1200, page)
         self.assertEqual(wrist_panel.grid_cols(700), 4)
         self.assertEqual(wrist_panel.grid_cols(1100), 6)
 
