@@ -529,33 +529,44 @@ CORNER_IMG = 160  # px (panel px) of the size handle picture; the panel's corner
 
 
 def corner_handle_image(lit: bool) -> Image.Image:
-    """The size handle outside the panel's bottom-right corner: an accent arc around the rounded
-    corner (radius 40), 14 px out from the edge, with a soft glow that fades out (a blur, not a
-    second hard stroke); lit (brighter, wider glow) when the ray is on it."""
+    """The size handle: a thin accent line that follows the panel's own bottom-right corner
+    (radius 40) a few px outside it — round the corner and a little along both edges, fading
+    out at its ends — with a soft blurred glow. Lit (brighter, wider glow) under the ray."""
     import math
 
     from PIL import ImageFilter
 
-    s = 3
+    s = 4
     n = CORNER_IMG * s
-    c, r = 60 * s, (40 + 14) * s
+    c = 60 * s  # the panel's corner circle centre in the picture
+    gap, tail = 7, 46  # px out from the panel's edge; px along each straight edge
+    r = (40 + gap) * s
     acc = (113, 200, 242)
-    line_w, glow_w, blur, glow_a, line_a = (7, 16, 9, 230, 255) if lit else (5, 10, 6, 120, 220)
+    line_w, line_a, glow_w, glow_a, blur = (4.5, 255, 12, 200, 7) if lit else (3.0, 200, 8, 90, 5)
+
+    # the path: up the right edge, round the corner, along the bottom edge (points, 0..1 along)
+    pts = []
+    steps = 90
+    for i in range(steps + 1):  # straight bit on the right edge, going down
+        pts.append((c + r, c - tail * s * (1 - i / steps)))
+    for i in range(1, steps + 1):  # the corner arc, 0° → 90°
+        ang = math.radians(90 * i / steps)
+        pts.append((c + r * math.cos(ang), c + r * math.sin(ang)))
+    for i in range(1, steps + 1):  # straight bit on the bottom edge, going left
+        pts.append((c - tail * s * i / steps, c + r))
+    total = len(pts) - 1
 
     def stroke(width, alpha):
         lay = Image.new("RGBA", (n, n), (0, 0, 0, 0))
         d = ImageDraw.Draw(lay)
-        half = width * s / 2  # PIL draws the width inwards: centre it on the radius
-        d.arc(
-            (c - r - half, c - r - half, c + r + half, c + r + half),
-            -4,
-            94,
-            fill=acc + (alpha,),
-            width=int(width * s),
-        )
-        for ang in (-4, 94):  # rounded ends
-            x, y = c + r * math.cos(math.radians(ang)), c + r * math.sin(math.radians(ang))
-            d.ellipse((x - half, y - half, x + half, y + half), fill=acc + (alpha,))
+        wpx = width * s
+        for i in range(total):
+            u = i / total
+            fade = min(1.0, u / 0.28, (1 - u) / 0.28)  # the ends fade into the panel's edge
+            a = int(alpha * fade * fade * (3 - 2 * fade) if fade < 1 else alpha)
+            (x0, y0), (x1, y1) = pts[i], pts[i + 1]
+            d.line([(x0, y0), (x1, y1)], fill=acc + (a,), width=max(1, int(wpx)))
+            d.ellipse((x1 - wpx / 2, y1 - wpx / 2, x1 + wpx / 2, y1 + wpx / 2), fill=acc + (a,))
         return lay
 
     img = stroke(glow_w, glow_a).filter(ImageFilter.GaussianBlur(blur * s))
