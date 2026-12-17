@@ -110,6 +110,7 @@ class Panel:
         due = force or self.urgent or self.base is None or now - self.base_time >= self.data_interval
         if ckey != self.content_key and due:
             old, old_split, old_struct = self.base, self.base_split, self._struct
+            self._old_head = getattr(self, "base_head", wrist_panel.HEAD_SPLIT)
             self._render((rows, connected, paused, locked, warns, reset, self.ui), now)
             self._start_transition(
                 old, old_split, old_struct, (rows, connected, paused, locked, warns, reset, self.ui), now
@@ -249,6 +250,24 @@ class Panel:
 
         struct = self._structure()
         self._struct = struct
+        if (
+            old is not None
+            and struct == old_struct
+            and not self.urgent
+            and not self.economy
+            and self.anim is None
+            and old.width == self.base.width
+            and old.height != self.base.height
+            and getattr(self, "_old_head", None) == getattr(self, "base_head", None)
+        ):
+            # New data changed the height (an alert line came or went): the panel grows and
+            # shrinks smoothly instead of jumping — the same height curve and fade as a press
+            try:
+                self.anim = Transition(old, old_split, self.base, self.base_split, self.base_head)
+            except Exception as e:
+                self.log(f"Анимация пропущена: {e}")
+                self.anim = None
+            return
         if old is None or old_struct is None or struct == old_struct or not self.urgent or self.economy:
             return
         new, new_split = self.base, self.base_split
@@ -270,13 +289,20 @@ class Panel:
                 self.anim = None
             return
         header = None
+        old_head = getattr(self, "_old_head", wrist_panel.HEAD_SPLIT)
+        new_head = getattr(self, "base_head", wrist_panel.HEAD_SPLIT)
+        # pillars ↔ title trade places only when the header keeps its height; the slim header of
+        # the open grid instead shrinks/grows with the panel and its content cross-fades
         swap_head = (
-            struct[0] == old_struct[0] == "main" and struct[2] != old_struct[2] and not self.ui.get("kit")
+            struct[0] == old_struct[0] == "main"
+            and struct[2] != old_struct[2]
+            and not self.ui.get("kit")
+            and old_head == new_head
         )
         ghost, tiles, plain, rings = None, (), None, ()
         opening = struct[0] == "main" and struct[2] and not (old_struct[0] == "main" and old_struct[2])
         wave = list(self.wave) if struct[0] != old_struct[0] else []
-        saved = self.base, self.regions, self.base_split
+        saved = self.base, self.regions, self.base_split, getattr(self, "base_head", wrist_panel.HEAD_SPLIT)
         if wave:  # history and summary rows come in one after another
             self._render_raw(state[:6] + (dict(self.ui, _ghost=True),), now)
             ghost = self.base
@@ -292,7 +318,7 @@ class Panel:
         elif swap_head:  # closing: the header without pillars or title, as a background
             self._render_raw(state[:6] + (dict(self.ui, _nostrip=True),), now)
             header = (self.base, wrist_panel.LAST_STRIP, False)
-        self.base, self.regions, self.base_split = saved
+        self.base, self.regions, self.base_split, self.base_head = saved
         if opening:
             tiles = sorted(
                 (box for box, bid in self.regions if bid.startswith(("pick:", "dev:"))),
@@ -306,7 +332,7 @@ class Panel:
                 old_split,
                 new,
                 new_split,
-                wrist_panel.HEAD_SPLIT,
+                (old_head, new_head),
                 ghost,
                 tiles,
                 plain=plain,
@@ -494,6 +520,7 @@ class Panel:
         else:
             self._render_page(state, now, vui)
         self.base_split = wrist_panel.LAST_BOTTOM
+        self.base_head = wrist_panel.LAST_HEAD
 
     def _full_height(self, state, now):
         """The tallest the main page gets (``wrist_panel.FULL_NATURAL``): the panel's height the

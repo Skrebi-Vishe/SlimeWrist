@@ -101,7 +101,9 @@ class TestVRLock(unittest.TestCase):
         client.trackers[0].battery = 17
         new = panel.draw(force=True)
         self.assertNotEqual(image.tobytes(), new.tobytes())
-        panel.press(center(controls['lock']))
+        # a new alert line makes the page taller (in VR its bottom stays put): ask where the lock is now
+        lock = next(box for box, bid in panel.regions if bid == 'lock')
+        panel.press(center(lock))
         panel.draw(force=True)
         self.assertFalse(panel.vr_locked)
         box = next(box for box, bid in panel.regions if bid == 'full')
@@ -121,7 +123,7 @@ class TestVRLock(unittest.TestCase):
             panel.page = page
             panel.draw(force=True)
             box = next(box for box, bid in panel.regions if bid == 'lock')
-            self.assertEqual(box[2] - box[0], 52)
+            self.assertEqual(box[2] - box[0], 60)  # the bottom row's size for main controls
             panel.press(center(box))
             self.assertTrue(panel.vr_locked)
             self.assertEqual(panel.page, 'main')

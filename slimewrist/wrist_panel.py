@@ -134,7 +134,8 @@ def off_strip(cv, y0, y1) -> bool:
 def draw_header(cv, looks, live, paused, cfg, ui, now, hover, flash, locked, regions, open_):
     """Clock, pillars or title, expand arrow and the 2×2 controls. ``ui["active"]`` lights the gear."""
     x0, y0, x1 = PAD, PAD, W - PAD
-    global LAST_STRIP
+    global LAST_STRIP, LAST_HEAD
+    LAST_HEAD = HEAD_SPLIT
     if off_strip(cv, y0 - 24, y0 + HEADER_H + 24):
         return LAST_STRIP[0], LAST_STRIP[2]
     panel_card(cv, (x0, y0, x1, y0 + HEADER_H))
@@ -164,9 +165,10 @@ HEADER_SLIM = 72  # the header while the grid is open: one line, the grid says t
 
 def draw_header_slim(cv, looks, live, paused, cfg, ui, now):
     """Clock and «3/8 готовы · 20 мин» in one line — no title, no counts said twice."""
-    global LAST_EXPAND, LAST_STRIP
+    global LAST_EXPAND, LAST_STRIP, LAST_HEAD
     x0, y0, x1 = PAD, PAD, W - PAD
-    LAST_EXPAND = (True, True)
+    LAST_EXPAND = (cfg.get("vr_panel", "collapsed") != "expanded", True)  # «always open»: nothing to close
+    LAST_HEAD = PAD + HEADER_SLIM + GAP // 2
     if off_strip(cv, y0 - 24, y0 + HEADER_SLIM + 24):
         return
     panel_card(cv, (x0, y0, x1, y0 + HEADER_SLIM))
@@ -726,6 +728,7 @@ def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, 
 LAST_BOTTOM = 0  # set by bottom(): top of the alert line and buttons of the last drawn page
 LAST_STRIP = (0, 0, 0, 0)  # the pillars / «Все трекеры» area of the last header (transitions)
 HEAD_SPLIT = PAD + HEADER_H + GAP // 2  # transitions keep everything above this line in place
+LAST_HEAD = HEAD_SPLIT  # the same line of the last drawn page (lower with the slim header)
 
 
 LAST_ALERT: tuple | None = None  # (tone, text without digits) of the alert line last drawn
@@ -1040,6 +1043,12 @@ def _grid2(cv, looks, y, picked, dev_picked, sections, locked, regions, ghost=Fa
         for i, it in enumerate(items):  # in the same columns as the trackers above
             px0 = x0 + 12 + (i % cols) * (cell_w + 4)
             py0 = yy + (i // cols) * (PILL_H + 4)
+            if ghost is True:  # a transition flies it in with the tiles
+                if not locked:
+                    regions.append(
+                        ((int(px0), int(py0), int(px0 + cell_w), int(py0 + PILL_H)), f"dev:{it.id}")
+                    )
+                continue
             _dev_pill(cv, it, px0, py0, cell_w, dev_picked == it.id, regions, f"dev:{it.id}", locked)
         n = (len(items) + cols - 1) // cols
         yy += n * PILL_H + (n - 1) * 4 + 8

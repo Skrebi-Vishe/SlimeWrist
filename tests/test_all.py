@@ -425,7 +425,7 @@ class TestSettings(unittest.TestCase):
                 sizes.add(img.size)
                 ids = [r[1] for r in regions]
                 self.assertEqual(len(ids), len(set(ids)))
-                self.assertIn("back", ids)
+                self.assertIn("nav_back", ids)
                 self.assertIn(f"tab:{tab}", ids)
                 all_ids += ids
             self.assertEqual(len(sizes), 1, "высота меняется между вкладками")
@@ -764,7 +764,7 @@ class TestPanel(unittest.TestCase):
         p.press(self.center(p, "set:hand:right"))
         self.assertEqual(cfg["hand"], "right")
         p.draw()
-        p.press(self.center(p, "back"))
+        p.press(self.center(p, "nav_back"))  # «← Назад» in the bottom row
         self.assertEqual(p.page, "main")
         p.press(self.center(p, "settings"))
         p.draw()  # the gear opens the settings...
@@ -791,7 +791,7 @@ class TestPanel(unittest.TestCase):
         p.press(self.center(p, "set:notify_size:l"))
         p.draw()
         self.assertEqual(cfg["notify_size"], "l")
-        p.press(self.center(p, "notify_done"))
+        p.press(self.center(p, "nav_back"))  # back one level: the settings
         p.draw()
         self.assertEqual(p.page, "settings")
 
@@ -815,7 +815,7 @@ class TestPanel(unittest.TestCase):
         p.draw()
         self.assertEqual(cfg["offset_palm"]["left"], DEFAULTS["offset_palm"]["left"])
         self.assertEqual(cfg["shift_cm"], 0)
-        p.press(self.center(p, "move_done"))
+        p.press(self.center(p, "nav_back"))
         p.draw()
         self.assertEqual(p.page, "settings")
 

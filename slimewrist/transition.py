@@ -110,6 +110,27 @@ def _put(out, crop, mask, xy, op, dy, s):
     out.paste(im, (x, y), mk)
 
 
+def _layer2(img, img_head, head, split, height):
+    """As ``_layer``, for a header that changes height: the picture's own header (``img_head``
+    tall) is cut at the moving line ``head``, and the rest hangs below that line."""
+    w = img.width
+    hb = img.height - split
+    out = Image.new("RGBA", (w, height), (0, 0, 0, 0))
+    img_head = min(img_head, split)
+    top = max(0, min(img_head, head))
+    if top:
+        out.paste(img.crop((0, 0, w, top)), (0, 0))
+    avail = max(0, height - hb - head)
+    mid_h = split - img_head
+    if mid_h > 0 and avail > 0:
+        out.paste(img.crop((0, img_head, w, img_head + min(mid_h, avail))), (0, head))
+        if avail > mid_h:
+            row = img.crop((0, max(img_head, split - 3), w, max(img_head, split - 3) + 1))
+            out.paste(row.resize((w, avail - mid_h)), (0, head + mid_h))
+    out.paste(img.crop((0, split, w, img.height)), (0, height - hb))
+    return out
+
+
 def _layer(img, head, split, height):
     """``img`` laid out at ``height``: header on top, the bottom block at the lower edge, the
     middle clipped (closing) or continued with its last background row (opening)."""
@@ -127,6 +148,10 @@ def _layer(img, head, split, height):
             out.paste(row.resize((w, avail - mid_h)), (0, head + mid_h))
     out.paste(img.crop((0, split, w, img.height)), (0, height - hb))
     return out
+
+
+QUICK_S = 0.16  # s: texts that change in place cross-fade this fast
+QUICK_BOTTOM = 12 + 76  # px: the bottom row of controls (its pad and height) from the lower edge
 
 
 class Transition:
@@ -149,7 +174,11 @@ class Transition:
         swap=None,
     ):
         self.old, self.new = old.convert("RGBA"), new.convert("RGBA")
-        self.old_split, self.new_split, self.head = old_split, new_split, head
+        self.old_split, self.new_split = old_split, new_split
+        # the header's lower line in the old and the new picture (they differ when the grid opens
+        # under the slim header): it moves with the same curve as the height
+        self.old_head, self.new_head = head if isinstance(head, tuple) else (head, head)
+        self.head = self.new_head
         self.ghost = ghost.convert("RGBA") if ghost is not None else None
         self.tiles = []  # (box, crop, ring) of the new picture, in wave order
         src = plain.convert("RGBA") if plain is not None else self.new
@@ -200,9 +229,31 @@ class Transition:
         e = EASE(min(1.0, t / HEIGHT_S))
         h = round(self.old.height + (self.new.height - self.old.height) * e)
         a = EASE_CSS(min(1.0, t / FADE_S))
-        old = _layer(self.old, self.head, self.old_split, h)
-        new = _layer(self.ghost if self.ghost is not None else self.new, self.head, self.new_split, h)
+        if self.old_head == self.new_head:
+            old = _layer(self.old, self.head, self.old_split, h)
+            new = _layer(self.ghost if self.ghost is not None else self.new, self.head, self.new_split, h)
+            shift = 0
+        else:
+            hl = round(self.old_head + (self.new_head - self.old_head) * e)
+            old = _layer2(self.old, self.old_head, hl, self.old_split, h)
+            src = self.ghost if self.ghost is not None else self.new
+            new = _layer2(src, self.new_head, hl, self.new_split, h)
+            shift = hl - self.new_head  # the new page's body sits this much lower for now
         out = Image.blend(old, new, a)
+        if self.old_head != self.new_head:
+            # Text that changes in place (the header, «Все трекеры» ↔ «Свернуть») swaps quickly:
+            # a slow cross-fade would show both texts over each other for a third of a second.
+            q = EASE_CSS(max(0.0, min(1.0, (t - 0.03) / QUICK_S)))
+            if 0 < q < 1:
+                for y0, y1 in ((0, hl), (h - QUICK_BOTTOM, h)):
+                    if y1 > y0:
+                        box = (0, y0, out.width, y1)
+                        out.paste(Image.blend(old.crop(box), new.crop(box), q), box[:2])
+            elif q >= 1:
+                for y0, y1 in ((0, hl), (h - QUICK_BOTTOM, h)):
+                    if y1 > y0:
+                        box = (0, y0, out.width, y1)
+                        out.paste(new.crop(box), box[:2])
         if self.header is not None:
             self._header(out, t)
         if self.tiles:
@@ -214,8 +265,8 @@ class Transition:
                 if ring:
                     q = EASE_CSS(min(1.0, (t - delay) / RING_S))
                     tile = _ring(tile, ring[0], ring[1], ring[2] * q)
-                if p >= 1 and y1 <= limit:
-                    out.alpha_composite(tile, (x0, y0))
+                if p >= 1 and y1 + shift <= limit:
+                    out.alpha_composite(tile, (x0, y0 + shift))
                     continue
                 k = EASE(min(1.0, p))
                 op = EASE_CSS(min(1.0, (t - delay) / FADE_S))
@@ -226,7 +277,7 @@ class Transition:
                     alpha = im.getchannel("A").point(lambda v, op=op: int(v * op))
                     im.putalpha(alpha)
                 px = round((x0 + x1) / 2 - tw / 2)
-                py = round((y0 + y1) / 2 - th / 2 + dy * (1 - k))
+                py = round((y0 + y1) / 2 - th / 2 + dy * (1 - k)) + shift
                 if py + th > limit:  # clip at the moving lower edge
                     keep = limit - py
                     if keep <= 0:

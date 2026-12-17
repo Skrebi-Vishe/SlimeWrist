@@ -647,5 +647,6 @@
  "Зарядите перед игрой": "Charge before playing",
  "Напоминать о сбросе": "Remind to reset",
  "Экономия при малом числе кадров": "Save resources at low frame rate",
- "Свернуть": "Collapse"
+ "Свернуть": "Collapse",
+ "Назад": "Back"
 }
