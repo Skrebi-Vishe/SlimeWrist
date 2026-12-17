@@ -256,7 +256,8 @@ def _expand_button(cv, x, y, w, open_, hover, flash, locked, regions):
     tw = cv.tlen(label, f)
     gx = x + (w - (tw + 8 + 22)) / 2
     cv.text((gx, y + ICON_BTN / 2), label, f, ink, anchor="lm")
-    paste_ui(cv, "chevron_up" if open_ else "chevron_down", gx + tw + 8 + 11, y + ICON_BTN / 2, 22, ink)
+    # the arrow shows where the panel goes: it opens upwards (its bottom stays), closes downwards
+    paste_ui(cv, "chevron_down" if open_ else "chevron_up", gx + tw + 8 + 11, y + ICON_BTN / 2, 22, ink)
     if not locked:
         regions.append((tuple(int(v) for v in box), "expand"))
 
