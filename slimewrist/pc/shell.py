@@ -382,6 +382,7 @@ class DeviceRail(QWidget):
         p.drawLine(QPointF(18, 0.5), QPointF(self.width() - 18, 0.5))
         p.end()
 
+
 class UpdateCard(QWidget):
     """«Доступна версия 1.1.0» with «Обновить» and «Позже», floating in the window's corner.
 

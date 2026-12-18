@@ -193,7 +193,6 @@ def draw_ring(p, rect, value, color, width):
         p.drawArc(rect, 90 * 16, -int(360 * 16 * min(1.0, value)))
 
 
-
 def draw_device_badge(p, center, ring, it, ratio, width=4.0):
     """A SteamVR device (``wrist_panel.Dev``): charge ring, tinted disc and icon, all painted,
     so nothing square shows behind it on any background."""

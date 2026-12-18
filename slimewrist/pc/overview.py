@@ -704,11 +704,7 @@ class DetailPanel(Panel):
         self.facts[3].set_value("SteamVR")
         charging = dev.progress == tr("заряжается")
         self.advice.setText(
-            tr("Заряжается.")
-            if charging
-            else tr("Поставьте на зарядку после игры.")
-            if low
-            else ""
+            tr("Заряжается.") if charging else tr("Поставьте на зарядку после игры.") if low else ""
         )
         self._fit_advice()
         self.chart_title.setText(tr("Заряд за сеанс"))
