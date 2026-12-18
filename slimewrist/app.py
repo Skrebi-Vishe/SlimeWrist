@@ -1043,8 +1043,14 @@ class VrLoop:
                     and hasattr(ov, "fade_next_image")
                 ):
                     ov.fade_next_image()  # a new alert line fades in, not pops
-                if pressed and ov.visible and not panel.moving and hasattr(ov, "fade_next_image"):
-                    ov.fade_next_image()  # a press: the new picture fades in, as in the design
+                # a press: the new picture fades in, as in the design — unless the press started
+                # an animation: that draws its own crossfade inside the picture, and a fading
+                # second buffer of another height showed through as a double image while
+                # SteamVR was slow to take frames
+                animating = panel.anim is not None
+                if pressed and ov.visible and not panel.moving and not animating:
+                    if hasattr(ov, "fade_next_image"):
+                        ov.fade_next_image()
                 self.upload(image)
             self.next_draw = now + (0.7 if ov.visible else 3.0)
 

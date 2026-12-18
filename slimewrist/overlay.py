@@ -312,7 +312,11 @@ class WristOverlay:
             if material is not None:
                 material.resize(size)
             self.size = size
-            self.__dict__.setdefault("img_h", [None, None])[new] = size[1]
+            heights = self.__dict__.setdefault("img_h", [None, None])
+            # two buffers of different heights are placed by their own bottoms: faded over each
+            # other they would show a double picture, so a change of height never crossfades
+            same_h = heights[old] == size[1]
+            heights[new] = size[1]
             self.ov.setOverlayWidthInMeters(
                 self.handles[new], self.panel_w()
             )  # a wider panel is wider on the arm
@@ -336,7 +340,7 @@ class WristOverlay:
             # translucent panels for an arbitrary 100 ms while the scene stalls.
             if self.visible:
                 self.ov.showOverlay(self.handles[new])
-            if old != new and self.visible and getattr(self, "_fade_next", False):
+            if old != new and self.visible and getattr(self, "_fade_next", False) and same_h:
                 # a press: the old picture stays on top and fades out (see _fade_step)
                 self.ov.setOverlaySortOrder(self.handles[old], 11)
                 self._fade = (self.handles[old], time.monotonic())
