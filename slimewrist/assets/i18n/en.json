@@ -650,5 +650,11 @@
  "Свернуть": "Collapse",
  "Назад": "Back",
  "Пауза трекинга": "Pause tracking",
- "Продолжить трекинг": "Resume tracking"
+ "Продолжить трекинг": "Resume tracking",
+ "Нажмите — подробности": "Click for details",
+ "Заряжается.": "Charging.",
+ "Поставьте на зарядку после игры.": "Put it on charge after playing.",
+ "Заряд за сеанс": "Battery this session",
+ "заряд, %": "battery, %",
+ "Источник": "Source"
 }

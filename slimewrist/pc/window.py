@@ -113,6 +113,7 @@ class Window(QMainWindow):
         col.addWidget(TopStrip(self))
         self.stack = QStackedWidget()
         self.overview = Overview(self)
+        self.sidebar.devices.picked.connect(self.overview.pick_dev)  # 2.0: headset or controller
         self.settings = SettingsPage(self)
         self.help = HelpPage()
         for page in (self.overview, self.settings, self.help):

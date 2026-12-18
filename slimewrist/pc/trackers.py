@@ -2,8 +2,6 @@
 # Copyright (c) 2026 Skrebi (Skrebi-Vishe)
 """Tracker tiles (the «Плитки» view) and the empty states of the overview page."""
 
-import os
-
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
@@ -22,7 +20,6 @@ from .. import theme
 from ..i18n import tr
 from .common import (
     BOLD,
-    ICON_DIR,
     INK,
     MUTED,
     SEMI,
@@ -30,7 +27,7 @@ from .common import (
     Size,
     css,
     draw_badge,
-    draw_icon,
+    draw_device_badge,
     draw_problem_icon,
     draw_ring,
     elide,
@@ -38,7 +35,6 @@ from .common import (
     qcolor,
     screen_ratio,
     text_label,
-    tinted_pixmap,
     ui_pixmap,
 )
 from .style import RADIUS_CONTROL, Button, pct_text, temp_text
@@ -419,16 +415,7 @@ class DevicesWidget(QWidget):
             p.drawRoundedRect(box, RADIUS_CONTROL, RADIUS_CONTROL)
             pad, ring = 16.0, 52.0
             c = QPointF(box.left() + pad + ring / 2, box.top() + pad + ring / 2)
-            draw_ring(
-                p, QRectF(c.x() - ring / 2 + 2, c.y() - ring / 2 + 2, ring - 4, ring - 4), it.p, it.color, 4
-            )
-            r = ring * 0.36
-            p.setPen(QPen(qcolor(it.color, 97), 1))
-            p.setBrush(qcolor(it.color, 41))
-            p.drawEllipse(c, r, r)
-            size = int(ring * 0.42)
-            path = it.icon if os.path.isabs(str(it.icon)) else os.path.join(ICON_DIR, f"{it.icon}.png")
-            draw_icon(p, c.x() - size / 2, c.y() - size / 2, tinted_pixmap(path, it.light, size, ratio))
+            draw_device_badge(p, c, ring, it, ratio)
             x0, x1 = box.left() + pad, box.right() - pad
             w = x1 - x0
             y = box.top() + pad + ring + 14

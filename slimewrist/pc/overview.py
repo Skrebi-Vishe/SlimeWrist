@@ -23,13 +23,25 @@ from ..i18n import tk, tr, trn
 from ..looks import PC_KIND, Look, advice, minutes_up
 from ..model import MIN_WARMUP
 from ..steamvr_devices import fmt_left
-from .common import KeyFocus, draw_icon, drop_focus, elide, focus_ring, font, qcolor, screen_ratio, ui_pixmap
+from .common import (
+    KeyFocus,
+    draw_device_badge,
+    draw_icon,
+    drop_focus,
+    elide,
+    focus_ring,
+    font,
+    qcolor,
+    screen_ratio,
+    ui_pixmap,
+)
 from .style import (
     CARD,
     FAINT,
     INK,
     MEDIUM,
     MUTED,
+    NBSP,
     RADIUS,
     RADIUS_CONTROL,
     SEMI,
@@ -424,6 +436,7 @@ class Chart(QWidget):
     def __init__(self):
         super().__init__()
         self.samples, self.color = (), ACCENT
+        self.percent = False  # 2.0: a device's charge, 0–100 %, instead of a temperature
         self.cold_visible = False
         self.setMinimumHeight(72)  # a 700 px tall window must still fit the whole page
 
@@ -440,18 +453,19 @@ class Chart(QWidget):
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        left = self.AXIS + s
+        axis = 38 if self.percent else self.AXIS  # «100 %» is wider than «35°»
+        left = axis + s
         area = QRectF(left, 8, self.width() - left, self.height() - 8 - 4 - 18)
-        lo, hi = chart_range([v for _t, v in self.samples])
-        self.cold_visible = lo <= COLD <= hi
+        lo, hi = (0.0, 100.0) if self.percent else chart_range([v for _t, v in self.samples])
+        self.cold_visible = not self.percent and lo <= COLD <= hi
         p.setFont(font(12))
         for frac, val in ((0.0, hi), (0.5, (lo + hi) / 2), (1.0, lo)):
             y = area.top() + area.height() * frac
             p.setPen(QColor(FAINT))
             p.drawText(
-                QRectF(0, y - 9, self.AXIS, 18),
+                QRectF(0, y - 9, axis, 18),
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                f"{val:g}°",
+                f"{val:g}{NBSP}%" if self.percent else f"{val:g}°",
             )
             if frac < 1:
                 p.setPen(QPen(qcolor("#FFFFFF", 15), 1))
@@ -526,13 +540,14 @@ class Legend(QWidget):
         super().__init__()
         self.color = ACCENT
         self.cold = False  # show the 15 °C entry only when the chart draws that line
+        self.text = tr("температура, °C")
         self.setFixedHeight(18)
 
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setFont(font(12))
         x = 0.0
-        entries = [(self.color, tr("температура, °C"))]
+        entries = [(self.color, self.text)]
         if self.cold:
             entries.append((MUTED, tr("15 °C — холодный старт")))
         for color, text in entries:
@@ -577,14 +592,21 @@ class Head(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.look = None
+        self.look = self.dev = None
         self.setFixedHeight(44)
 
     def set_look(self, look):
-        self.look = look
+        self.look, self.dev = look, None
+        self.update()
+
+    def set_dev(self, dev):
+        self.look, self.dev = None, dev
         self.update()
 
     def paintEvent(self, _e):
+        if self.dev is not None:
+            self._paint_dev()
+            return
         if self.look is None:
             return
         p = QPainter(self)
@@ -599,6 +621,22 @@ class Head(QWidget):
         p.setFont(f2)
         p.setPen(QColor(self.look.color))
         p.drawText(QRectF(56, 22, room, 20), Qt.AlignmentFlag.AlignVCenter, elide(self.look.state, f2, room))
+        p.end()
+
+    def _paint_dev(self):
+        dev = self.dev
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        draw_device_badge(p, QPointF(22, 22), 44, dev, screen_ratio(self), 3.5)
+        room = self.width() - 56
+        f = font(15, SEMI)
+        p.setFont(f)
+        p.setPen(QColor(INK))
+        p.drawText(QRectF(56, 2, room, 20), Qt.AlignmentFlag.AlignVCenter, elide(dev.name, f, room))
+        f2 = font(13)
+        p.setFont(f2)
+        p.setPen(QColor(dev.color if dev.bat is not None and dev.bat <= 35 else SOFT))
+        p.drawText(QRectF(56, 22, room, 20), Qt.AlignmentFlag.AlignVCenter, elide(dev.state, f2, room))
         p.end()
 
 
@@ -625,7 +663,8 @@ class DetailPanel(Panel):
         body.addWidget(self.head)
         grid = QGridLayout()
         grid.setSpacing(s)
-        self.facts = [Fact(t) for t in (tr("Температура"), tr("Заряд"), tr("На связи"), tr("Хватит ещё"))]
+        self.titles = (tr("Температура"), tr("Заряд"), tr("На связи"), tr("Хватит ещё"))
+        self.facts = [Fact(t) for t in self.titles]
         for i, f in enumerate(self.facts):
             grid.addWidget(f, i // 2, i % 2)
         body.addLayout(grid)
@@ -635,7 +674,8 @@ class DetailPanel(Panel):
         body.addWidget(self.advice)
         chart = QVBoxLayout()  # title, chart and legend sit closer together: s
         chart.setSpacing(s)
-        chart.addWidget(label(tr("Температура за сеанс"), 12, MUTED))
+        self.chart_title = label(tr("Температура за сеанс"), 12, MUTED)
+        chart.addWidget(self.chart_title)
         self.chart = Chart()
         self.chart.setMaximumHeight(240)  # one line of a few degrees: a tall chart is mostly empty
         chart.addWidget(self.chart)
@@ -645,8 +685,44 @@ class DetailPanel(Panel):
         body.addStretch(1)  # below the chart: free space, not a stretched empty chart
         lay.addLayout(body, 1)
 
+    def _titles(self, titles):
+        for f, t in zip(self.facts, titles):
+            if f.title != t:
+                f.title = t
+                f.update()
+
+    def set_device(self, dev, history, since_s):
+        """2.0: the headset or a controller picked in the rail, in the place of a tracker."""
+        self.head.set_dev(dev)
+        self._titles((tr("Заряд"), tr("Хватит ещё"), tr("На связи"), tr("Источник")))
+        low = dev.bat is not None and dev.bat <= 20
+        bat = None if dev.bat is None else int(round(dev.bat))
+        self.facts[0].set_value(pct_text(bat), RED if low else INK)
+        left = dev.a[1] if dev.a and dev.a[1] else "—"
+        self.facts[1].set_value(left, RED if low and left != "—" else INK)
+        self.facts[2].set_value(fmt_left(since_s / 60) if since_s else "—")
+        self.facts[3].set_value("SteamVR")
+        charging = dev.progress == tr("заряжается")
+        self.advice.setText(
+            tr("Заряжается.")
+            if charging
+            else tr("Поставьте на зарядку после игры.")
+            if low
+            else ""
+        )
+        self._fit_advice()
+        self.chart_title.setText(tr("Заряд за сеанс"))
+        self.chart.percent = True
+        self.chart.set_data(history, dev.color)
+        self.legend.color, self.legend.cold, self.legend.text = dev.color, False, tr("заряд, %")
+        self.legend.update()
+
     def set_look(self, look, low):
         self.head.set_look(look)
+        self._titles(self.titles)
+        self.chart_title.setText(tr("Температура за сеанс"))
+        self.chart.percent = False
+        self.legend.text = tr("температура, °C")
         self.facts[0].set_value(temp_text(look.temp))
         self.facts[1].set_value(pct_text(look.bat), RED if look.low_bat else INK)
         seen = getattr(look.row, "observed_seconds", 0)
@@ -690,11 +766,15 @@ def size_tier(w, tier=0):
     return tier
 
 
+HC_IDS = ("hmd", "left", "right")  # wrist_panel.Dev ids of the headset and controllers
+
+
 class Overview(QWidget):
     def __init__(self, window):
         super().__init__()
         self.window_ = window
         self.picked, self.alert_i = 0, 0
+        self.dev_picked = None  # 2.0: id of the headset or controller shown on the right
         self.tier = 0
         self.looks, self.alerts = [], []
         self.toast = ("", "calm", 0.0)  # text, tone, until (monotonic)
@@ -793,7 +873,13 @@ class Overview(QWidget):
 
     # interactions
     def pick(self, i):
-        self.picked = i
+        self.picked, self.dev_picked = i, None
+        self.window_.refresh(data=False)
+
+    def pick_dev(self, dev_id):
+        self.dev_picked = dev_id
+        if self.window_.stack.currentWidget() is not self:  # picked from another page
+            self.window_.navigate("trackers")
         self.window_.refresh(data=False)
 
     def say(self, text, tone, seconds=3.0):
@@ -862,11 +948,22 @@ class Overview(QWidget):
         except Exception:
             sections, kit, _extra = [], None, []
         kit_mode = bool(kit) and not (live and rows)
+        # headset and controllers live in the sidebar (above the SlimeVR link), not in the grid
+        hc = [it for _t, items in sections for it in items if it.id in HC_IDS]
+        sections = [(t, [it for it in items if it.id not in HC_IDS]) for t, items in sections]
+        sections = [sec for sec in sections if sec[1]]
+        if self.dev_picked not in {it.id for it in hc}:
+            self.dev_picked = None
         self.picked = min(self.picked, max(0, len(looks) - 1))
         w = size.w  # the window width decides the layout, like the design
         self.tier = size_tier(w, self.tier)
         with_detail = live and bool(looks) and self.tier == 0
         self._apply_size(w, with_detail)
+        shown = with_detail and not kit_mode
+        dev = next((it for it in hc if it.id == self.dev_picked), None) if shown else None
+        rail = getattr(getattr(self.window_, "sidebar", None), "devices", None)
+        if rail is not None:
+            rail.set_devices(hc, dev.id if dev else None, shown)
         ready = sum(lk.kind == "ready" for lk in looks)
         self._subtitle(link, paused, ready, len(looks))
         self._commands(live, paused, reset, now)
@@ -918,8 +1015,13 @@ class Overview(QWidget):
             return
         self._cards(looks, ready, low)
         mode = cfg.get("desktop_layout", "tiles")
-        self.trackers.update_view(looks, self.picked, mode, size, w >= 1600, sections)
-        if with_detail:
+        self.trackers.update_view(looks, -1 if dev else self.picked, mode, size, w >= 1600, sections)
+        if with_detail and dev is not None:
+            devs = self.window_.panel.v2.devices
+            now_m = time.monotonic()
+            since = devs.since.get(dev.id)
+            self.detail.set_device(dev, devs.history.get(dev.id, ()), now_m - since if since else 0)
+        elif with_detail:
             self.detail.set_look(looks[self.picked], low)
 
     def _subtitle(self, link, paused, ready, n):

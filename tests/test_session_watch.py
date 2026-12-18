@@ -61,3 +61,24 @@ class TestSessionWatch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDeviceHistory(unittest.TestCase):
+    """2.0: the PC window's charge chart and «На связи» for the headset and controllers."""
+
+    def test_history_steps_and_since_resets_when_switched_off(self):
+        from slimewrist.steamvr_devices import HIST_STEP, Device, SteamVRDevices
+
+        devs = SteamVRDevices()
+        devs.devices = [Device(0, "hmd", battery=80.0), Device(1, "left", battery=50.0)]
+        devs._remember(100.0)
+        devs._remember(100.0 + HIST_STEP / 2)  # too soon: no new point
+        devs._remember(100.0 + HIST_STEP)
+        self.assertEqual(len(devs.history["hmd"]), 2)
+        self.assertEqual(devs.since["left"], 100.0)
+        devs.devices = [Device(0, "hmd", battery=79.0)]  # the left controller switched off
+        devs._remember(200.0)
+        self.assertNotIn("left", devs.since)
+        devs.devices.append(Device(1, "left", battery=49.0))
+        devs._remember(300.0)
+        self.assertEqual(devs.since["left"], 300.0)

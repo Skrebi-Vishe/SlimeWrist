@@ -193,6 +193,22 @@ def draw_ring(p, rect, value, color, width):
         p.drawArc(rect, 90 * 16, -int(360 * 16 * min(1.0, value)))
 
 
+
+def draw_device_badge(p, center, ring, it, ratio, width=4.0):
+    """A SteamVR device (``wrist_panel.Dev``): charge ring, tinted disc and icon, all painted,
+    so nothing square shows behind it on any background."""
+    half = ring / 2
+    inset = half - width / 2
+    rect = QRectF(center.x() - inset, center.y() - inset, ring - width, ring - width)
+    draw_ring(p, rect, it.p, it.color, width)
+    r = ring * 0.36
+    p.setPen(QPen(qcolor(it.color, 97), 1))
+    p.setBrush(qcolor(it.color, 41))
+    p.drawEllipse(center, r, r)
+    size = max(8, int(ring * 0.42))
+    path = it.icon if os.path.isabs(str(it.icon)) else os.path.join(ICON_DIR, f"{it.icon}.png")
+    draw_icon(p, center.x() - size / 2, center.y() - size / 2, tinted_pixmap(path, it.light, size, ratio))
+
 def drop_focus(widget):
     """Before hiding ``widget``: if the keyboard focus is inside it, give it to the window.
 

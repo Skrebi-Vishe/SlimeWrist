@@ -650,5 +650,11 @@
  "Свернуть": "Réduire",
  "Назад": "Retour",
  "Пауза трекинга": "Suspendre le suivi",
- "Продолжить трекинг": "Reprendre le suivi"
+ "Продолжить трекинг": "Reprendre le suivi",
+ "Нажмите — подробности": "Cliquez pour les détails",
+ "Заряжается.": "En charge.",
+ "Поставьте на зарядку после игры.": "Mettez-le en charge après la partie.",
+ "Заряд за сеанс": "Batterie de la session",
+ "заряд, %": "batterie, %",
+ "Источник": "Source"
 }

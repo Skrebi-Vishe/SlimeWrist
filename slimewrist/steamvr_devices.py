@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from .i18n import tk, tr
 
 KITS = {"vive": "Vive Tracker", "tundra": "Tundra", "pico": "PICO Motion"}
+HIST_STEP = 30.0  # s between points of the charge chart
+HIST_KEEP = 6 * 3600.0  # s of charge history kept for the chart
 POLL = 2.0  # seconds between property reads (poses come every frame anyway)
 WINDOW = 600.0  # seconds of charge history for the «хватит ещё» forecast
 
@@ -139,6 +141,10 @@ class SteamVRDevices:
         self.next_poll = 0.0
         self._icons: dict = {}
         self._described: set = set()  # devices already written to the journal
+        # 2.0, PC window: the charge of the headset and controllers over the session (one point
+        # every HIST_STEP s, at most HIST_KEEP s) and since when each one has been connected
+        self.history: dict = {}
+        self.since: dict = {}
 
     def poll(self, system, poses=None, now=None):
         now = now if now is not None else time.monotonic()
@@ -149,7 +155,26 @@ class SteamVRDevices:
             self.devices = self._read(system, poses, now)
         except Exception:  # SteamVR going down mid-read: keep the last list
             pass
+        self._remember(now)
         return self.devices
+
+    def _remember(self, now):
+        here = set()
+        for d in self.devices:
+            if d.kind not in ("hmd", "left", "right") or not d.connected:
+                continue
+            here.add(d.kind)
+            self.since.setdefault(d.kind, now)
+            if d.battery is None:
+                continue
+            h = self.history.setdefault(d.kind, [])
+            if not h or now - h[-1][0] >= HIST_STEP:
+                h.append((now, d.battery))
+                while now - h[0][0] > HIST_KEEP:
+                    h.pop(0)
+        for kind in list(self.since):
+            if kind not in here:  # switched off: its time on the link starts again
+                self.since.pop(kind)
 
     def _read(self, system, poses, now):
         import openvr as V

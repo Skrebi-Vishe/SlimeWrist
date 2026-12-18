@@ -5,14 +5,23 @@ window buttons. Both the brand row and the strip drag the window."""
 
 import os
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..i18n import tk, tr
 from .common import (
     HERE,
     KeyFocus,
+    draw_device_badge,
     draw_icon,
     drop_focus,
     elide,
@@ -34,6 +43,7 @@ from .style import (
     SEMI,
     SOFT,
     TOP,
+    pct_text,
     s,
     text_width,
 )
@@ -235,6 +245,143 @@ class StatusCard(QAbstractButton):
         super().leaveEvent(e)
 
 
+class DeviceItem(KeyFocus, QAbstractButton):
+    """2.0: the headset or a controller in the rail: charge ring, charge, short name.
+
+    Hover: a tooltip with the charge and how long it lasts; click: its details on the right
+    (the same rounded square as an open page shows which one is picked)."""
+
+    H = 70  # three fit with the update reminder in a 700 px tall window
+    RING = 30.0
+
+    def __init__(self):
+        super().__init__()
+        self.dev, self.pickable, self.on = None, True, False
+        self.setFixedHeight(self.H)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+
+    def set_dev(self, dev, picked, pickable):
+        self.dev, self.pickable, self.on = dev, pickable, picked
+        self.setCursor(Qt.CursorShape.PointingHandCursor if pickable else Qt.CursorShape.ArrowCursor)
+        left = dev.a[1] if dev.a and dev.a[1] not in ("", "—") else ""
+        tone = RED if dev.bat is not None and dev.bat <= 20 else INK
+        pct = pct_text(_round(dev.bat))
+        more = tr("хватит ~{left}", left=left) if left else dev.state
+        lines = [f"<b>{dev.name}</b>", f"<span style='color:{tone}'>{pct}</span> · {more}"]
+        if pickable:
+            hint = tr("Нажмите — подробности")
+            lines.append(f"<span style='color:{ACCENT}'>{hint}</span>")
+        tip = "<br>".join(lines)
+        if tip != self.toolTip():
+            self.setToolTip(tip)
+            self.setAccessibleName(f"{dev.name}. {pct_text(_round(dev.bat))}")
+        self.update()
+
+    def enterEvent(self, e):
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self.update()
+        super().leaveEvent(e)
+
+    def paintEvent(self, _e):
+        if self.dev is None:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect())
+        box = QRectF((r.width() - 72) / 2, 1, 72, r.height() - 2)
+        on = self.on
+        if on or (self.underMouse() and self.pickable):
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(qcolor("#FFFFFF", 24 if on else 10))
+            p.drawRoundedRect(box, 8, 8)
+        if self.key_ring():
+            focus_ring(p, box, 8)
+        dev = self.dev
+        centre = QPointF(r.width() / 2, box.top() + 19)
+        draw_device_badge(p, centre, self.RING, dev, screen_ratio(self), 3.0)
+        f = font(13, SEMI)
+        p.setFont(f)
+        p.setPen(QColor(RED if dev.bat is not None and dev.bat <= 20 else INK))
+        value = QRectF(box.left(), box.top() + 35, 72, 17)
+        p.drawText(value, Qt.AlignmentFlag.AlignCenter, pct_text(_round(dev.bat)))
+        f2 = font(11, MEDIUM)
+        p.setFont(f2)
+        p.setPen(QColor(SOFT))
+        p.drawText(
+            QRectF(box.left() + 2, box.top() + 51, 68, 15),
+            Qt.AlignmentFlag.AlignCenter,
+            elide(dev.short_name, f2, 68),
+        )
+        p.end()
+
+
+def _round(b):
+    return None if b is None else int(round(b))
+
+
+class DeviceRail(QWidget):
+    """2.0: headset and controllers above the SlimeVR link, under a thin line.
+
+    Shrinks with the window: in a short window only the devices that fit are shown (the
+    headset first), so the rail never makes the window's minimum height larger."""
+
+    picked = Signal(str)
+    TOP, BOTTOM = 9, 4
+
+    def __init__(self):
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        self.items: list[DeviceItem] = []
+        self.count = 0
+        self.hide()
+
+    def sizeHint(self):
+        return QSize(88, self.TOP + DeviceItem.H * self.count + self.BOTTOM if self.count else 0)
+
+    def minimumSizeHint(self):
+        return QSize(0, 0)
+
+    def set_devices(self, devs, picked_id, pickable):
+        while len(self.items) < len(devs):
+            item = DeviceItem()
+            item.setParent(self)
+            item.clicked.connect(lambda _c=False, it=item: self._click(it))
+            self.items.append(item)
+        for i, item in enumerate(self.items[: len(devs)]):
+            item.set_dev(devs[i], devs[i].id == picked_id, pickable)
+        if len(devs) != self.count:
+            self.count = len(devs)
+            self.updateGeometry()
+            self._place()
+        self.setVisible(bool(devs))
+
+    def _place(self):
+        fit = max(0, int((self.height() - self.TOP - self.BOTTOM) // DeviceItem.H))
+        for i, item in enumerate(self.items):
+            shown = i < min(self.count, fit)
+            if shown:
+                item.setGeometry(0, self.TOP + i * DeviceItem.H, self.width(), DeviceItem.H)
+            item.setVisible(shown)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._place()
+
+    def _click(self, item):
+        if item.pickable and item.dev is not None:
+            self.picked.emit(item.dev.id)
+
+    def paintEvent(self, _e):
+        if not any(it.isVisible() for it in self.items):
+            return
+        p = QPainter(self)
+        p.setPen(QPen(qcolor("#FFFFFF", 17), 1))
+        p.drawLine(QPointF(18, 0.5), QPointF(self.width() - 18, 0.5))
+        p.end()
+
 class UpdateCard(QWidget):
     """«Доступна версия 1.1.0» with «Обновить» and «Позже», floating in the window's corner.
 
@@ -383,6 +530,8 @@ class Sidebar(QWidget):
             lay.addWidget(item)
             self.items[key] = item
         lay.addStretch(1)
+        self.devices = DeviceRail()  # 2.0: headset and controllers, over the SlimeVR link
+        lay.addWidget(self.devices)
         # after «Позже» on the update notice: a standing reminder above the SlimeVR link;
         # clicking it starts the update (it never starts on its own)
         self.update_item = NavItem("update", "download", tr("Обновить"))
