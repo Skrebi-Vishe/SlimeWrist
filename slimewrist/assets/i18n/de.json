@@ -293,7 +293,6 @@
  "Перерыв через": "Pause nach",
  "Напомнит снять шлем уведомлением в VR": "Ein Hinweis in VR erinnert dich, das Headset abzunehmen",
  "Режим сна: будить, если шлем ниже": "Schlafmodus: wecken, wenn Headset unter",
- "Остальные уведомления во сне молчат": "Andere Hinweise schweigen im Schlaf",
  "Итог сеанса и уведомления за сеанс": "Sitzungsbilanz und Hinweise der Sitzung",
  "Открываются на VR-панели: «Настройки» → «Сеанс»": "Auf dem VR-Panel: „Einstellungen“ → „Sitzung“",
  "в VR": "in VR",
@@ -660,5 +659,7 @@
  "Дёргается при перемещении? В Virtual Desktop выключите SSW.": "Ruckelt beim Verschieben? Schalten Sie SSW in Virtual Desktop aus.",
  "VR-панель дёргается при перемещении — ": "Das VR-Panel ruckelt beim Verschieben — ",
  "в Virtual Desktop выключите SSW (досчёт кадров).": "schalten Sie SSW (Bildsynthese) in Virtual Desktop aus.",
- "Сдвиг": "Versatz"
+ "Сдвиг": "Versatz",
+ "бета": "Beta",
+ "Бета · остальные уведомления во сне молчат": "Beta · andere Hinweise schweigen im Schlaf"
 }

@@ -663,18 +663,14 @@ class Panel:
             self._last_event = 'Переподключение к SlimeVR'
             self.cfg._last_event = self._last_event
         elif bid == "settings":  # the gear opens the settings and closes them again
+            if self.page == "sleep":
+                return  # asleep: only «Проснуться» leaves the sleep mode
             self.page = "main" if self.page in SUBPAGES else "settings"
         elif bid == "back":
             self.page = "main"
         elif bid == "nav_back":  # «← Назад» in the bottom row: back where this page was opened from
             if self.page == "sleep":
-                target = self.back_target()
                 self.do_command("wake", hide_cb)
-                self._going_back = True
-                try:
-                    self.page = target
-                finally:
-                    self._going_back = False
                 return
             self.go_back()
         elif bid.startswith("tab:"):
@@ -717,8 +713,9 @@ class Panel:
             self.page = bid[:-5]
             if bid == "sleep_page":
                 c.set_paused(True)
-        elif bid == "wake":
-            self.page = "main"
+        elif bid == "wake":  # back where the sleep was turned on, tracking on again
+            if self.page == "sleep":
+                self.go_back()
             c.set_paused(False)
         elif bid.startswith("pick:") and getattr(self, "_kit_ids", None):  # 2.0: a kit tracker's pillar
             i = int(bid[5:])

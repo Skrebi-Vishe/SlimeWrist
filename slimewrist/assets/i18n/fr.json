@@ -293,7 +293,6 @@
  "Перерыв через": "Pause après",
  "Напомнит снять шлем уведомлением в VR": "Une notification en VR rappelle d’enlever le casque",
  "Режим сна: будить, если шлем ниже": "Mode veille : réveiller si le casque passe sous",
- "Остальные уведомления во сне молчат": "Les autres notifications se taisent en veille",
  "Итог сеанса и уведомления за сеанс": "Bilan et notifications de la séance",
  "Открываются на VR-панели: «Настройки» → «Сеанс»": "S’ouvrent sur le panneau VR : « Réglages » → « Séance »",
  "в VR": "en VR",
@@ -660,5 +659,7 @@
  "Дёргается при перемещении? В Virtual Desktop выключите SSW.": "Ça tremble en le déplaçant ? Désactivez SSW dans Virtual Desktop.",
  "VR-панель дёргается при перемещении — ": "Le panneau VR tremble pendant le déplacement — ",
  "в Virtual Desktop выключите SSW (досчёт кадров).": "désactivez SSW (synthèse d'images) dans Virtual Desktop.",
- "Сдвиг": "Décalage"
+ "Сдвиг": "Décalage",
+ "бета": "bêta",
+ "Бета · остальные уведомления во сне молчат": "Bêta · les autres notifications se taisent en veille"
 }

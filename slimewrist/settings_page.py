@@ -163,12 +163,12 @@ def _state(state):
     return list(rows), connected, paused, locked, warns or (), reset, dict(ui or {})
 
 
-def _page(cfg, now, hover, flash, state, card_h, draw_card, corner=False, min_h=0):
+def _page(cfg, now, hover, flash, state, card_h, draw_card, corner=False, min_h=0, active="settings"):
     """Header, the page's own card and the shared bottom; returns (image, regions)."""
     rows, connected, paused, locked, warns, reset, ui = _state(state)
     looks, live = wp.looks_for(rows, connected, cfg)
     link = "ok" if live else ("noserver" if not connected else "notrackers")
-    ui = dict(ui, active="settings", picked=min(ui.get("picked", 0), max(0, len(rows) - 1)))
+    ui = dict(ui, active=active, picked=min(ui.get("picked", 0), max(0, len(rows) - 1)))
     wp.set_layout(cfg)
     bottom_h = wp.measure_bottom(looks, warns, live, cfg, ui, reset, now)
     height = PAD + HEADER_H + GAP + card_h + bottom_h + PAD
@@ -251,15 +251,29 @@ def _big_button(cv, box, text, accent, hover, flash, regions, rid, live):
         regions.append((tuple(int(v) for v in box), rid))
 
 
+BETA = ("sleep_page",)  # rows of features still being tested: a «бета» mark after the title
+
+
+def beta_badge(cv, x, mid):
+    """A small «бета» mark: the feature works, but is still being tested."""
+    f = font(11, "bold")
+    text = tr("бета")
+    w = cv.tlen(text, f) + 14
+    cv.rr((x, mid - 10, x + w, mid + 10), 10, fill=with_alpha(rgb(theme.PURPLE), 46))
+    cv.text((x + w / 2, mid), text, f, rgb(theme.PURPLE), anchor="mm")
+    return w
+
+
 def _row(cv, cfg, row, x0, x1, y, hover, flash, regions, live):
     kind, key, title, sub, opts = row
     mid = y + ROW_H / 2
     tx = x0 + 12
+    ty = mid - 10 if sub else mid
+    cv.text((tx, ty), title, font(17, "semibold"), COL["ink"], anchor="lm")
     if sub:
-        cv.text((tx, mid - 10), title, font(17, "semibold"), COL["ink"], anchor="lm")
         cv.text((tx, mid + 13), sub, font(13), COL["muted"], anchor="lm")
-    else:
-        cv.text((tx, mid), title, font(17, "semibold"), COL["ink"], anchor="lm")
+    if key in BETA:
+        beta_badge(cv, tx + cv.tlen(title, font(17, "semibold")) + 10, ty)
     value = cfg.get(key)
     right = x1 - 4
     if kind == "seg":
@@ -730,7 +744,7 @@ def render_sleep(cfg, hover=None, flash=None, now=None, state=((), True, False, 
             [("10", "10 %"), ("5", "5 %"), ("off", tr("Нет"))],
         ),
     ]
-    card_h = 18 + 64 + 18 + len(rows_) * ROW_H + 8 + 52 + 12
+    card_h = 18 + 64 + 18 + len(rows_) * ROW_H + 6
 
     def draw(cv, top, regions, live, extra=0):
         x0, x1 = PAD, wp.W - PAD
@@ -743,6 +757,7 @@ def render_sleep(cfg, hover=None, flash=None, now=None, state=((), True, False, 
         paste_ui(cv, "help_clock", x0 + 24 + 32, cy, 28, with_alpha(purple, int(255 * k)))
         tx = x0 + 24 + 64 + 20
         cv.text((tx, cy - 14), tr("Режим сна"), font(20, "bold"), COL["ink"], anchor="lm")
+        beta_badge(cv, tx + cv.tlen(tr("Режим сна"), font(20, "bold")) + 10, cy - 14)
         cv.text(
             (tx, cy + 12), tr("Панель тусклая, будит только по важному"), font(15), COL["muted"], anchor="lm"
         )
@@ -752,22 +767,9 @@ def render_sleep(cfg, hover=None, flash=None, now=None, state=((), True, False, 
             cv.line([(gx0, y), (gx1, y)], (255, 255, 255, 18), 1)
             _row(cv, cfg, row, gx0, gx1, y, hover, flash, regions, live)
             y += ROW_H
-        foot = y + extra
-        cv.line([(gx0, foot), (gx1, foot)], (255, 255, 255, 18), 1)
-        w = cv.tlen(tr("Проснуться"), font(16, "bold")) + 56
-        _big_button(
-            cv,
-            (gx1 - w, foot + 8, gx1, foot + 60),
-            tr("Проснуться"),
-            True,
-            hover,
-            flash,
-            regions,
-            "wake",
-            live,
-        )
+        # «Проснуться» is in the bottom row, where «Назад» is on the other pages
 
-    img, regions = _page(cfg, now, hover, flash, state, card_h, draw)
+    img, regions = _page(cfg, now, hover, flash, state, card_h, draw, active="sleep")
     return img, regions
 
 

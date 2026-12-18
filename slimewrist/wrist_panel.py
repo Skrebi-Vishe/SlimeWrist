@@ -295,6 +295,19 @@ def _back_button(cv, x, y, w, hover, flash, locked, regions):
         regions.append((tuple(int(v) for v in box), "nav_back"))
 
 
+def _wake_button(cv, x, y, w, hover, flash, locked, regions):
+    """«Проснуться»: the sleep mode's one way out, where «Назад» is on the other pages."""
+    box = (x, y, x + w, y + CTRL_BTN)
+    fill = rgb(theme.ACCENT_HOVER) if hover == "wake" and not locked else rgb(theme.ACCENT)
+    if flash == "wake" and not locked:
+        fill = COL["pressed"]
+    cv.rr(box, CTRL_BTN / 2, fill=fill)
+    f = font(16, "bold")
+    cv.text((x + w / 2, y + CTRL_BTN / 2), tr("Проснуться"), f, (14, 22, 33, 255), anchor="mm")
+    if not locked:
+        regions.append((tuple(int(v) for v in box), "wake"))
+
+
 def _expand_button(cv, x, y, w, open_, hover, flash, locked, regions):
     """«Все трекеры ⌃» / «Свернуть ⌄»: opens and closes the grid of all trackers."""
     ICON_BTN = CTRL_BTN
@@ -352,7 +365,9 @@ def control_row(cv, y, ui, hover, flash, locked, regions, pause=None):
     icons_x = x1 - 8 - icons_w
     expandable, open_ = LAST_EXPAND
     left_w = icons_x - 16 - (x0 + 8)
-    if ui.get("active"):  # any page but the main one: the way back, in the same place
+    if ui.get("active") == "sleep":  # sleep is a mode, not a page: its only way out is here
+        _wake_button(cv, x0 + 8, by, left_w, hover, flash, locked, regions)
+    elif ui.get("active"):  # any page but the main one: the way back, in the same place
         _back_button(cv, x0 + 8, by, left_w, hover, flash, locked, regions)
     elif pause is not None:  # always open: nothing to open or close — the pause lives here
         _pause_button(cv, x0 + 8, by, left_w, pause[0], pause[1], hover, flash, regions)
@@ -369,7 +384,8 @@ def _header_controls(cv, icons_x, top, ui, hover, flash, locked, regions):
         by = top
         box = (bx, by, bx + ICON_BTN, by + ICON_BTN)
         cx, cy = bx + ICON_BTN / 2, by + ICON_BTN / 2
-        dim = locked and bid != "lock"
+        # asleep, the settings are out of reach: only «Проснуться» leaves the sleep mode
+        dim = (locked and bid != "lock") or (bid == "settings" and ui.get("active") == "sleep")
         active = (bid == "settings" and ui.get("active") == "settings") or (bid == "lock" and locked)
         tint = rgb(theme.AMBER) if bid == "lock" else rgb(theme.ACCENT)
         bg = with_alpha(tint, 51) if active else (0, 0, 0, 0)

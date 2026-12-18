@@ -293,7 +293,6 @@
  "Перерыв через": "Break after",
  "Напомнит снять шлем уведомлением в VR": "A VR notice reminds you to take the headset off",
  "Режим сна: будить, если шлем ниже": "Sleep mode: wake if the headset is below",
- "Остальные уведомления во сне молчат": "Other notices stay quiet during sleep",
  "Итог сеанса и уведомления за сеанс": "Session summary and session notices",
  "Открываются на VR-панели: «Настройки» → «Сеанс»": "Open on the VR panel: “Settings” → “Session”",
  "в VR": "in VR",
@@ -660,5 +659,7 @@
  "Дёргается при перемещении? В Virtual Desktop выключите SSW.": "Shaky while moving? Turn off SSW in Virtual Desktop.",
  "VR-панель дёргается при перемещении — ": "The VR panel shakes while moving — ",
  "в Virtual Desktop выключите SSW (досчёт кадров).": "turn off SSW (frame synthesis) in Virtual Desktop.",
- "Сдвиг": "Offset"
+ "Сдвиг": "Offset",
+ "бета": "beta",
+ "Бета · остальные уведомления во сне молчат": "Beta · other notices stay silent while asleep"
 }
