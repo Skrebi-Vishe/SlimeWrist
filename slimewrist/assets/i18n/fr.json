@@ -648,5 +648,7 @@
  "Напоминать о сбросе": "Rappeler la réinitialisation",
  "Экономия при малом числе кадров": "Économie à faible fréquence d’images",
  "Свернуть": "Réduire",
- "Назад": "Retour"
+ "Назад": "Retour",
+ "Пауза трекинга": "Suspendre le suivi",
+ "Продолжить трекинг": "Reprendre le suivi"
 }

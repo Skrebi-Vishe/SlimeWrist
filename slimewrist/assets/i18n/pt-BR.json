@@ -648,5 +648,7 @@
  "Напоминать о сбросе": "Lembrar do reset",
  "Экономия при малом числе кадров": "Economia com poucos FPS",
  "Свернуть": "Recolher",
- "Назад": "Voltar"
+ "Назад": "Voltar",
+ "Пауза трекинга": "Pausar rastreamento",
+ "Продолжить трекинг": "Retomar rastreamento"
 }

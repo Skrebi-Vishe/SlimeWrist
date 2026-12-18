@@ -648,5 +648,7 @@
  "Напоминать о сбросе": "Remind to reset",
  "Экономия при малом числе кадров": "Save resources at low frame rate",
  "Свернуть": "Collapse",
- "Назад": "Back"
+ "Назад": "Back",
+ "Пауза трекинга": "Pause tracking",
+ "Продолжить трекинг": "Resume tracking"
 }
