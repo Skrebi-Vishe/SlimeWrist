@@ -21,12 +21,12 @@ DEFAULTS: dict[str, Any] = {
     "show_mode": "wrist",
     "button": "menu",
     "wrist_angle": 55,
-    "width_m": 0.12,
+    "width_m": 0.15,
     "layout_w": 700,  # panel layout width, px: 700 is the standard panel, wider gives more room
     "layout_h": 0,  # minimum panel height, px; 0 = as tall as the content needs
-    "offset": {  # back of the wrist, like a watch
-        "left": {"pos": [-0.035, -0.01, 0.16], "rot": [0, 90, 180]},
-        "right": {"pos": [0.035, -0.01, 0.16], "rot": [0, -90, 180]},
+    "offset": {  # back of the wrist, like a watch: the place set by hand in the headset (2.0)
+        "left": {"pos": [-0.1232, -0.0364, 0.0985], "rot": [58.68, 84.32, 165.51], "ref_h": 890},
+        "right": {"pos": [0.1232, -0.0364, 0.0985], "rot": [58.68, -84.32, -165.51], "ref_h": 890},
     },
     "side": "back",  # back — on the back of the wrist (like a watch), palm — on the palm side
     "offset_palm": {  # inner side of the wrist, fingers up — text stays level
@@ -241,6 +241,14 @@ class Config:
                     tr("файл должен начинаться с {open} и заканчиваться {close}", open="{", close="}")
                 )
             data = _merge(DEFAULTS, raw)
+            # a saved place is whole: the default's «ref_h» must not merge into an older place
+            # saved without it (it would move that panel)
+            for key in ("offset", "offset_palm"):
+                saved = raw.get(key)
+                if isinstance(saved, dict) and isinstance(data.get(key), dict):
+                    for h in ("left", "right"):
+                        if isinstance(saved.get(h), dict):
+                            data[key][h] = copy.deepcopy(saved[h])
             migrated = False
             for h in ("left", "right"):
                 if isinstance(data.get("offset"), dict) and data["offset"].get(h) == OLD_OFFSETS[h]:

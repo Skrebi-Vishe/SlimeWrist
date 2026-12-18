@@ -21,7 +21,7 @@ class TestDemo(unittest.TestCase):
         self.assertEqual(len(rows), 8)
         self.assertEqual(sum(row.ready for row in rows), 3)
         self.assertEqual({row.color for row in rows}, {'green', 'amber', 'blue', 'red'})
-        self.assertEqual(DemoConfig()['width_m'], 0.12)
+        self.assertEqual(DemoConfig()['width_m'], 0.15)
 
     def test_chart_uses_only_real_bounded_samples(self):
         raw = [(n, 30 + n / 1000) for n in range(331)]

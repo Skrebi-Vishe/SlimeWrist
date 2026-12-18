@@ -200,8 +200,9 @@ class TestConfig(unittest.TestCase):
 
         L = [[0, 0, -1, 0], [-1, 0, 0, 1.2], [0, 1, 0, -0.35]]
         P = M.compose(L, M.from_pose(DEFAULTS["offset"]["left"]["pos"], DEFAULTS["offset"]["left"]["rot"]))
-        for col, want in ((0, [1, 0, 0]), (1, [0, 0, -1]), (2, [0, 1, 0])):
-            self.assertTrue(all(abs(a - b) < 1e-6 for a, b in zip(M.column(P, col), want, strict=True)), col)
+        # 2.0: the default is a place set by hand in the headset, so not exactly axis-aligned:
+        # the text still runs level, left to right
+        self.assertTrue(all(abs(a - b) < 0.15 for a, b in zip(M.column(P, 0), [1, 0, 0], strict=True)))
 
     def test_palm_orientation(self):
         """Palm to the face, fingers up — the panel faces us and the text is level (both hands)."""
@@ -546,7 +547,7 @@ class TestResizeByCorner(unittest.TestCase):
         # the hand moves 5 cm right and 3 cm down in the panel's plane
         moved = M.compose(hand, M.compose(anchor_before, M.from_pose([0.15, -0.10, 0.05], [0, 0, 0])))
         ov._resizing(hand, moved, 3)
-        scale = 0.12 / 700
+        scale = float(ov.cfg.data["width_m"]) / 700
         self.assertAlmostEqual(ov.cfg.data["layout_w"], round(700 + 0.05 / scale), delta=1)
         self.assertAlmostEqual(ov.cfg.data["layout_h"], round(423 + 0.03 / scale), delta=1)
         self.assertTrue(ov.layout_changed)
