@@ -57,6 +57,8 @@ DEFAULTS: dict[str, Any] = {
     "notify": True,  # short notices in front of the headset
     "notify_pos": "bottom",  # top_left, top, top_right, bottom_left, bottom, bottom_right
     "notify_size": "m",  # s, m, l
+    "notify_dx_cm": 0,  # notices moved right (+) or left (−), cm at ~1 m
+    "notify_dy_cm": 0,  # notices moved up (+) or down (−) from their place, cm at ~1 m
     "slimevr_host": "127.0.0.1",
     "slimevr_port": 21110,
     # 2.0: SteamVR devices, notices and the session
@@ -100,6 +102,8 @@ NUMBERS = {  # key: (minimum, maximum, integer?)
     "break_h": (0, 6, False),
     "slimevr_port": (1, 65535, True),
     "shift_cm": (-15, 15, True),
+    "notify_dx_cm": (-40, 40, True),
+    "notify_dy_cm": (-40, 40, True),
     "tilt_deg": (-60, 60, True),
     "ray_pitch": (-90, 90, True),
     "layout_w": (700, 1100, True),

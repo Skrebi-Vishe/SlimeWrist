@@ -39,6 +39,8 @@ STEPS = {
     "low_battery": (5, 5, 50),
     "break_h": (0.25, 0, 6),  # quarters of an hour: «своё время»
     "shift_cm": (1, -15, 15),
+    "notify_dx_cm": (2, -40, 40),
+    "notify_dy_cm": (2, -40, 40),
     "tilt_deg": (5, -60, 60),
     "ray_pitch": (5, -90, 90),
 }
@@ -215,6 +217,23 @@ def _round(cv, box, text, hover, flash, regions, rid, live):
     )
     if live:
         regions.append((tuple(int(v) for v in box), rid))
+
+
+def _nudge_row(cv, cfg, x0, x1, y, hover, flash, regions, live):
+    """«Сдвиг»: two small steppers with arrows — ↓ ↑ for height, ← → for the side."""
+    mid = y + ROW_H / 2
+    cv.text((x0 + 8, mid), tr("Сдвиг"), font(17, "semibold"), COL["ink"], anchor="lm")
+    d, vw = 48, 70
+    right = x1 - 4
+    for key, minus, plus in (("notify_dx_cm", "←", "→"), ("notify_dy_cm", "↓", "↑")):
+        p_box = (right - d, mid - d / 2, right, mid + d / 2)
+        m_box = (p_box[0] - vw - d, p_box[1], p_box[0] - vw, p_box[3])
+        _round(cv, m_box, minus, hover, flash, regions, f"step:{key}:-", live)
+        _round(cv, p_box, plus, hover, flash, regions, f"step:{key}:+", live)
+        v = int(cfg.get(key, 0) or 0)
+        txt = fmt(key, v)  # «−10 см»: the arrows on the buttons say which way
+        cv.text((p_box[0] - vw / 2, mid), txt, font(16, "semibold"), COL["ink"], anchor="mm")
+        right = m_box[0] - 18
 
 
 def _big_button(cv, box, text, accent, hover, flash, regions, rid, live):
@@ -576,7 +595,7 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
     from . import notices
 
     now = now or time.time()
-    card_h = 16 + 28 + 12 + 196 + 12 + 54 + 12 + 56 + 16
+    card_h = 16 + 28 + 12 + 196 + 12 + 54 + 4 + ROW_H + 8 + 56 + 16
 
     def draw(cv, top, regions, live, extra=0):
         x0, x1 = PAD, wp.W - PAD
@@ -663,7 +682,9 @@ def render_notify(cfg, hover=None, flash=None, now=None, state=((), True, False,
             if live:
                 regions.append((tuple(int(t) for t in box), rid))
             bx += w + 3
-        by = ry + 54 + 12 + extra  # the buttons stay at the bottom of a taller card
+        # fine-tuning: the six places are a start; arrows move the notices from there
+        _nudge_row(cv, cfg, ix0, ix1, ry + 54 + 4, hover, flash, regions, live)
+        by = ry + 54 + 4 + ROW_H + 8 + extra  # the buttons stay at the bottom of a taller card
         _big_button(
             cv,
             (ix0, by, ix1, by + 56),

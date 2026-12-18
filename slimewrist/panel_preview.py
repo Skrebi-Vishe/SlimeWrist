@@ -42,6 +42,8 @@ def _headset_view(cfg, notice):
     d.ellipse((cx - 4, cy - 4, cx + 4, cy + 4), fill=(255, 255, 255, 70))
     if notice is not None:
         x, y = notices.POSITIONS.get(cfg.get("notify_pos", "bottom"), notices.POSITIONS["bottom"])
+        x += float(cfg.get("notify_dx_cm", 0) or 0) / 100
+        y += float(cfg.get("notify_dy_cm", 0) or 0) / 100
         width = notices.SIZES.get(cfg.get("notify_size", "m"), notices.SIZES["m"]) * PX_PER_M
         card = notices.render(notice)
         card = card.resize((round(width), round(width * card.height / card.width)), Image.LANCZOS)

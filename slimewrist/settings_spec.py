@@ -136,6 +136,9 @@ def fmt(key: str, v) -> str:
         return tr("{n} см к кисти" if v > 0 else "{n} см к локтю", n=abs(int(v)))
     if key == "ray_pitch":
         return "0°" if not v else (tr("{n}° вниз", n=abs(int(v))) if v < 0 else tr("{n}° вверх", n=int(v)))
+    if key in ("notify_dx_cm", "notify_dy_cm"):
+        n = int(v)  # + higher / to the right, − lower / to the left; the row's title says which
+        return tr("{n} см", n=f"{n:+d}".replace("-", "\u2212") if n else "0")
     if key == "tilt_deg":
         return f"{int(v):+d}°" if v else "0°"
     if key == "break_h":

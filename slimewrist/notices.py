@@ -202,7 +202,9 @@ def render(notice) -> Image.Image:
             (2 * s, 2 * s, (IMAGE_W - 2) * s, (IMAGE_H - 2) * s),
             radius=12 * s,
             fill=(25, 33, 45, 250),
-            outline=(255, 255, 255, 30),
+            # a hairline only a little lighter than the card: a 30-alpha white line read as a
+            # white frame in the headset, outside the panel's look
+            outline=(255, 255, 255, 12),
             width=s,
         ),
     )

@@ -659,5 +659,6 @@
  "Источник": "Source",
  "Дёргается при перемещении? В Virtual Desktop выключите SSW.": "Ça tremble en le déplaçant ? Désactivez SSW dans Virtual Desktop.",
  "VR-панель дёргается при перемещении — ": "Le panneau VR tremble pendant le déplacement — ",
- "в Virtual Desktop выключите SSW (досчёт кадров).": "désactivez SSW (synthèse d'images) dans Virtual Desktop."
+ "в Virtual Desktop выключите SSW (досчёт кадров).": "désactivez SSW (synthèse d'images) dans Virtual Desktop.",
+ "Сдвиг": "Décalage"
 }

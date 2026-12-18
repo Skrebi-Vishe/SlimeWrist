@@ -490,7 +490,8 @@ class WristOverlay:
 
     def _place_one_notice(self, handle, dy):
         x, y = notices.POSITIONS.get(self.cfg.get('notify_pos', 'bottom'), notices.POSITIONS['bottom'])
-        y += dy
+        x += float(self.cfg.get('notify_dx_cm', 0) or 0) / 100  # the user's own fine-tuning
+        y += dy + float(self.cfg.get('notify_dy_cm', 0) or 0) / 100
         width = notices.SIZES.get(self.cfg.get('notify_size', 'm'), notices.SIZES['m'])
         self.ov.setOverlayWidthInMeters(handle, width)
         mat = openvr.HmdMatrix34_t()
@@ -610,10 +611,22 @@ class WristOverlay:
         """A ready highlight overlay of the given size: created and uploaded once,
         then hover only moves and shows it — no image upload."""
         key = (int(w), int(h), kind)
-        hd = self.hl_pool.get(key)
-        if hd is None:
-            if len(self.hl_pool) >= 48:  # keep the cache bounded
-                return None
+        hd = self.hl_pool.pop(key, None)
+        if hd is not None:
+            self.hl_pool[key] = hd  # most recently used last
+        else:
+            if len(self.hl_pool) >= 64:
+                # the cache is bounded: drop the longest unused size. It used to refuse new
+                # sizes instead, so after a few pages the tracker tiles had no hover at all
+                old = next((k for k, v in self.hl_pool.items() if v != self.hl_cur), None)
+                if old is None:
+                    return None
+                gone = self.hl_pool.pop(old)
+                self.hl_placed.pop(gone, None)
+                try:
+                    self.ov.destroyOverlay(gone)
+                except Exception:
+                    pass
             from .panel import highlight_image
 
             hd = self.ov.createOverlay(f"slimewrist.hl.{key[0]}x{key[1]}.{kind}", "SlimeWrist — подсветка")

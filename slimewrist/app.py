@@ -29,6 +29,34 @@ SUBPAGES = (
 class Panel:
     """Shared by VR and the PC window: data, drawing and presses."""
 
+    # «← Назад» goes to the page a subpage was opened from (settings → «Итог сеанса» → settings),
+    # not always to the main page: every change of page remembers where it came from
+    _page = "main"
+
+    @property
+    def page(self):
+        return self._page
+
+    @page.setter
+    def page(self, new):
+        old = self._page
+        if new != old and new in SUBPAGES and new != "pill" and not self.__dict__.get("_going_back"):
+            parents = self.__dict__.setdefault("_parents", {})
+            parents[new] = old if old not in ("pill", "sleep") else "main"
+        self._page = new
+
+    def back_target(self):
+        """Where «← Назад» leads from the current page."""
+        target = self.__dict__.get("_parents", {}).get(self._page, "main")
+        return "main" if target == self._page else target
+
+    def go_back(self):
+        self._going_back = True
+        try:
+            self.page = self.back_target()
+        finally:
+            self._going_back = False
+
     anim = None  # 2.0: the running transition (see ``transition``)
     # the design's own motion between pictures (see ``motion``); class defaults for demo panels
     tween = False  # a property (fill, glow, knob…) is still moving: draw every frame
@@ -638,14 +666,17 @@ class Panel:
             self.page = "main" if self.page in SUBPAGES else "settings"
         elif bid == "back":
             self.page = "main"
-        elif bid == "nav_back":  # «← Назад» in the bottom row: one level up
-            if self.page in ("notify", "lang", "move"):
-                self.page = "settings"
-            elif self.page == "sleep":
+        elif bid == "nav_back":  # «← Назад» in the bottom row: back where this page was opened from
+            if self.page == "sleep":
+                target = self.back_target()
                 self.do_command("wake", hide_cb)
+                self._going_back = True
+                try:
+                    self.page = target
+                finally:
+                    self._going_back = False
                 return
-            else:
-                self.page = "main"
+            self.go_back()
         elif bid.startswith("tab:"):
             self.settings_tab = int(bid.split(":")[1])
         elif bid == "move":
@@ -672,7 +703,7 @@ class Panel:
             settings_page.apply(self.cfg, bid)
             if bid == "tog:auto_slimevr":
                 self.sync_autostart()
-            if bid.startswith(("set:notify_pos:", "set:notify_size:")):
+            if bid.startswith(("set:notify_", "step:notify_")):  # place, size, fine-tuning
                 self.test_notice = True  # show the notice where it will now appear
         elif bid == "expand":
             self.ui["open"] = not self.ui.get("open")

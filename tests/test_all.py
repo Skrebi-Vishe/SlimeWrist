@@ -773,6 +773,20 @@ class TestPanel(unittest.TestCase):
         self.assertEqual(p.page, "main")
         self.assertIsNotNone(p.draw())
 
+    def test_back_returns_where_the_page_was_opened(self):
+        cfg = FakeCfg()
+        p = make_panel(cfg, FakeClient([tracker(1)]))
+        p.draw(force=True)
+        p.page = "settings"
+        p.page = "summary"  # opened from the settings
+        p.do_command("nav_back", None)
+        self.assertEqual(p.page, "settings")
+        p.page = "move"
+        p.do_command("nav_back", None)
+        self.assertEqual(p.page, "settings")
+        p.do_command("nav_back", None)
+        self.assertEqual(p.page, "main")
+
     def test_notify_page_flow(self):
         cfg = FakeCfg()
         p = make_panel(cfg, FakeClient([tracker(1)]))
