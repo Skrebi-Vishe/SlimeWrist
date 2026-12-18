@@ -16,7 +16,7 @@ from . import wrist_panel as wp
 from .config import carry_to_hand
 from .i18n import CJK, LANGS, lang, system_lang, tr
 from .motion import MOTION
-from .panel import COL, font, paste_icon, paste_ui, with_alpha
+from .panel import COL, DryCanvas, font, paste_icon, paste_ui, with_alpha
 from .settings_spec import fmt
 from .settings_spec import row as spec_row
 from .transition import EASE
@@ -504,7 +504,12 @@ def render_move(cfg, hover=None, flash=None, now=None, state=((), True, False, F
         tr("За уголок справа внизу — ширина и высота"),
         tr("Отпустите — положение и размер сохранятся"),
     )
-    card_h = 18 + 28 + 12 + len(steps) * (32 + 12) + 56 + 16
+    # a tip under the steps: a panel that shakes while moved is the stream's frame synthesis
+    tip = tr("Дёргается при перемещении? В Virtual Desktop выключите SSW.")
+    tip_w = wp.W - 2 * PAD - 44
+    tip_lines = DryCanvas(wp.W, 10).wrap(tip, font(14), tip_w)[:2]
+    tip_h = len(tip_lines) * 20 + 14
+    card_h = 18 + 28 + 12 + len(steps) * (32 + 12) + tip_h + 56 + 16
 
     def draw(cv, top, regions, live, extra=0):
         x0, x1 = PAD, wp.W - PAD
@@ -527,6 +532,9 @@ def render_move(cfg, hover=None, flash=None, now=None, state=((), True, False, F
             cv.text((x0 + 22 + 16, cy), str(i + 1), font(15, "bold"), ACCENT, anchor="mm")
             cv.text((x0 + 22 + 32 + 14, cy), text, font(16, "semibold"), COL["ink"], anchor="lm")
             y += 32 + 12
+        for i, line in enumerate(tip_lines):
+            cv.text((x0 + 22, y + 10 + i * 20), line, font(14), COL["muted"], anchor="lm")
+        y += tip_h
         y += extra  # the buttons stay at the bottom of a taller card
         bx = x0 + 22
         _big_button(

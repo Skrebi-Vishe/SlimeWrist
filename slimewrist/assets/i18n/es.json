@@ -656,5 +656,8 @@
  "Поставьте на зарядку после игры.": "Ponlo a cargar después de jugar.",
  "Заряд за сеанс": "Batería en la sesión",
  "заряд, %": "batería, %",
- "Источник": "Fuente"
+ "Источник": "Fuente",
+ "Дёргается при перемещении? В Virtual Desktop выключите SSW.": "¿Tiembla al moverlo? Desactiva SSW en Virtual Desktop.",
+ "VR-панель дёргается при перемещении — ": "El panel VR tiembla al moverlo — ",
+ "в Virtual Desktop выключите SSW (досчёт кадров).": "desactiva SSW (síntesis de fotogramas) en Virtual Desktop."
 }
