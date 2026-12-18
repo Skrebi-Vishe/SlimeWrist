@@ -208,6 +208,7 @@ def draw_device_badge(p, center, ring, it, ratio, width=4.0):
     path = it.icon if os.path.isabs(str(it.icon)) else os.path.join(ICON_DIR, f"{it.icon}.png")
     draw_icon(p, center.x() - size / 2, center.y() - size / 2, tinted_pixmap(path, it.light, size, ratio))
 
+
 def drop_focus(widget):
     """Before hiding ``widget``: if the keyboard focus is inside it, give it to the window.
 
