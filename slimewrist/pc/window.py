@@ -249,8 +249,14 @@ class Window(QMainWindow):
         self._was_maximized = self.isMaximized()
         self.save_place()
         self.hide()
-        if not self._tray_told and self.tray is not None:
-            self._tray_told = True  # once per run: where the window went
+        cfg = self.panel.cfg
+        if not self._tray_told and not cfg.get("tray_told", False) and self.tray is not None:
+            self._tray_told = True  # once ever: where the window went (kept in config.json)
+            try:
+                cfg.data["tray_told"] = True
+                cfg.save()
+            except (AttributeError, OSError):
+                pass
             self.tray.showMessage(
                 tr("SlimeWrist работает в трее"),
                 tr("VR-панель продолжает работать. Окно открывается по значку, выход — в его меню."),

@@ -51,6 +51,7 @@ DEFAULTS: dict[str, Any] = {
     "pc_scale": 100,  # size of the PC window, %
     "pc_window": None,  # where the PC window was closed: monitor, place, size, maximized
     "tray": True,  # the window hides to the tray on close or minimize; «Выйти» is in the tray menu
+    "tray_told": False,  # the «работает в трее» hint was shown once: never again
     "check_updates": True,  # ask GitHub for a newer release (installing always needs a click)
     "low_battery": 20,
     "warmup_all": False,  # the 20-minute warm-up for every sensor, not only BMI160 / BMI270
@@ -109,7 +110,18 @@ NUMBERS = {  # key: (minimum, maximum, integer?)
     "layout_w": (700, 1100, True),
     "layout_h": (0, 1400, True),
 }
-BOOLS = ("poke", "ray", "laser", "clock", "vr_compact", "notify", "tray", "warmup_all", "economy")
+BOOLS = (
+    "poke",
+    "ray",
+    "laser",
+    "clock",
+    "vr_compact",
+    "notify",
+    "tray",
+    "tray_told",
+    "warmup_all",
+    "economy",
+)
 OLD_OFFSETS = {  # first version's default position (palm side) — replaced with the new one
     "left": {"pos": [0.03, -0.01, 0.15], "rot": [0, 90, 0]},
     "right": {"pos": [-0.03, -0.01, 0.15], "rot": [0, -90, 0]},
