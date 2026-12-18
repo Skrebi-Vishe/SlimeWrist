@@ -122,7 +122,6 @@
  "Включайте в тепле. ": "Ligue num lugar quente. ",
  "Трекер, включённый холоднее 15 °C, работает без температурной калибровки и сильнее дрейфует.": "Um tracker ligado abaixo de 15 °C funciona sem calibração de temperatura e tem mais drift.",
  "Дайте полежать. ": "Deixe descansar. ",
- "Ровная поверхность, 15–30 минут, не трогать.": "Superfície plana, 15–30 minutos, sem tocar.",
  "Наденьте ": "Coloque ",
  "стрелкой вверх и затяните ремешки плотно.": "com a seta para cima e aperte bem as tiras.",
  "Сделайте полный сброс ": "Faça um reset completo ",
@@ -158,8 +157,6 @@
  "30 секунд неподвижности ": "30 segundos de imobilidade ",
  "Голубой ": "Azul ",
  "— готов, жёлтый — подождите, красный — нужно действие: включён холодным или нет связи.": "— pronto, amarelo — aguarde, vermelho — é preciso agir: ligado frio ou sem conexão.",
- "15–30 минут из гайда ": "15–30 minutos do guia ",
- "— отдельная подготовка перед игрой, это не таймер приложения.": "— uma preparação à parte antes de jogar, não é o timer do app.",
  "Сверьте рост — ": "Confira a altura — ",
  "в SlimeVR: Настройки → Утилиты → VRChat Config Warnings. Рост в SlimeVR и VRChat должен совпадать, разница не больше 1 см.": "no SlimeVR: Configurações → Utilitários → VRChat Config Warnings. A altura no SlimeVR e no VRChat deve ser a mesma, com no máximo 1 cm de diferença.",
  "Проверьте ноги в VRChat — ": "Confira as pernas no VRChat — ",
@@ -661,5 +658,8 @@
  "в Virtual Desktop выключите SSW (досчёт кадров).": "desative o SSW (síntese de quadros) no Virtual Desktop.",
  "Сдвиг": "Deslocamento",
  "бета": "beta",
- "Бета · остальные уведомления во сне молчат": "Beta · os outros avisos ficam em silêncio no modo de repouso"
+ "Бета · остальные уведомления во сне молчат": "Beta · os outros avisos ficam em silêncio no modo de repouso",
+ "Ровная поверхность, не трогать: BMI160 и BMI270 — около 20 минут, остальным — 30 секунд.": "Em superfície plana, sem tocar: BMI160 e BMI270 por cerca de 20 minutos, os demais por 30 segundos.",
+ "Тип датчика неизвестен — ": "Tipo de sensor desconhecido — ",
+ "прогрев считается на всякий случай. Отсчёт для всех — «Прогрев для всех трекеров» в настройках.": "o aquecimento é contado por precaução. Para todos — «Aquecimento para todos os trackers» nas configurações."
 }

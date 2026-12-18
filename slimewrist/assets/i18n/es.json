@@ -122,7 +122,6 @@
  "Включайте в тепле. ": "Enciéndelo en un lugar cálido. ",
  "Трекер, включённый холоднее 15 °C, работает без температурной калибровки и сильнее дрейфует.": "Un tracker encendido por debajo de 15 °C funciona sin calibración de temperatura y deriva más.",
  "Дайте полежать. ": "Déjalo reposar. ",
- "Ровная поверхность, 15–30 минут, не трогать.": "Superficie plana, 15–30 minutos, sin tocarlo.",
  "Наденьте ": "Colócalo ",
  "стрелкой вверх и затяните ремешки плотно.": "con la flecha hacia arriba y aprieta bien las correas.",
  "Сделайте полный сброс ": "Haz un reinicio completo ",
@@ -158,8 +157,6 @@
  "30 секунд неподвижности ": "30 segundos de quietud ",
  "Голубой ": "Azul ",
  "— готов, жёлтый — подождите, красный — нужно действие: включён холодным или нет связи.": "— listo, amarillo — espera, rojo — hay que actuar: encendido en frío o sin conexión.",
- "15–30 минут из гайда ": "15–30 minutos de la guía ",
- "— отдельная подготовка перед игрой, это не таймер приложения.": "— una preparación aparte antes de jugar, no el temporizador de la app.",
  "Сверьте рост — ": "Comprueba la altura — ",
  "в SlimeVR: Настройки → Утилиты → VRChat Config Warnings. Рост в SlimeVR и VRChat должен совпадать, разница не больше 1 см.": "en SlimeVR: Ajustes → Utilidades → VRChat Config Warnings. La altura en SlimeVR y VRChat debe coincidir, con 1 cm de diferencia como mucho.",
  "Проверьте ноги в VRChat — ": "Revisa las piernas en VRChat — ",
@@ -661,5 +658,8 @@
  "в Virtual Desktop выключите SSW (досчёт кадров).": "desactiva SSW (síntesis de fotogramas) en Virtual Desktop.",
  "Сдвиг": "Desplazamiento",
  "бета": "beta",
- "Бета · остальные уведомления во сне молчат": "Beta · los demás avisos callan durante el reposo"
+ "Бета · остальные уведомления во сне молчат": "Beta · los demás avisos callan durante el reposo",
+ "Ровная поверхность, не трогать: BMI160 и BMI270 — около 20 минут, остальным — 30 секунд.": "Sobre una superficie plana, sin tocar: BMI160 y BMI270 unos 20 minutos, los demás 30 segundos.",
+ "Тип датчика неизвестен — ": "Tipo de sensor desconocido — ",
+ "прогрев считается на всякий случай. Отсчёт для всех — «Прогрев для всех трекеров» в настройках.": "se cuenta el calentamiento por si acaso. Para todos — «Calentamiento para todos los trackers» en los ajustes."
 }

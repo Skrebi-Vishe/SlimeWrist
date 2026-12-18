@@ -122,7 +122,6 @@
  "Включайте в тепле. ": "Switch on somewhere warm. ",
  "Трекер, включённый холоднее 15 °C, работает без температурной калибровки и сильнее дрейфует.": "A tracker switched on colder than 15 °C works without temperature calibration and drifts more.",
  "Дайте полежать. ": "Let it rest. ",
- "Ровная поверхность, 15–30 минут, не трогать.": "A flat surface, 15–30 minutes, don't touch it.",
  "Наденьте ": "Put it on ",
  "стрелкой вверх и затяните ремешки плотно.": "with the arrow up and tighten the straps firmly.",
  "Сделайте полный сброс ": "Do a full reset ",
@@ -158,8 +157,6 @@
  "30 секунд неподвижности ": "30 seconds of stillness ",
  "Голубой ": "Blue ",
  "— готов, жёлтый — подождите, красный — нужно действие: включён холодным или нет связи.": "— ready, yellow — wait, red — action needed: switched on cold or no connection.",
- "15–30 минут из гайда ": "15–30 minutes from the guide ",
- "— отдельная подготовка перед игрой, это не таймер приложения.": "— a separate preparation before playing, not the app's timer.",
  "Сверьте рост — ": "Check your height — ",
  "в SlimeVR: Настройки → Утилиты → VRChat Config Warnings. Рост в SlimeVR и VRChat должен совпадать, разница не больше 1 см.": "in SlimeVR: Settings → Utilities → VRChat Config Warnings. Height in SlimeVR and VRChat must match, within 1 cm.",
  "Проверьте ноги в VRChat — ": "Check your legs in VRChat — ",
@@ -661,5 +658,8 @@
  "в Virtual Desktop выключите SSW (досчёт кадров).": "turn off SSW (frame synthesis) in Virtual Desktop.",
  "Сдвиг": "Offset",
  "бета": "beta",
- "Бета · остальные уведомления во сне молчат": "Beta · other notices stay silent while asleep"
+ "Бета · остальные уведомления во сне молчат": "Beta · other notices stay silent while asleep",
+ "Ровная поверхность, не трогать: BMI160 и BMI270 — около 20 минут, остальным — 30 секунд.": "On a flat surface, untouched: BMI160 and BMI270 for about 20 minutes, others for 30 seconds.",
+ "Тип датчика неизвестен — ": "Unknown sensor type — ",
+ "прогрев считается на всякий случай. Отсчёт для всех — «Прогрев для всех трекеров» в настройках.": "the warm-up is counted just in case. For everyone — «Warm-up for all trackers» in the settings."
 }

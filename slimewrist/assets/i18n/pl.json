@@ -122,7 +122,6 @@
  "Включайте в тепле. ": "Włączaj w cieple. ",
  "Трекер, включённый холоднее 15 °C, работает без температурной калибровки и сильнее дрейфует.": "Tracker włączony w temperaturze poniżej 15 °C działa bez kalibracji temperaturowej i mocniej dryfuje.",
  "Дайте полежать. ": "Daj mu poleżeć. ",
- "Ровная поверхность, 15–30 минут, не трогать.": "Płaska powierzchnia, 15–30 minut, nie dotykać.",
  "Наденьте ": "Załóż ",
  "стрелкой вверх и затяните ремешки плотно.": "strzałką do góry i mocno zaciśnij paski.",
  "Сделайте полный сброс ": "Zrób pełny reset ",
@@ -158,8 +157,6 @@
  "30 секунд неподвижности ": "30 sekund bezruchu ",
  "Голубой ": "Niebieski ",
  "— готов, жёлтый — подождите, красный — нужно действие: включён холодным или нет связи.": "— gotowy, żółty — poczekaj, czerwony — trzeba działać: włączony na zimno albo brak połączenia.",
- "15–30 минут из гайда ": "15–30 minut z poradnika ",
- "— отдельная подготовка перед игрой, это не таймер приложения.": "— osobne przygotowanie przed grą, to nie jest licznik aplikacji.",
  "Сверьте рост — ": "Sprawdź wzrost — ",
  "в SlimeVR: Настройки → Утилиты → VRChat Config Warnings. Рост в SlimeVR и VRChat должен совпадать, разница не больше 1 см.": "w SlimeVR: Ustawienia → Narzędzia → VRChat Config Warnings. Wzrost w SlimeVR i VRChat musi się zgadzać, różnica najwyżej 1 cm.",
  "Проверьте ноги в VRChat — ": "Sprawdź nogi w VRChat — ",
@@ -668,5 +665,8 @@
  "в Virtual Desktop выключите SSW (досчёт кадров).": "wyłącz SSW (syntezę klatek) w Virtual Desktop.",
  "Сдвиг": "Przesunięcie",
  "бета": "beta",
- "Бета · остальные уведомления во сне молчат": "Beta · inne powiadomienia milczą w trybie snu"
+ "Бета · остальные уведомления во сне молчат": "Beta · inne powiadomienia milczą w trybie snu",
+ "Ровная поверхность, не трогать: BMI160 и BMI270 — около 20 минут, остальным — 30 секунд.": "Na płaskiej powierzchni, bez dotykania: BMI160 i BMI270 około 20 minut, pozostałe 30 sekund.",
+ "Тип датчика неизвестен — ": "Nieznany typ czujnika — ",
+ "прогрев считается на всякий случай. Отсчёт для всех — «Прогрев для всех трекеров» в настройках.": "rozgrzewanie jest liczone na wszelki wypadek. Dla wszystkich — «Rozgrzewanie dla wszystkich trackerów» w ustawieniach."
 }
