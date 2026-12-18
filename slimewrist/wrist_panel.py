@@ -317,7 +317,31 @@ def _expand_button(cv, x, y, w, open_, hover, flash, locked, regions):
         regions.append((tuple(int(v) for v in box), "expand"))
 
 
-def control_row(cv, y, ui, hover, flash, locked, regions):
+def _pause_button(cv, x, y, w, paused, enabled, hover, flash, regions):
+    """«Пауза трекинга» / «Продолжить трекинг» on the free left of the bottom row."""
+    box = (x, y, x + w, y + CTRL_BTN)
+    if paused:
+        fill, edge, ink = rgb(theme.AMBER, 56), rgb(theme.AMBER, 140), rgb(theme.AMBER)
+    else:
+        fill, edge, ink = (255, 255, 255, 15), (255, 255, 255, 36), COL["ink"]
+        if enabled and hover == "pause":
+            fill = (255, 255, 255, 30)
+    if enabled and flash == "pause":
+        fill = COL["pressed"]
+    if not enabled:
+        ink = COL["faint"]
+    cv.rr(box, CTRL_BTN / 2, fill=fill, outline=edge)
+    f = font(16, "semibold")
+    label = tr("Продолжить трекинг") if paused else tr("Пауза трекинга")
+    tw = cv.tlen(label, f)
+    gx = x + (w - (tw + 8 + 20)) / 2
+    paste_ui(cv, "play" if paused else "pause", gx + 10, y + CTRL_BTN / 2, 20, ink)
+    cv.text((gx + 28, y + CTRL_BTN / 2), label, f, ink, anchor="lm")
+    if enabled:
+        regions.append((tuple(int(v) for v in box), "pause"))
+
+
+def control_row(cv, y, ui, hover, flash, locked, regions, pause=None):
     """The panel's controls in one row at its very bottom: open/close the grid on the left;
     reconnect, lock, hide and settings on the right. The bottom edge stays in place in VR, so
     a button pressed here is still under the ray when the panel changes size."""
@@ -330,6 +354,8 @@ def control_row(cv, y, ui, hover, flash, locked, regions):
     left_w = icons_x - 16 - (x0 + 8)
     if ui.get("active"):  # any page but the main one: the way back, in the same place
         _back_button(cv, x0 + 8, by, left_w, hover, flash, locked, regions)
+    elif pause is not None:  # always open: nothing to open or close — the pause lives here
+        _pause_button(cv, x0 + 8, by, left_w, pause[0], pause[1], hover, flash, regions)
     elif expandable:
         _expand_button(cv, x0 + 8, by, left_w, open_, hover, flash, locked, regions)
     _header_controls(cv, icons_x, by, ui, hover, flash, locked, regions)
@@ -599,13 +625,22 @@ def _alert(cv, y, text, tone, more, locked, regions, hover, pulsing=False):
     return h
 
 
+PAUSE_IN_ROW = True  # False when the bottom row has room for «Пауза трекинга» (always-open mode)
+
+
+def pause_below(cfg, ui) -> bool:
+    """Always-open main page: the left of the bottom row is free, the pause goes there."""
+    return cfg.get("vr_panel", "collapsed") == "expanded" and not ui.get("active")
+
+
 def _actions(cv, y, enabled, paused, counting, left, hover, flash, regions):
     """Full reset (accent), Поворот, Тело (Body), Ступни (Feet) and a square pause button."""
     x0, x1 = PAD, W - PAD
     h = 8 + ACTION_H + 8
     panel_card(cv, (x0, y, x1, y + h), radius=24)
     buttons = (("full", 1.8), ("yaw", 1.3), ("mount", 1.0), ("feet", 1.0))
-    total = (x1 - x0) - 16 - 4 * 8 - ACTION_H
+    # without the pause the four resets share the whole row: the same group, wider targets
+    total = (x1 - x0) - 16 - 4 * 8 - ACTION_H if PAUSE_IN_ROW else (x1 - x0) - 16 - 3 * 8
     x = x0 + 8
     labels = {
         "full": tr("Полный сброс"),
@@ -613,7 +648,7 @@ def _actions(cv, y, enabled, paused, counting, left, hover, flash, regions):
         "mount": tr("Тело"),
         "feet": tr("Ступни"),
     }  # as on the PC
-    for bid, weight in buttons + (("pause", 0),):
+    for bid, weight in buttons + ((("pause", 0),) if PAUSE_IN_ROW else ()):
         w = ACTION_H if bid == "pause" else total * weight / 5.1
         box = (x, y + 8, x + w, y + 8 + ACTION_H)
         on = bid == counting
@@ -718,10 +753,21 @@ def bottom(cv, y, looks, warns, live, link, paused, reset, cfg, ui, now, hover, 
             cv, y + GAP, text, tone, more, locked or not live, regions, hover, pulsing=bool(counting)
         )
     online = sum(lk.kind != "off" for lk in looks) if live else 0
-    y += GAP + _actions(
-        cv, y + GAP, bool(live and online and not locked), paused, counting, left, hover, flash, regions
+    global PAUSE_IN_ROW
+    enabled = bool(live and online and not locked)
+    PAUSE_IN_ROW = not pause_below(cfg, ui)
+    y += GAP + _actions(cv, y + GAP, enabled, paused, counting, left, hover, flash, regions)
+    PAUSE_IN_ROW = True
+    control_row(
+        cv,
+        y + CONTROL_SEP,
+        ui,
+        hover,
+        flash,
+        locked,
+        regions,
+        pause=(paused, enabled) if pause_below(cfg, ui) else None,
     )
-    control_row(cv, y + CONTROL_SEP, ui, hover, flash, locked, regions)
     return y + CONTROL_SEP + CONTROL_H
 
 
